@@ -160,11 +160,12 @@ tunables! {
     YACHT_YAKURUNA: "yachts" "yakuruna_yacht" 7_500_000 [0, MONEY] 0 "dollars" "The Yakuruna yacht.";
     YACHT_DIBNAH: "yachts" "dibnah_yacht" 6_000_000 [0, MONEY] 0 "dollars" "The Dibnah yacht.";
     HAARP: "yachts" "haarp" 5_000_000 [0, MONEY] 0 "dollars" "HAARP, which lets you choose the weather in the Weather app. Paid from the Bank of Hialeah.";
-    PETE_PAY: "yachts" "pete_run_pays" 60_000 [0, 10_000_000] 0 "dollars" "About what a full run for Brian pays, from a quarter less to a third more each time: 4 bales fetched off the coast by night and sold to Skeeter.";
-    PETE_HEAT: "yachts" "pete_cops_percent" 35 [0, 100] 0 "percent" "How often somebody talks on a run for Brian: 3 stars once all the bales are on board. 0 is never.";
-    PETE_GANG: "yachts" "pete_kingfishers_percent" 40 [0, 100] 0 "percent" "How often a Kingfisher airboat patrol comes after you on a run for Brian, once all the bales are on board (never on a run that brings the police). 0 is never.";
+    PETE_PAY: "yachts" "pete_run_pays" 60_000 [0, 10_000_000] 0 "dollars" "About what a full run for Brian pays, from a quarter less to a third more each time: 4 bales fetched off the coast within a day and sold to Skeeter.";
+    PETE_COPS: "yachts" "pete_cops_per_bale_percent" 10 [0, 100] 0 "percent" "On a run for Brian: how often each bale you pick up brings the police (3 stars), once per run. 0 is never.";
+    PETE_BIG_COPS: "yachts" "pete_cocaine_cops_per_bale_percent" 15 [0, 100] 0 "percent" "The same on a cocaine run (4 stars).";
+    PETE_GANG: "yachts" "pete_rivals_percent" 100 [0, 100] 0 "percent" "How often a Kingfisher airboat comes after you on a run for Brian, after one of the bales, any of them. How many come differs. 0 is never.";
     PETE_BIG_PAY: "yachts" "pete_cocaine_run_pays" 150_000 [0, 10_000_000] 0 "dollars" "About what a cocaine run for Brian pays, from a quarter less to a third more each time: 6 bales. He offers it after 5 runs.";
-    PETE_BIG_HEAT: "yachts" "pete_cocaine_trouble_percent" 60 [0, 100] 0 "percent" "On a cocaine run for Brian: how often somebody talks (4 stars), and how often the Kingfishers come (two airboats). Both may happen. 0 is never.";
+    PETE_BIG_GANG: "yachts" "pete_cocaine_rivals_percent" 100 [0, 100] 0 "percent" "The same on a cocaine run (more of them). 0 is never.";
     FLOOD: "yachts" "hurricane_flood_feet" 8 [0, 40] 0 "feet" "How high the sea rises in a hurricane. The game has water only where it was drawn, so a high flood ends in a straight edge on some shores: lower it if you see that.";
     DOCK_FEE: "yachts" "dock_tease_fee" 150 [0, MONEY] 0 "dollars" "The handling fee each time a boat of yours is put in the water.";
     YACHT_DECKHAND: "yachts" "yacht_deckhand" 40_000 [0, MONEY] 0 "dollars" "A deckhand for a yacht.";

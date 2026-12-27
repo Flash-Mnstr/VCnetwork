@@ -50,7 +50,7 @@ pub(super) static HAUNTS: [Haunt; 52] = [
     out("Mile Zero Air Base", -6956.0, -6403.0, FORCES),
     out("Air Base Hangar", -6623.0, -6347.0, FORCES),
     out("Air Base Tower", -6960.0, -6591.0, FORCES),
-    out("Maroon Key Radar", -4277.0, -6805.0, FORCES),
+    out("Maroon Key Radar", -4277.0, -6805.0, &[]),
     out("Leaf Links Golf Club", 578.0, 2487.0, &["golfer", "judge", "mayor"]),
     out("The Rusty Anchor", -2272.0, -5257.0, &["biker", "fisher"]),
     out("Jacob's Tavern", -1103.0, 6481.0, &["biker"]),
@@ -121,6 +121,11 @@ pub(super) fn middle(spot: usize) -> Pos {
 /// The places that go with `file`.
 pub(super) fn of(file: &str) -> Vec<usize> {
     HAUNTS.iter().enumerate().filter(|(_, h)| h.whose.contains(&file)).map(|(i, _)| SPOTS.len() + i).collect()
+}
+
+/// In the Mile Zero air base.
+pub(super) fn on_base(spot: usize) -> bool {
+    haunt(spot).is_some_and(|h| h.whose == FORCES)
 }
 
 /// Near, some way off, far, and across the state, by the metres.

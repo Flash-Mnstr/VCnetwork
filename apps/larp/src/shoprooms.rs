@@ -175,7 +175,7 @@ pub(crate) mod guards;
 #[path = "shoplottest.rs"]
 mod lottest;
 /// The parking lot (shoplot.rs, a child of the tests' module for its makers).
-pub(crate) use lottest::lot;
+pub(crate) use lottest::{lot, parked};
 
 const GET_ENTITY_COORDS: Addr = Addr(0x3c0_9d00);
 const GET_ENTITY_HEADING: Addr = Addr(0x3c0_9ed0);
@@ -2347,6 +2347,13 @@ pub(crate) fn site_made(key: u32) -> usize {
 }
 static SITE_MADE: Mutex<Vec<(u32, usize)>> = Mutex::new(Vec::new());
 
+/// Brian's bales in the world, as of this frame: where each was asked for,
+/// and the prop.
+pub(crate) fn site_props() -> Vec<([f32; 3], [u64; 2])> {
+    SITE_PROPS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+static SITE_PROPS: Mutex<Vec<([f32; 3], [u64; 2])>> = Mutex::new(Vec::new());
+
 /// The places of the props of site `key` the game took since the last look
 /// (the empire's piles: what he picked up stays gone, see shopempire::Heap).
 pub(crate) fn taken(key: u32) -> Vec<[f32; 3]> {
@@ -2692,6 +2699,14 @@ fn sync_extras(image: usize, s: &mut Rooms, pos: [f32; 3], now: u64) {
             p.tilt = w.tilt;
             s.props.push(p);
             added += 1;
+        }
+    }
+    // Brian's bales in the world, for their bobbing.
+    {
+        let mut v = SITE_PROPS.lock().unwrap_or_else(|e| e.into_inner());
+        v.clear();
+        if near.contains(&grouper::SITE) {
+            v.extend(s.props.iter().filter(|p| p.extra == Some(grouper::SITE) && p.state == PropState::Made && p.until > now).map(|p| (p.at, p.entity)));
         }
     }
     // The sites' props in the world, for their owners (the empire's piles).
@@ -4803,6 +4818,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                 }
                 if let Some(native) = s.maker.as_ref().map(|m| m.native) {
                     lot::maker_tick(image, native, me, now);
+                    parked::tick(image, native, me, now);
                     lottest::yardboat::tick(image, native, me, now);
                     hangar::tick(image, native, me, now);
                     dock::maker_tick(image, native, me, now);

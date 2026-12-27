@@ -83,6 +83,10 @@ pub(super) mod delivery;
 #[path = "shoplot.rs"]
 pub(crate) mod lot;
 
+/// His own cars parked at Jason's house.
+#[path = "shopparked.rs"]
+pub(crate) mod parked;
+
 /// The boat on its trailer at the Leonida Keys Trailer.
 #[path = "shopyardboat.rs"]
 pub(super) mod yardboat;

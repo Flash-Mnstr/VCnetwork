@@ -846,7 +846,7 @@ mod tests {
         }
         assert!(crate::business::business_markers(&vec![true; businesses.len()]).iter().all(|m| m.pin.sprite == crate::business::SPRITE));
         markers.extend(businesses);
-        let empire = crate::shopempire::empire_markers(true, true, |i| i == 0);
+        let empire = crate::shopempire::empire_markers(true, true, |i| i == 5);
         let buyers = crate::shopempire::SELL_POINTS.len();
         assert_eq!(empire.iter().filter(|m| m.status == Status::Destination).count(), buyers);
         assert_eq!(empire[0].status, Status::Owned);

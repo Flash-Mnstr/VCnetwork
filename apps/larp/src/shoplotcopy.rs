@@ -104,7 +104,7 @@ pub(super) struct Record {
     pub(super) model: u64,
     pub(super) items: Vec<u32>,
     paints: [i32; 4],
-    plate: [u8; 8],
+    pub(super) plate: [u8; 8],
     mirror: [u8; 8],
     mflag: u8,
     kit: u32,

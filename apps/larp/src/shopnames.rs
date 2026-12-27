@@ -61,6 +61,16 @@ const PROLOGUES: [(Addr, &[u8]); 5] = [
     (RELEASE, &[0x56, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xce]),
 ];
 
+/// Boats whose names the title may not give (the map's own model names else).
+const FIRST: [(u32, &str); 6] = [
+    (0xadbf_6a2c, "Rugger Cretacean"),
+    (0x2aa3_9613, "Inflatable Towring"),
+    (0x5236_24c2, "Nagasaki Tao"),
+    (0x0cb7_7bdc, "Dingus Garda"),
+    (0xe2d3_5a72, "Blade 500"),
+    (0xb624_a8e8, "Clarion"),
+];
+
 /// The label types the title's code takes a name from, in its order
 /// (constants in FUN_14308a310 / FUN_143061ef0; the names are the strings
 /// whose hashes they are).
@@ -471,6 +481,8 @@ pub(crate) fn tick(image: usize) {
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if state.is_none() {
         // First call: the list, the switches, the build.
+        // (Until the title gives its own.)
+        menu::rename(FIRST.iter().map(|&(k, n)| (k, n.to_owned())).collect());
         let list = menu::catalog();
         let off = std::env::var("LARP_SHOP_NAMES").as_deref() == Ok("0");
         let check = build_check(image);

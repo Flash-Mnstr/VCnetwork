@@ -925,7 +925,7 @@ pub(crate) unsafe fn tie(image: usize, v: [u64; 2]) -> (u32, [u32; 4]) {
 ///
 /// # Safety
 /// As `call`; `v` live.
-unsafe fn look(image: usize, v: [u64; 2]) -> Option<Record> {
+pub(super) unsafe fn look(image: usize, v: [u64; 2]) -> Option<Record> {
     // SAFETY: by contract.
     unsafe {
         let model = call(image + ENTITY_MODEL, &[v[0], v[1]])[0];

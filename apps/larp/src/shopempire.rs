@@ -84,9 +84,6 @@ const PED_CUFFED: Addr = Addr(0x44c_05e0);
 const RAISE_WANTED: Addr = Addr(0x3e9_1db0);
 const GET_WANTED: Addr = Addr(0x3e8_85a0);
 
-/// The sprites and label of the game's "Criminal Front" blips (run 91's
-/// pool dump): operations and buyers look like the game's own (run 184).
-pub(crate) const OP_SPRITE: u32 = 0x944e_8c34;
 /// (It was blip_gang_san4san, a gang's logo: nothing said "buyer" to
 /// the owner, 2026-12-23.)
 const SELL_SPRITE: u32 = crate::shop::joaat(b"blip_tips_cash");
@@ -94,6 +91,7 @@ const SELL_SPRITE: u32 = crate::shop::joaat(b"blip_tips_cash");
 const DRUGS_SPRITE: u32 = crate::shop::joaat(b"blip_tips_drugs");
 /// The acid lab's own (the owner's pick, 2026-12-26).
 const ACID_SPRITE: u32 = crate::shop::joaat(b"blip_mission_acid");
+/// The label of the game's "Criminal Front" blips (run 91's pool dump).
 const FRONT_LABEL: u32 = 0x42cc_fd62;
 
 // ---------------------------------------------------------------------------
@@ -177,12 +175,13 @@ pub(crate) const OPS: [Op; 9] = [
     Op { name: "Acid Lab", product: "sheets of acid", one: "sheet of acid", spot: [-2950.66, -6365.53, 3.13, 4.739], price: K::OP_ACID_PRICE, rate: K::OP_ACID_RATE, cap: K::OP_ACID_CAP, supply_cap: K::OP_ACID_SUPPLY_CAP, supply_cost: K::OP_ACID_SUPPLY_COST, unit: K::OP_ACID_UNIT },
 ];
 
-/// Whether operation `i` is still sold. The weed grow, the June Warehouse, the
+/// Whether operation `i` is still sold. The RV park went last (the owner's
+/// word, 2026-12-27): its Kingfishers are as the title has them again. The weed grow, the June Warehouse, the
 /// lab and the dock were taken off (the owner's word, 2026-12-23): each has a
-/// gang of the title's about it, and only the RV park's was ever tried. They
+/// gang of the title's about it. They
 /// keep their places in `OPS` for the saves and for goods still carried.
 pub(crate) const fn listed(i: usize) -> bool {
-    !matches!(i, 1..=4)
+    !matches!(i, 0..=4)
 }
 
 /// The lab: nothing is made there by itself. He cooks at the stove, all the
@@ -1135,15 +1134,15 @@ pub(crate) fn refund_removed() {
 #[test]
 fn only_operations_that_work_are_sold() {
     let on: Vec<&str> = (0..OPS.len()).filter(|&i| listed(i)).map(|i| OPS[i].name).collect();
-    assert_eq!(on, ["Sunrise RV Park Trailer", "Westline Warehouse", "Northwood Sawmill", "Cottonmouth Meth Lab", "Acid Lab"]);
+    assert_eq!(on, ["Westline Warehouse", "Northwood Sawmill", "Cottonmouth Meth Lab", "Acid Lab"]);
     // Nothing on the phone or the map for the others.
     assert!(rows().iter().all(|r| r.key == SUMMARY || r.key == BUYER_ROW || listed((r.key >> 4 & 0xfff) as usize)));
-    assert_eq!(rows().len(), 2 + 5 * ACTIONS.len() + 3);
-    assert_eq!(empire_markers(true, false, |_| false).len(), 5 + SELL_POINTS.len());
+    assert_eq!(rows().len(), 2 + 4 * ACTIONS.len() + 3);
+    assert_eq!(empire_markers(true, false, |_| false).len(), 4 + SELL_POINTS.len());
     assert!(empire_markers(true, false, |_| true).iter().filter(|m| !is_buyer(m.pin.key)).all(|m| m.pin.sprite == if is_acid_lab(m.pin.key) { crate::shop::joaat(b"blip_mission_acid") } else { crate::shop::joaat(b"blip_tips_drugs") }));
-    assert_eq!(empire_markers(true, false, |_| true)[0].pin.at, pile_at(0));
-    // One with a gang only where it was seen to work.
-    assert!((0..GANGS).filter(|&i| listed(i)).eq([0]));
+    assert_eq!(empire_markers(true, false, |_| true)[0].pin.at, pile_at(5));
+    // None with a gang of the title's about it.
+    assert!(!(0..GANGS).any(listed));
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! Brian's runs (a contact in Messages; Pete's until 2026-12-24, and still so
-//! in the save's lines and the settings' names): by night he drops bales in the
-//! sea off the south-west coast; they are fetched by boat and sold to Skeeter,
+//! in the save's lines and the settings' names): he runs the smuggling, his
+//! pilot drops bales by night off the south-west coast, now and then on an
+//! island's shore; they are fetched by boat within a day and sold to Skeeter,
 //! who waits at a shack on a point of the Grassrivers. A bale is taken up by
 //! coming close to it, without a prompt, so that nothing is in the way at the
 //! wheel. What it holds is the game's own weed, in the game's own bag.
@@ -35,25 +36,58 @@ const FLEE_ATTRIBUTES: Addr = Addr(0x4bd_8d60);
 const DELETE_PED: Addr = Addr(0x4bc_9280);
 const GET_WANTED: Addr = Addr(0x3e8_85a0);
 const SET_WANTED: Addr = Addr(0x3e9_1db0);
-/// What a run that is talked about brings, once all of it is on board; a big
-/// one.
+/// What a run that is talked about brings, at the bale that gives it away; a
+/// big one.
 const STARS: i32 = 3;
 const BIG_STARS: i32 = 4;
 /// Runs before he has cocaine for him too.
 const TRUST: u32 = 5;
 
-/// Where a load comes down, by the owner's drawing (2026-12-22): open sea,
-/// 130 m and more from any shore on the satellite map.
-const DROPS: [[f32; 2]; 21] = [
-    [-4738.0, -5038.0], [-4518.0, -5626.0], [-5366.0, -5030.0], [-5548.0, -3984.0], [-3458.0, -5906.0], [-5872.0, -4662.0], [-5122.0, -5850.0],
-    [-4008.0, -6198.0], [-4624.0, -6284.0], [-5930.0, -3390.0], [-6030.0, -5340.0], [-6294.0, -4080.0], [-6732.0, -4602.0], [-6602.0, -3104.0],
-    [-6908.0, -3982.0], [-7196.0, -3328.0], [-7236.0, -2658.0], [-7372.0, -1994.0], [-8006.0, -3132.0], [-8288.0, -2378.0], [-7978.0, -1814.0],
+/// Where a load comes down: open water, all of it inside the owner's red line
+/// round Leonida Bay and the Grassrivers (his drawing of 2026-12-27, fitted to
+/// the game's map to some 10 m), as is all of SHORES.
+const DROPS: [[f32; 2]; 10] = [
+    [-4140.0, -6006.0], [-5239.0, -4454.0], [-4860.0, -5912.0], [-5250.0, -5270.0], [-4397.0, -5064.0], [-4771.0, -5422.0], [-4445.0, -5717.0],
+    [-4103.0, -5485.0], [-4524.0, -6143.0], [-4903.0, -4728.0],
 ];
+/// Drops with a place for each bale. The first 10 are by a beach or an island
+/// (the owner's word, 2026-12-27: "sometimes the drop fall on land"): the second
+/// lies on the sand, and in most the fourth. The others are in the bay and the
+/// marsh, all in the water. Numbers go on after DROPS.
+const SHORES: [[[f32; 2]; BALES]; 22] = [
+    [[-5345.0, -4265.0], [-4934.0, -4044.0], [-4687.0, -3896.0], [-4829.0, -4275.0], [-5076.0, -4333.0], [-5213.0, -4044.0]],
+    [[-5081.0, -4354.0], [-5018.0, -4007.0], [-5260.0, -4080.0], [-4818.0, -4217.0], [-5334.0, -4328.0], [-4776.0, -3933.0]],
+    [[-5081.0, -4433.0], [-4818.0, -4222.0], [-5318.0, -4280.0], [-5124.0, -4086.0], [-4692.0, -4475.0], [-4892.0, -3954.0]],
+    [[-4418.0, -4838.0], [-4497.0, -4554.0], [-4371.0, -4317.0], [-4676.0, -4359.0], [-4929.0, -4428.0], [-4734.0, -4759.0]],
+    [[-4150.0, -5206.0], [-4329.0, -4586.0], [-4482.0, -4964.0], [-4087.0, -4933.0], [-3903.0, -4517.0], [-3892.0, -5185.0]],
+    [[-4113.0, -5380.0], [-3582.0, -5217.0], [-4155.0, -5017.0], [-3903.0, -5112.0], [-3692.0, -5496.0], [-3997.0, -4817.0]],
+    [[-3561.0, -5659.0], [-3256.0, -5306.0], [-3571.0, -5401.0], [-3829.0, -5259.0], [-3250.0, -5596.0], [-3808.0, -5517.0]],
+    [[-4255.0, -5438.0], [-3892.0, -5128.0], [-3871.0, -5596.0], [-3745.0, -5370.0], [-4087.0, -5833.0], [-3603.0, -5596.0]],
+    [[-4040.0, -5912.0], [-3961.0, -5443.0], [-3671.0, -5538.0], [-3771.0, -5806.0], [-3882.0, -6127.0], [-3419.0, -5575.0]],
+    [[-3782.0, -6311.0], [-3661.0, -6054.0], [-3929.0, -6069.0], [-3761.0, -5791.0], [-3445.0, -6185.0], [-3524.0, -5696.0]],
+    [[-4918.0, -3965.0], [-4666.0, -4275.0], [-4403.0, -3912.0], [-4387.0, -4175.0], [-4655.0, -3933.0], [-4261.0, -3680.0]],
+    [[-4634.0, -4217.0], [-4397.0, -4386.0], [-4382.0, -4717.0], [-4613.0, -4554.0], [-3919.0, -4375.0], [-4140.0, -4596.0]],
+    [[-4208.0, -4280.0], [-4671.0, -4170.0], [-4545.0, -3944.0], [-4076.0, -3833.0], [-4471.0, -4333.0], [-4334.0, -3775.0]],
+    [[-4366.0, -3796.0], [-3950.0, -3607.0], [-4197.0, -3554.0], [-3819.0, -3944.0], [-4087.0, -3875.0], [-4240.0, -4086.0]],
+    [[-5066.0, -4733.0], [-4860.0, -4391.0], [-4808.0, -4870.0], [-5239.0, -4528.0], [-5181.0, -4228.0], [-4592.0, -4512.0]],
+    [[-4855.0, -4764.0], [-4529.0, -5070.0], [-4608.0, -4543.0], [-4324.0, -4885.0], [-4803.0, -5159.0], [-5050.0, -4991.0]],
+    [[-5097.0, -5843.0], [-4887.0, -6001.0], [-5281.0, -6048.0], [-5318.0, -5491.0], [-5066.0, -5580.0], [-5408.0, -5764.0]],
+    [[-3634.0, -5427.0], [-3429.0, -5648.0], [-3782.0, -5954.0], [-4076.0, -5491.0], [-3377.0, -5391.0], [-3961.0, -5738.0]],
+    [[-5329.0, -4586.0], [-5518.0, -5001.0], [-5602.0, -4733.0], [-5239.0, -5233.0], [-5197.0, -4870.0], [-5550.0, -5301.0]],
+    [[-4255.0, -5533.0], [-4629.0, -5685.0], [-4818.0, -5417.0], [-4508.0, -5312.0], [-4203.0, -5080.0], [-4555.0, -4964.0]],
+    [[-3577.0, -4270.0], [-3634.0, -3928.0], [-3455.0, -3659.0], [-3345.0, -3986.0], [-3840.0, -3749.0], [-4071.0, -3886.0]],
+    [[-3350.0, -3980.0], [-3503.0, -4207.0], [-3098.0, -4038.0], [-3761.0, -4317.0], [-3619.0, -3975.0], [-3261.0, -4286.0]],
+];
+const PLACES_OF_DROPS: usize = DROPS.len() + SHORES.len();
 /// The most bales of any run, and those of the usual one.
 const BALES: usize = 6;
 const FEW: usize = 4;
-/// Around the place of the drop, metres.
-const SPREAD: [[f32; 2]; BALES] = [[-12.0, 18.0], [26.0, 8.0], [4.0, -24.0], [-34.0, -10.0], [38.0, -22.0], [-8.0, 44.0]];
+/// At sea: one in the middle, the others this far round it (metres, degrees),
+/// so that any two are 250 to 490 m apart ("spread out farther", the owner,
+/// 2026-12-27). The whole is turned another way
+/// each run.
+const RING: f32 = 255.0;
+const ROUND: [f32; BALES - 1] = [0.0, 144.0, 216.0, 72.0, 288.0];
 /// What one bale holds, of the game's weed or its cocaine.
 const UNITS: u32 = 5;
 const WEED: u32 = crate::shopbag::PRODUCT_ITEMS[1];
@@ -69,9 +103,15 @@ fn load_of(big: bool) -> usize {
 /// A bale is taken up this near, at walking pace or by a slow boat.
 const REACH: f32 = 7.0;
 const REACH_UP: f32 = 6.0;
+/// One on land: he has to get out for it.
+const REACH_LAND: f32 = 3.0;
+/// The ground under a bale is known this near.
+const GROUND_AT: f32 = 80.0;
 const SLOW: f32 = 9.0;
-const SEEN: f32 = 260.0;
-const SITE: u32 = 0x5045_5445;
+const SEEN: f32 = 740.0;
+/// A bale in the water moves with it this near.
+const BOBS: f32 = 130.0;
+pub(super) const SITE: u32 = 0x5045_5445;
 const BALE_MODELS: [&str; 4] = ["prop_am_coke_bale_01a", "prop_am_coke_bale_02a", "prop_am_coke_bale_damaged_01a", "prop_am_weed_bag_01a"];
 
 /// Where Skeeter waits: the boardwalk of the swamp camp, by the owner's own
@@ -105,21 +145,19 @@ const LEAVE_AT: f32 = 130.0;
 const TALK: f32 = 2.6;
 
 const HOUR: i64 = 3_600;
-/// He writes, and takes no for an answer, between these hours; the run ends
-/// with the sun.
+/// He writes, and takes no for an answer, between these hours.
 const DUSK: i64 = 20;
 const LAST_CALL: i64 = 3;
-const SUNUP: i64 = 7;
-/// The least time a run gets.
-const LEAST: i64 = 4 * HOUR;
+/// What a run gets, and when he says that little of it is left.
+const A_DAY: i64 = 24 * HOUR;
+const LOW_AT: i64 = 4 * HOUR;
 /// To the next one.
 const REST: i64 = 14 * HOUR;
 
 const BLIP: u32 = 0x504b_1000;
-/// The bales have the story's own goal marker, Skeeter the title's criminal
-/// front.
-const BLIP_SPRITE: u32 = crate::shopmap::PLAIN;
-const SKEETER_SPRITE: u32 = crate::shopempire::OP_SPRITE;
+/// The owner's picks (2026-12-27).
+const BLIP_SPRITE: u32 = crate::shop::joaat(b"blip_ambient_drugs_package");
+const SKEETER_SPRITE: u32 = crate::shop::joaat(b"blip_ambient_cash");
 
 /// Whether a map marker is one of a run's: shown from afar, as a goal.
 pub(crate) fn is_marker(key: u32) -> bool {
@@ -148,10 +186,11 @@ const LATE: u8 = 16;
 const OFFED: u8 = 17;
 const GOOD: u8 = 18;
 const LOST: u8 = 19;
-const SUN: u8 = 20;
+const LOW: u8 = 20;
 const N_BALE: u8 = 21;
 const N_SOLD: u8 = 22;
 const COPS: u8 = 23;
+/// (No longer sent; in the logs of older saves.)
 const GANG: u8 = 24;
 /// The cocaine, once he trusts him.
 const ME_BIG: u8 = 25;
@@ -205,23 +244,23 @@ fn text(kind: u8, v: u32) -> String {
         BIG_COPS => pick(&["they know about the white. every cop in the county is coming", "somebody sold us out. lose them before you go near skeeter"]),
         ME_WAY => "On my way".into(),
         ME_OFF => "Call it off".into(),
-        HEY => pick(&["you know how to run an airboat?", "no moon tonight. you around?", "got the plane gassed up. you got a boat?", "couldnt sleep. want to commit a federal crime?", "wind is good, moon is gone, knees hurt. lets fly", "my doctor said rest. so lets move some bales"]),
-        JOB => pick(&["flying in low tonight, lights off. 4 bales going down off the coast", "same deal. 4 bales in the water, nobody around", "coming in over the glades, no radio. 4 bales in the drink"]),
-        PAY => format!("get them to skeeter before sunup. {} cash", money(v.into())),
-        SPOT => pick(&["marked it. pull up slow and grab them", "its on your map. stay off the main channel"]),
+        HEY => pick(&["you got a boat? i got work", "no moon tonight. my pilot is going up. you around?", "plane is loaded. i need a man with a boat", "want to commit a federal crime? i pay good", "my last boat guy got lazy. dont be like him", "i got a load coming in tonight. you want in or not"]),
+        JOB => pick(&["my pilot drops 4 bales at dark. you fetch. dont make me wait", "same deal. he drops 4 bales, you pick up, i get rich", "he comes in low over the glades, no lights. 4 bales. you go get them"]),
+        PAY => format!("you got one day to get them to skeeter. {} cash", money(v.into())),
+        SPOT => pick(&["marked on your map. some may hit mud. get out and walk", "its on your map, all spread out. every one you grab, somebody may see"]),
         NOPE => pick(&["your loss. ill ask around", "fine. more for me", "you sound like my ex wife. the second one"]),
-        DAY => pick(&["not in daylight. hit me after dark", "i dont fly when the sun can see me. tonight"]),
-        RESTING => pick(&["let the swamp cool off. tomorrow night", "too hot right now. give it a night", "plane needs a part. i need a nap. tomorrow", "even i sleep kid. rarely"]),
+        DAY => pick(&["not in daylight. ask me after dark", "my planes dont go up in the sun. tonight"]),
+        RESTING => pick(&["let the swamp cool off. tomorrow night", "too hot right now. give it a night", "my pilot is drunk. tomorrow", "i call you when i got a load. not now"]),
         // (`v`: the place.)
         GO if v == u32::from(OLD) => "thats all of them. skeeter moved tonight, old shack on the point".into(),
         GO => "thats all of them. skeeter is on the boardwalk at the swamp camp".into(),
         WALK => pick(&["walk up slow. he dont like surprises", "dont touch his traps", "if he offers you jerky say no", "he talks to the gators. let him finish"]),
         PAID => pick(&["skeeter counted it twice. says youre alright", "smooth. just like 82", "he paid?? damn he likes you", "last guy got a handshake. you got cash. progress", "good work. dont buy anything shiny"]),
-        LATE => pick(&["suns up and the rangers got the rest. next time move faster", "too late. coast guard is having a great morning"]),
-        OFFED => pick(&["alright. leave it and lay low", "smart. live to run another night"]),
-        GOOD => pick(&["good. keep your lights low", "atta boy", "if you see lights they aint mine", "in 84 we did this with a canoe"]),
+        LATE => pick(&["too late. load is gone. you cost me money", "i gave you a whole day. a whole day. load is gone"]),
+        OFFED => pick(&["fine. i send somebody else. lay low", "you quit on me? ok. i remember that"]),
+        GOOD => pick(&["good. keep your lights low", "atta boy", "if you see lights they aint mine", "in 84 my guys did this with a canoe"]),
         LOST => pick(&["skeeter says you showed up empty. not good man", "no bales no money. you know how this works"]),
-        SUN => pick(&["suns up. take skeeter what you got, he pays less in daylight"]),
+        LOW => pick(&["clock is running. few hours left. move", "where is my load? you got a few hours, then its gone"]),
         COPS => pick(&["somebody talked. cops are on you. shake them before you go near skeeter", "radio is lit up, they know. lose them first, then skeeter"]),
         GANG => pick(&["kingfishers think thats their water. airboat coming your way, dont stop", "heads up, kingfisher patrol saw you load up. move"]),
         // (`v`: how many, and a hundred times the load; of before that, 4.)
@@ -296,13 +335,15 @@ struct Kept {
     /// What this run pays in full, and where he waits.
     pay: u32,
     place: u8,
-    /// Somebody will talk.
-    hot: bool,
-    /// The Kingfishers will come.
-    gang: bool,
+    /// The bale at which somebody talks (the how manieth; 0: nobody).
+    hot: u8,
+    /// The bale after which the Kingfishers come (the how manieth; 0: never).
+    gang: u8,
     /// It is cocaine; and what he offers for that tonight.
     big: bool,
     big_pay: u32,
+    /// He said that time is running out.
+    warned: bool,
     unread: u32,
     log: Vec<(u8, u32)>,
 }
@@ -329,18 +370,20 @@ impl Kept {
             Run::Fetch { drop, got, until } => format!("2 {drop} {got} {until}"),
             Run::Deliver { got, until } => format!("3 0 {got} {until}"),
         };
-        vec![format!("pete {run} {} {} {} {} p={} s={} h={} k={} b={} c={}{}", self.rest, self.runs, self.loaded, self.unread, self.pay, self.place, u8::from(self.hot), u8::from(self.gang), u8::from(self.big), self.big_pay, self.log.iter().map(|(k, v)| format!(" {k}.{v}")).collect::<String>())]
+        vec![format!("pete {run} {} {} {} {} p={} s={} h={} k={} b={} c={} w={}{}", self.rest, self.runs, self.loaded, self.unread, self.pay, self.place, self.hot, self.gang, u8::from(self.big), self.big_pay, u8::from(self.warned), self.log.iter().map(|(k, v)| format!(" {k}.{v}")).collect::<String>())]
     }
 
     fn parse(lines: &[String]) -> Kept {
         let Some(w) = modsave::tagged(lines, "pete").next() else { return Kept::default() };
         let n = |i: usize| w.get(i).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
-        let (drop, got) = (n(1).clamp(0, DROPS.len() as i64 - 1) as u8, n(2).clamp(0, (1 << BALES) - 1) as u8);
+        // (A run of when it ended with the sun gets the day too.)
+        let more = if w.iter().any(|x| x.starts_with("w=")) { 0 } else { A_DAY };
+        let (drop, got) = (n(1).clamp(0, PLACES_OF_DROPS as i64 - 1) as u8, n(2).clamp(0, (1 << BALES) - 1) as u8);
         Kept {
             run: match n(0) {
                 1 => Run::Offered { told: n(1) == 1 },
-                2 => Run::Fetch { drop, got, until: n(3) },
-                3 if got > 0 => Run::Deliver { got: got.min(BALES as u8), until: n(3) },
+                2 => Run::Fetch { drop, got, until: n(3) + more },
+                3 if got > 0 => Run::Deliver { got: got.min(BALES as u8), until: n(3) + more },
                 _ => Run::None,
             },
             rest: n(4),
@@ -348,10 +391,11 @@ impl Kept {
             loaded: n(6).clamp(0, 99) as u32,
             pay: tagged(&w, "p=").min(20_000_000),
             place: tagged(&w, "s=").min(1) as u8,
-            hot: tagged(&w, "h=") == 1,
-            gang: tagged(&w, "k=") == 1,
+            hot: tagged(&w, "h=").min(BALES as u32) as u8,
+            gang: tagged(&w, "k=").min(BALES as u32) as u8,
             big: tagged(&w, "b=") == 1,
             big_pay: tagged(&w, "c=").min(20_000_000),
+            warned: tagged(&w, "w=") == 1,
             unread: n(7).clamp(0, 9) as u32,
             log: w.iter().skip(8).filter_map(|p| {
                 let (k, v) = p.split_once('.')?;
@@ -375,10 +419,19 @@ fn chance(epoch: i64, runs: u32) -> u64 {
     h ^ h >> 31
 }
 
-/// Whether the police or the Kingfishers come, by a number under 100: never
-/// both on the usual run.
-fn trouble(roll: u64, cops: u64, gang: u64) -> (bool, bool) {
-    (roll < cops, roll >= cops && roll < cops + gang)
+/// The bale of `of` that gives the run away, each with `percent` (0: none).
+fn talks(seed: u64, of: usize, percent: u64) -> u8 {
+    (1..=of as u32).find(|&n| chance(seed as i64, n) % 100 < percent).unwrap_or(0) as u8
+}
+
+/// The boats that come and how many sit beside the driver of each: another
+/// lot each time (the owner, 2026-12-27: "different group sizes"), more of
+/// them for cocaine.
+fn groups(seed: u64, big: bool) -> Vec<u8> {
+    const FEW_COME: [&[u8]; 7] = [&[1], &[2], &[2], &[3], &[4], &[1, 1], &[2, 1]];
+    const MANY_COME: [&[u8]; 7] = [&[3], &[4], &[2, 2], &[3, 1], &[3, 3], &[4, 2], &[2, 1, 1]];
+    let of = if big { MANY_COME } else { FEW_COME };
+    of[(seed >> 20) as usize % of.len()].to_vec()
 }
 
 /// Tonight's price: from three quarters to a third more, in steps of $500.
@@ -395,24 +448,13 @@ fn night(epoch: i64) -> bool {
     hour(epoch) >= DUSK || hour(epoch) < LAST_CALL
 }
 
-/// Till the next sunrise, and never too short.
-fn sunup(epoch: i64) -> i64 {
-    let day = epoch - epoch.rem_euclid(24 * HOUR);
-    let next = if hour(epoch) < SUNUP { day + SUNUP * HOUR } else { day + (24 + SUNUP) * HOUR };
-    next.max(epoch + LEAST)
-}
-
 fn bales_of(got: u8) -> u32 {
     got.count_ones()
 }
 
-/// Half as much again is lost by daylight; and no more than what is left of
-/// what he took up is paid for.
-fn pays(full: u32, bales: u32, of: usize, late: bool, loaded: u32, carried: u32) -> u32 {
+/// No more than what is left of what he took up is paid for.
+fn pays(full: u32, bales: u32, of: usize, loaded: u32, carried: u32) -> u32 {
     let mut p = u64::from(full) * u64::from(bales.min(of as u32)) / of as u64;
-    if late {
-        p = p * 3 / 4;
-    }
     if loaded > 0 {
         p = p * u64::from(carried.min(loaded)) / u64::from(loaded);
     }
@@ -425,6 +467,8 @@ struct Actor {
     at: [f32; 4],
     ready: bool,
     model: usize,
+    /// When to see that he does smoke.
+    look: u64,
 }
 
 struct State {
@@ -441,6 +485,20 @@ struct State {
     taking: Option<(usize, Option<u64>, u64, u8)>,
     selling: Option<(u64, u32, u64)>,
     bales_at: [Option<Pos>; BALES],
+    /// Those found to lie on land.
+    ashore: [bool; BALES],
+    /// The ground under each, once the game had it.
+    land: [Option<f32>; BALES],
+    /// Put at its exact height.
+    settled: [bool; BALES],
+    /// The bales' lowest and highest point about their origin.
+    size: Option<[f32; 2]>,
+    /// The height of the water at each as it was last put, and the lowest and
+    /// highest since the log's last line.
+    afloat: [Option<f32>; BALES],
+    waves: [f32; 2],
+    bobbed: u64,
+    waves_at: u64,
     looked: u64,
     last: Option<(Pos, u64)>,
     skeeter: Option<Actor>,
@@ -450,8 +508,11 @@ struct State {
     talk: Option<u64>,
     /// When the Kingfishers set out, and they.
     raid: Option<u64>,
-    /// Boats of theirs still to come, and those that are out.
-    boats: u8,
+    /// Boats of theirs still to come (how many beside the driver of each, the
+    /// next one last), how many were sent again, and those that
+    /// are out.
+    groups: Vec<u8>,
+    again: u8,
     patrol: Vec<Patrol>,
     ground_since: Option<u64>,
     look_ground: u64,
@@ -459,8 +520,8 @@ struct State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
-    kept: Kept { run: Run::None, rest: 0, runs: 0, loaded: 0, pay: 0, place: 0, hot: false, gang: false, big: false, big_pay: 0, unread: 0, log: Vec::new() },
-    generation: 0, due: Vec::new(), next: 0, epoch: 0, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, boats: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None,
+    kept: Kept { run: Run::None, rest: 0, runs: 0, loaded: 0, pay: 0, place: 0, hot: 0, gang: 0, big: false, big_pay: 0, warned: false, unread: 0, log: Vec::new() },
+    generation: 0, due: Vec::new(), next: 0, epoch: 0, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], ashore: [false; BALES], land: [None; BALES], settled: [false; BALES], size: None, afloat: [None; BALES], waves: [f32::MAX, f32::MIN], bobbed: 0, waves_at: 0, looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, groups: Vec::new(), again: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None,
 });
 
 fn state() -> MutexGuard<'static, State> {
@@ -482,9 +543,10 @@ pub(crate) fn restore(lines: &[String]) {
     (s.taking, s.selling, s.said, s.last) = (None, None, None, None);
     (s.ground, s.ground_since, s.talk) = (None, None, None);
     // (Those of before the load are gone with it.)
-    (s.raid, s.boats) = (None, 0);
+    (s.raid, s.groups) = (None, Vec::new());
     s.patrol.clear();
     s.bales_at = [None; BALES];
+    (s.ashore, s.land, s.settled) = ([false; BALES], [None; BALES], [false; BALES]);
     drop(s);
     crate::shopmap::refresh();
 }
@@ -498,8 +560,8 @@ pub(crate) fn markers() -> Vec<Marker> {
     let s = state();
     let pin = |n: u32, at: Pos, name: &str| Marker::new(Want { key: BLIP | n, at, sprite: BLIP_SPRITE, label: 0 }, name, Status::Destination);
     match s.kept.run {
-        Run::Fetch { drop, got, .. } => (0..load_of(s.kept.big)).filter(|i| got & 1 << i == 0).map(|i| {
-            let p = bale(drop, i);
+        Run::Fetch { drop, got, until } => (0..load_of(s.kept.big)).filter(|i| got & 1 << i == 0).map(|i| {
+            let p = bale(drop, until, i);
             pin(i as u32 + 1, [p[0], p[1], 1.0], "Brian's bale")
         }).collect(),
         Run::Deliver { .. } => {
@@ -511,9 +573,93 @@ pub(crate) fn markers() -> Vec<Marker> {
     }
 }
 
-fn bale(drop: u8, i: usize) -> [f32; 2] {
-    let c = DROPS[usize::from(drop) % DROPS.len()];
-    [c[0] + SPREAD[i][0], c[1] + SPREAD[i][1]]
+/// Where bale `i` came down; `until` turns those at sea (it is kept with the
+/// run, so they stay where they are).
+fn bale(drop: u8, until: i64, i: usize) -> [f32; 2] {
+    let drop = usize::from(drop) % PLACES_OF_DROPS;
+    if let Some(shore) = drop.checked_sub(DROPS.len()) {
+        return SHORES[shore][i];
+    }
+    let c = DROPS[drop];
+    let Some(k) = i.checked_sub(1) else { return c };
+    let (sin, cos) = ((chance(until, drop as u32) % 360) as f32 + ROUND[k]).to_radians().sin_cos();
+    [c[0] + RING * sin, c[1] + RING * cos]
+}
+
+/// The height of a bale's origin so that it hangs nowhere (the owner's word,
+/// 2026-12-27): its underside on the ground, or a third of it under the water.
+/// `size`: its lowest and highest point about the origin.
+fn rests(water: f32, land: Option<f32>, [lo, hi]: [f32; 2]) -> f32 {
+    land.map_or(water - lo - (hi - lo) / 3.0, |g| g - lo - 0.02)
+}
+
+/// The bales in the water near him go up and down with it and lean a little,
+/// each frame (the owner's word, 2026-12-27: "bob with waves"); they stay over
+/// their place, and those on land lie still. They are held by the mod, not by
+/// the game's physics, so that none drifts off or is thrown about by a wake.
+///
+/// # Safety
+/// As `tick`.
+unsafe fn bobs(image: usize, s: &mut State, now: u64) {
+    let Run::Fetch { got, .. } = s.kept.run else { return };
+    let (Some((he, _)), Some(size)) = (s.last, s.size) else { return };
+    if now < s.bobbed + 8 {
+        return;
+    }
+    let passed = (now - s.bobbed).min(100) as f32 / 1_000.0;
+    s.bobbed = now;
+    let near: Vec<(usize, Pos)> = s.bales_at.iter().enumerate().filter(|&(i, _)| got & 1 << i == 0 && !s.ashore[i]).filter_map(|(i, p)| Some((i, (*p)?))).filter(|(_, p)| (p[0] - he[0]).hypot(p[1] - he[1]) < BOBS).collect();
+    if near.is_empty() {
+        return;
+    }
+    let props = super::site_props();
+    for (i, at) in near {
+        let Some(&(_, e)) = props.iter().find(|x| x.0 == at) else { continue };
+        // SAFETY: by contract; the props are the mod's own, seen this frame.
+        unsafe {
+            let Some(top) = [20.0, 120.0].into_iter().find_map(|z| crate::shopphotos::water(image, at[0], at[1], z)) else { continue };
+            if call(image + DOES_EXIST, &e)[0] & 0xff == 0 {
+                continue;
+            }
+            let z = follows(s.afloat[i], top, passed);
+            s.afloat[i] = Some(z);
+            s.waves = [s.waves[0].min(top), s.waves[1].max(top)];
+            let ([up, pitch, roll], q) = (sways(now, i), at);
+            let q = place([q[0], q[1], rests(z, None, size) + up]);
+            call(image + PUT, &[e[0], e[1], q[0], q[1], 0, 0, 0, 0]);
+            let turn = place([pitch, roll, HEADINGS[i].to_radians()]);
+            call(image + SET_ROTATION, &[e[0], e[1], turn[0], turn[1], 2, 1]);
+        }
+    }
+    if now >= s.waves_at + 20_000 {
+        s.waves_at = now;
+        tracing::info!("pete: bales bob: the water between {:.2} and {:.2}", s.waves[0], s.waves[1]);
+        s.waves = [f32::MAX, f32::MIN];
+    }
+}
+
+/// SET_ENTITY_COORDS_NO_OFFSET.
+const PUT: Addr = super::SET_ENTITY_COORDS_NO_OFFSET;
+const HEADINGS: [f32; BALES] = [20.0, 110.0, 65.0, 160.0, 85.0, 135.0];
+
+/// The height a bale is at after `passed` seconds, the water being at `top`:
+/// it goes after it as something heavy does, and is put there at the start or
+/// when it is far from it.
+fn follows(was: Option<f32>, top: f32, passed: f32) -> f32 {
+    was.filter(|z| (z - top).abs() < 1.5).map_or(top, |z| z + (top - z) * (passed * 5.0).min(1.0))
+}
+
+/// Its own small sway: up (metres), pitch and roll (radians). Each to its own
+/// time, so that no two go together.
+fn sways(now: u64, i: usize) -> [f32; 3] {
+    let t = (now % 3_600_000) as f32 / 1_000.0 + i as f32 * 1.7;
+    [0.05 * (t * 1.9).sin(), 0.09 * (t * 1.3).sin(), 0.07 * (t * 1.6 + 1.0).sin()]
+}
+
+/// The middle of a drop.
+fn middle(drop: u8) -> [f32; 2] {
+    let drop = usize::from(drop) % PLACES_OF_DROPS;
+    drop.checked_sub(DROPS.len()).map_or_else(|| DROPS[drop], |k| [0, 1].map(|x| SHORES[k].iter().map(|p| p[x]).sum::<f32>() / BALES as f32))
 }
 
 /// What he can text about the lab: a kind and its number.
@@ -572,13 +718,13 @@ impl State {
     fn end(&mut self) {
         self.kept.run = Run::None;
         self.kept.loaded = 0;
-        (self.kept.hot, self.kept.gang, self.kept.big) = (false, false, false);
+        (self.kept.hot, self.kept.gang, self.kept.big, self.kept.warned) = (0, 0, false, false);
+        // (Nothing of this run is told, or comes, in the next.)
+        self.talk = None;
+        self.due.retain(|d| !matches!(d.1, GO | WALK | COPS | BIG_COPS | GANG | LOW));
         self.kept.rest = self.epoch + REST;
         self.taking = None;
-        self.bales_at = [None; BALES];
-        super::set_site(SITE, [0.0; 3], 0.0);
-        super::set_site_extras(SITE, Vec::new());
-        crate::shopmap::refresh();
+        self.drop_bales();
     }
 
     fn sent(&mut self, reply: u8, now: u64) {
@@ -603,27 +749,31 @@ impl State {
                 self.kept.big = reply == ME_BIG;
                 let c = chance(self.epoch ^ (now as i64) << 20, self.kept.runs);
                 // (Not twice in a row at one place.)
-                let mut drop = (c % DROPS.len() as u64) as u8;
+                let mut drop = (c % PLACES_OF_DROPS as u64) as u8;
                 if self.drop_before == Some(drop) {
-                    drop = (drop + 1 + (c >> 16) as u8 % 12) % DROPS.len() as u8;
+                    drop = (drop + 1 + (c >> 16) as u8 % 12) % PLACES_OF_DROPS as u8;
                 }
                 self.drop_before = Some(drop);
                 self.kept.place = if (c >> 24).is_multiple_of(OLD_ONE_IN) { OLD } else { CAMP };
-                (self.kept.hot, self.kept.gang) = trouble((c >> 32) % 100, shopconfig::int(K::PETE_HEAT) as u64, shopconfig::int(K::PETE_GANG) as u64);
+                let of = load_of(self.kept.big);
+                let cops = shopconfig::int(if self.kept.big { K::PETE_BIG_COPS } else { K::PETE_COPS }) as u64;
+                self.kept.hot = talks(c, of, cops);
+                // (With the police or without: he asked that the rivals do come, 2026-12-27.)
+                // (After any bale, not always the last: he again, the same night.)
+                let comes = (c >> 44) % 100 < shopconfig::int(if self.kept.big { K::PETE_BIG_GANG } else { K::PETE_GANG }) as u64;
+                self.kept.gang = if comes { 1 + (chance(c as i64, 77) % of as u64) as u8 } else { 0 };
+                self.kept.warned = false;
                 if self.kept.big {
-                    // (Each by itself: both may come.)
                     if self.kept.big_pay > 0 {
                         self.kept.pay = self.kept.big_pay;
                     }
-                    let most = shopconfig::int(K::PETE_BIG_HEAT) as u64;
-                    (self.kept.hot, self.kept.gang) = ((c >> 32) % 100 < most, (c >> 44) % 100 < most);
                 }
                 (self.ground, self.ground_since) = (None, None);
-                self.kept.run = Run::Fetch { drop, got: 0, until: sunup(self.epoch) };
+                self.kept.run = Run::Fetch { drop, got: 0, until: self.epoch + A_DAY };
                 self.kept.loaded = 0;
                 self.later(now, SOON, if self.kept.big { BIG_SPOT } else { SPOT }, v);
-                tracing::info!("pete: a run for {} (cocaine {}, police {}, Kingfishers {}): Skeeter at place {}, drop {drop} at {:?}, till {}", self.kept.pay, self.kept.big, self.kept.hot, self.kept.gang, self.kept.place, DROPS[usize::from(drop)], sunup(self.epoch));
-                menu::status("Brian marked the bales on your map. Bring a boat.");
+                tracing::info!("pete: a run for {} (cocaine {}, police at bale {}, Kingfishers at bale {}): Skeeter at place {}, drop {drop} at {:?}, till {}", self.kept.pay, self.kept.big, self.kept.hot, self.kept.gang, self.kept.place, middle(drop), self.epoch + A_DAY);
+                menu::status("Brian marked the bales on your map. Bring a boat. You have one day.");
                 crate::shopmap::refresh();
             }
             ME_NO => {
@@ -668,16 +818,15 @@ impl State {
                 // (Another night.)
                 self.kept.run = Run::None;
             }
-            Run::Fetch { got, until, .. } if self.epoch >= until && self.taking.is_none() => {
-                if got == 0 {
-                    self.end();
-                    self.later(now, 0, LATE, v);
-                    menu::status("The sun is up. Brian's bales are gone.");
-                } else {
-                    self.kept.run = Run::Deliver { got: bales_of(got) as u8, until };
-                    self.later(now, 0, SUN, v);
-                    self.drop_bales();
-                }
+            Run::Fetch { until, .. } | Run::Deliver { until, .. } if self.epoch >= until && self.taking.is_none() && self.selling.is_none() => {
+                tracing::info!("pete: the day is over: {:?}", self.kept.run);
+                self.end();
+                self.later(now, 0, LATE, v);
+                menu::status("Too late. Brian's load is gone.");
+            }
+            Run::Fetch { until, .. } | Run::Deliver { until, .. } if self.epoch >= until - LOW_AT && !self.kept.warned => {
+                self.kept.warned = true;
+                self.later(now, 0, LOW, v);
             }
             _ => {}
         }
@@ -685,6 +834,7 @@ impl State {
 
     fn drop_bales(&mut self) {
         self.bales_at = [None; BALES];
+        (self.ashore, self.land, self.settled) = ([false; BALES], [None; BALES], [false; BALES]);
         super::set_site(SITE, [0.0; 3], 0.0);
         super::set_site_extras(SITE, Vec::new());
         crate::shopmap::refresh();
@@ -698,24 +848,26 @@ impl State {
         let of = load_of(self.kept.big);
         self.kept.say(N_BALE, n + 100 * of as u32);
         tracing::info!("pete: bale {n} of {of} ({} units so far)", self.kept.loaded);
+        let v = self.kept.runs;
+        // (Each bale may be seen; once in a run.)
+        let hot = self.kept.hot > 0 && n >= u32::from(self.kept.hot);
+        if hot {
+            self.kept.hot = 0;
+            self.talk = Some(now + 9_000);
+            self.later(now, 9_500, if self.kept.big { BIG_COPS } else { COPS }, v);
+        }
+        if self.kept.gang > 0 && n >= u32::from(self.kept.gang) {
+            self.kept.gang = 0;
+            (self.groups, self.again) = (groups(chance(self.epoch, v ^ n << 8), self.kept.big), 0);
+            tracing::info!("pete: the Kingfishers come after bale {n}: beside their drivers {:?}", self.groups);
+            // (After the police, if they come too.)
+            self.raid = Some(now + if hot { 21_000 } else { 6_000 });
+        }
         if n as usize == of {
-            let v = self.kept.runs;
             self.kept.run = Run::Deliver { got: n as u8, until };
             self.drop_bales();
             self.later(now, 1_500, GO, self.kept.place.into());
-            let (hot, gang) = (std::mem::take(&mut self.kept.hot), std::mem::take(&mut self.kept.gang));
-            if hot {
-                self.talk = Some(now + 9_000);
-                self.later(now, 9_500, if self.kept.big { BIG_COPS } else { COPS }, v);
-            }
-            if gang {
-                self.boats = if self.kept.big { 2 } else { 1 };
-                // (After the police, if they come too.)
-                let wait = if hot { 20_000 } else { 5_000 };
-                self.raid = Some(now + wait + 1_000);
-                self.later(now, wait, GANG, v);
-            }
-            if !hot && !gang {
+            if !hot && self.raid.is_none() && self.patrol.is_empty() {
                 self.later(now, 4_000, WALK, v);
             }
             menu::status(format!("That's all {of} bales. Take them to Skeeter. He is on your map."));
@@ -730,8 +882,8 @@ impl State {
     /// The bales left, floating where they were last seen to.
     fn site(&self, drop: u8) {
         let Some(model) = BALE.lock().unwrap_or_else(|e| e.into_inner()).filter(|&m| m != 0) else { return };
-        let c = DROPS[usize::from(drop)];
-        let all = self.bales_at.iter().enumerate().filter_map(|(i, p)| p.map(|at| Extra { model, at, heading: [20.0, 110.0, 65.0, 160.0, 85.0, 135.0][i], nosnap: true, tilt: 0.0 })).collect();
+        let c = middle(drop);
+        let all = self.bales_at.iter().enumerate().filter_map(|(i, p)| p.map(|at| Extra { model, at, heading: HEADINGS[i], nosnap: true, tilt: 0.0 })).collect();
         super::set_site(SITE, [c[0], c[1], 0.0], SEEN);
         super::set_site_extras(SITE, all);
     }
@@ -805,7 +957,7 @@ pub(crate) fn contact(shown: bool) -> Contact {
             Run::Fetch { .. } | Run::Deliver { .. } => "On a job",
             Run::None if s.epoch < s.kept.rest => "Laying low",
             Run::None if lab.rented => "Your landlord",
-            Run::None => "Flies at night",
+            Run::None => "Works at night",
         },
         near: false,
         lines: s.kept.log.iter().map(|&(k, v)| Line { who: who(k), text: kept(text(k, v)), sticker: sticker(k) }).collect(),
@@ -820,6 +972,8 @@ pub(crate) fn contact(shown: bool) -> Contact {
 pub(crate) unsafe fn tick(image: usize, original: usize) {
     let now = crate::shop::now_ms();
     let Ok(mut s) = STATE.try_lock() else { return };
+    // SAFETY: by contract.
+    unsafe { bobs(image, &mut s, now) };
     if now < s.next || !modsave::ready() {
         return;
     }
@@ -857,14 +1011,14 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         let pos = unplace(&call(image + GET_COORDS, &[me[0], me[1], 1]));
         let speed = s.last.filter(|l| now > l.1).map_or(0.0, |(p, t)| (p[0] - pos[0]).hypot(p[1] - pos[1]) * 1000.0 / (now - t) as f32);
         s.last = Some((pos, now));
-        if let Run::Fetch { drop, got, .. } = s.kept.run {
-            fetch(image, inventory, &mut s, drop, got, pos, speed, now);
+        if let Run::Fetch { drop, got, until } = s.kept.run {
+            fetch(image, inventory, &mut s, (drop, until), got, pos, speed, now);
         }
         let wanted = call(image + GET_WANTED, &me)[0] as i32;
         if s.talk.is_some_and(|t| now >= t) {
             s.talk = None;
             let stars = if s.kept.big { BIG_STARS } else { STARS };
-            if matches!(s.kept.run, Run::Deliver { .. }) && wanted < stars {
+            if matches!(s.kept.run, Run::Fetch { .. } | Run::Deliver { .. }) && wanted < stars {
                 call(image + SET_WANTED, &[me[0], me[1], stars as u64]);
                 tracing::info!("pete: somebody talked: wanted level {wanted} -> {}", call(image + GET_WANTED, &me)[0] as i32);
                 menu::status("Somebody talked. Lose the cops before you see Skeeter.");
@@ -877,8 +1031,8 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
 /// # Safety
 /// As `tick`.
 #[expect(clippy::too_many_arguments)]
-unsafe fn fetch(image: usize, inventory: u32, s: &mut State, drop: u8, got: u8, pos: Pos, speed: f32, now: u64) {
-    let c = DROPS[usize::from(drop)];
+unsafe fn fetch(image: usize, inventory: u32, s: &mut State, (drop, until): (u8, i64), got: u8, pos: Pos, speed: f32, now: u64) {
+    let c = middle(drop);
     let far = (c[0] - pos[0]).hypot(c[1] - pos[1]);
     // SAFETY: by contract, throughout.
     unsafe {
@@ -890,15 +1044,29 @@ unsafe fn fetch(image: usize, inventory: u32, s: &mut State, drop: u8, got: u8, 
                 tracing::info!("pete: the bales are {found:?}");
                 *b = Some(found.map_or(0, |m| mm3(m)));
             }
+            let size = b.filter(|&m| m != 0).and_then(|m| super::dims(image, m)).map(|(lo, hi)| [lo[2], hi[2]]);
             std::mem::drop(b);
+            s.size = size;
             let mut moved = false;
             for i in (0..load_of(s.kept.big)).filter(|i| got & 1 << i == 0) {
-                let p = bale(drop, i);
+                let p = bale(drop, until, i);
                 // (Where the game knows of no surface: the sea's own height.)
                 let top = [20.0, 120.0].into_iter().find_map(|z| crate::shopphotos::water(image, p[0], p[1], z)).unwrap_or(0.0);
-                let at = [p[0], p[1], top - 0.1];
+                // On land (unless a flood is over it) by the height that the
+                // maker thread found.
+                let land = s.land[i].filter(|&g| g > top + 0.15);
+                let at = [p[0], p[1], rests(top, land, size.unwrap_or([-0.2, 0.2]))];
+                if s.ashore[i] != land.is_some() {
+                    s.ashore[i] = land.is_some();
+                    s.bales_at[i] = None;
+                }
+                // On land once more to the hand's breadth when he is near: from
+                // afar the model may not have been there yet. (Those in the
+                // water follow it, see bobs.)
+                let exact = land.is_some() && !s.settled[i] && size.is_some() && (p[0] - pos[0]).hypot(p[1] - pos[1]) < GROUND_AT;
+                s.settled[i] |= exact;
                 // (A flood lifts them; the waves alone do not have them made anew.)
-                if s.bales_at[i].is_none_or(|old| (old[2] - at[2]).abs() > 0.9) {
+                if s.bales_at[i].is_none_or(|old| (old[2] - at[2]).abs() > if exact { 0.08 } else { 0.9 }) {
                     s.bales_at[i] = Some(at);
                     moved = true;
                 }
@@ -940,7 +1108,7 @@ unsafe fn fetch(image: usize, inventory: u32, s: &mut State, drop: u8, got: u8, 
             return;
         }
         if speed < SLOW {
-            let near = (0..load_of(s.kept.big)).filter(|i| got & 1 << i == 0).find(|&i| s.bales_at[i].is_some_and(|b| (b[0] - pos[0]).hypot(b[1] - pos[1]) < REACH && (b[2] - pos[2]).abs() < REACH_UP));
+            let near = (0..load_of(s.kept.big)).filter(|i| got & 1 << i == 0).find(|&i| s.bales_at[i].is_some_and(|b| (b[0] - pos[0]).hypot(b[1] - pos[1]) < if s.ashore[i] { REACH_LAND } else { REACH } && (b[2] - pos[2]).abs() < REACH_UP));
             if let Some(i) = near {
                 s.taking = Some((i, None, 0, 0));
             }
@@ -977,7 +1145,7 @@ unsafe fn sell(image: usize, inventory: u32, s: &mut State, pos: Pos, wanted: i3
             paid(s, pay, now);
             return;
         }
-        let Run::Deliver { got, until } = s.kept.run else {
+        let Run::Deliver { got, .. } = s.kept.run else {
             shopprompt::offer(Source::Pete, None);
             return;
         };
@@ -991,7 +1159,7 @@ unsafe fn sell(image: usize, inventory: u32, s: &mut State, pos: Pos, wanted: i3
             return;
         }
         let carried = crate::shopbag::carried(image, inventory, goods(s.kept.big)).clamp(0, 999) as u32;
-        let pay = pays(s.full(), got.into(), load_of(s.kept.big), s.epoch >= until, s.kept.loaded, carried);
+        let pay = pays(s.full(), got.into(), load_of(s.kept.big), s.kept.loaded, carried);
         shopprompt::offer(Source::Pete, Some((d, format!("Hold Y   Sell the bales for {}", money(pay.into())))));
         if !pressed {
             return;
@@ -1048,13 +1216,41 @@ unsafe fn stands(image: usize, p: [f32; 2], place: u8) -> Option<f32> {
     (flat && (0.35..4.5).contains(&z)).then_some(z)
 }
 
+/// The ground under the bales he is near, for those that came down on land.
+///
+/// # Safety
+/// As `maker_tick`; rays against the map only.
+unsafe fn ground_of_bales(image: usize, me: Entity, s: &mut State, now: u64) {
+    let Run::Fetch { drop, got, until } = s.kept.run else { return };
+    if now < s.look_ground || s.bales_at.iter().all(Option::is_none) {
+        return;
+    }
+    s.look_ground = now + 1_000;
+    // SAFETY: by contract, throughout.
+    unsafe {
+        let pos = unplace(&call(image + GET_COORDS, &[me[0], me[1], 1]));
+        for i in (0..load_of(s.kept.big)).filter(|i| got & 1 << i == 0) {
+            let p = bale(drop, until, i);
+            if s.land[i].is_none() && (p[0] - pos[0]).hypot(p[1] - pos[1]) < GROUND_AT {
+                s.land[i] = ray(image, [p[0], p[1], 14.0], [p[0], p[1], -3.0], 1).map(|h| h.1[2]);
+                if let Some(z) = s.land[i] {
+                    tracing::info!("pete: the ground under bale {i} is at {z:.2}");
+                }
+            }
+        }
+    }
+}
+
 /// # Safety
 /// On the rooms' maker thread.
 pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, now: u64) {
     let Ok(mut g) = STATE.try_lock() else { return };
     let s = &mut *g;
     // SAFETY: by contract.
-    unsafe { patrol(image, maker, me, s) };
+    unsafe {
+        patrol(image, maker, me, s);
+        ground_of_bales(image, me, s, now);
+    }
     let delivers = matches!(s.kept.run, Run::Deliver { .. }) && modsave::ready();
     if !delivers && s.skeeter.is_none() {
         return;
@@ -1101,13 +1297,22 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, n
                     call(image + native, &[e[0], e[1], v]);
                 }
                 call(image + FLEE_ATTRIBUTES, &[e[0], e[1], 0, 0]);
-                call(image + staff::SCENARIO_IN_PLACE, &[e[0], e[1], u64::from(crate::shop::joaat(b"dps_stand")), 0, 1, 0, u64::from((-1.0f32).to_bits()), 0]);
+                call(image + staff::SCENARIO_IN_PLACE, &[e[0], e[1], u64::from(crate::shop::joaat(b"stand_smoke")), 0, 1, 0, u64::from((-1.0f32).to_bits()), 0]);
                 let at = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1]));
                 a.ready = true;
+                a.look = now + 5_000;
                 tracing::info!("pete: Skeeter ({}) at {at:?}", SKEETER_MODELS[a.model]);
             } else if a.entity != [0; 2] && call(image + DOES_EXIST, &a.entity)[0] & 0xff == 0 {
                 tracing::info!("pete: Skeeter is gone: made again");
                 s.skeeter = None;
+            } else if a.look != 0 && now >= a.look {
+                a.look = 0;
+                let e = a.entity;
+                let smokes = call(image + staff::USING_SCENARIO, &[e[0], e[1], 0])[0] & 0xff != 0;
+                tracing::info!("pete: Skeeter smokes: {smokes}");
+                if !smokes {
+                    call(image + staff::SCENARIO_IN_PLACE, &[e[0], e[1], u64::from(crate::shop::joaat(b"dps_stand")), 0, 1, 0, u64::from((-1.0f32).to_bits()), 0]);
+                }
             }
             return;
         }
@@ -1155,13 +1360,13 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, n
             return;
         };
         if let Some((task, holder)) = staff::ask(image, maker, mm3(SKEETER_MODELS[model]), at) {
-            s.skeeter = Some(Actor { task: Some((task, holder, now)), entity: [0; 2], at, ready: false, model });
+            s.skeeter = Some(Actor { task: Some((task, holder, now)), entity: [0; 2], at, ready: false, model, look: 0 });
         }
     }
 }
 
 // The Kingfishers' patrol: their airboat, two of them in it, set in the
-// water behind him once he has all of the bales, and after him from there.
+// water ahead of him once he has all of the bales, and after him from there.
 
 const AIRBOAT: &str = "airgator";
 const KINGFISHERS: [&str; 2] = ["g_m_m_kingfishers_00", "g_f_m_kingfishers_00"];
@@ -1174,7 +1379,13 @@ const GET_HEADING: Addr = Addr(0x3c0_9ed0);
 const BOAT_ANCHOR: Addr = Addr(0x4a8_e620);
 const ENGINE_ON: Addr = Addr(0x4a9_3160);
 const DELETE_VEHICLE: Addr = Addr(0x4a8_0530);
-const PED_IN_SEAT: Addr = Addr(0x4a8_4370);
+const COMBAT_ABILITY: Addr = Addr(0x3cd_79c0);
+const SHOOT_RATE: Addr = Addr(0x3cd_84d0);
+const COMBAT_RANGE: Addr = Addr(0x3cd_7d40);
+const COMBAT_MOVEMENT: Addr = Addr(0x3cd_7cc0);
+const IS_SHOOTING: Addr = Addr(0x4bd_1930);
+/// TASK_DRIVE_BY, as the hired guards use it (shopguards.rs).
+const DRIVE_BY: Addr = Addr(0x4bf_9e30);
 const INTO_VEHICLE: Addr = Addr(0x4bf_8ea0);
 const DEAD_OR_DYING: Addr = Addr(0x4bd_0030);
 const SET_REL: Addr = Addr(0x4bd_a5d0);
@@ -1193,9 +1404,32 @@ const LOADOUT: u64 = 0xad84_84f0;
 const LOADOUT_STAGE: u64 = 0x0665_32dd;
 
 /// They set out this far off; are lost beyond that; and give up after this.
-const BEHIND: [f32; 3] = [150.0, 115.0, 200.0];
-const LOST_AT: f32 = 420.0;
+const OFF: [f32; 4] = [200.0, 160.0, 240.0, 120.0];
+const LOST_AT: f32 = 600.0;
+/// Checks (6 s each) without coming closer before they try the other way.
+const NO_CLOSER: u8 = 3;
+/// SET_VEHICLE_FORWARD_SPEED (vehicle 2, m/s).
+const FORWARD_SPEED: Addr = Addr(0x4a9_33c0);
+/// Nearer than this they have met him; one that never did is sent again, this
+/// many times a run.
+const MET: f32 = 90.0;
+const AGAIN: u8 = 3;
+/// How long they look for water to set out from.
+const LOOK_FOR: u64 = 10 * 60_000;
+/// He is shot at from this near.
+const FIRE_AT: f32 = 150.0;
+/// The most beside the driver ("add passenger", the owner, 2026-12-27), if the
+/// boat has the seats.
+const GUNS: u8 = 4;
+const PASSENGERS: Addr = Addr(0x4a8_4370);
+const SEAT_FREE: Addr = Addr(0x4a8_a720);
+const CLEAR_TASKS: Addr = super::alley::CLEAR_TASKS;
+const IN_COMBAT: Addr = super::hits::IN_COMBAT;
+/// LO_MISSION_DEFAULT_PISTOL: one hand is free to shoot from a boat.
+const PISTOL: u64 = 0x8db3_5c42;
 const GIVE_UP: u64 = 6 * 60_000;
+
+const RIVALS: &str = "King Fishers know you got dope they are coming for you";
 
 enum Step {
     Boat { task: usize, pin: [u64; 4], since: u64 },
@@ -1211,12 +1445,33 @@ struct Patrol {
     boat: Entity,
     at: [f32; 4],
     crew: Vec<Entity>,
+    /// Passengers that were to come, that the boat takes, and that do come.
+    wanted: u8,
+    room: u8,
+    seats: u8,
+    /// The seat of each of them.
+    sits: [u8; 1 + GUNS as usize],
+    /// Where the boat has been since when.
+    still: Option<(Pos, u64)>,
+    /// Times each of the crew was seen to shoot, and how the gunners were told
+    /// last (a fight, or shots from the boat).
+    shots: [u32; 1 + GUNS as usize],
+    ways: [u8; 1 + GUNS as usize],
     since: u64,
     told: u64,
     /// How far off it was then, and whether the driver was told otherwise.
     gap: f32,
     other_way: bool,
+    no_closer: u8,
+    /// Where he and the boat were, and when.
+    was: Option<(Pos, Pos, u64)>,
     logged: u64,
+    fired: u64,
+    met: bool,
+    /// It came to nothing: another is to come.
+    missed: bool,
+    /// Just set out after him: to be said on the screen.
+    comes: bool,
 }
 
 /// Those that are out, and the next to come.
@@ -1225,12 +1480,30 @@ struct Patrol {
 /// As `maker_tick`.
 unsafe fn patrol(image: usize, maker: super::Maker, me: Entity, s: &mut State) {
     let now = crate::shop::now_ms();
-    let delivers = matches!(s.kept.run, Run::Deliver { .. });
+    // (Or is still at it: they come after any bale.)
+    let delivers = matches!(s.kept.run, Run::Fetch { .. } | Run::Deliver { .. });
     // SAFETY: by contract.
     unsafe {
-        s.patrol.retain_mut(|p| one(image, maker, me, delivers, p, now));
+        let (mut missed, mut comes) = (Vec::new(), false);
+        s.patrol.retain_mut(|p| {
+            let stays = one(image, maker, me, delivers, p, now);
+            missed.extend(std::mem::take(&mut p.missed).then_some(p.wanted));
+            comes |= std::mem::take(&mut p.comes);
+            stays
+        });
+        if comes {
+            // (At the bottom of the screen, in the owner's words; he wants no
+            // text of Brian's for it, 2026-12-27.)
+            s.said = Some((RIVALS.into(), now + 7_000));
+        }
+        if !missed.is_empty() && delivers && s.again < AGAIN {
+            s.again += 1;
+            s.groups.append(&mut missed);
+            s.raid = Some(now + 3_000);
+            tracing::info!("pete: he left the airboat behind: another comes ({} of {AGAIN})", s.again);
+        }
         // (One at a time is made.)
-        if s.boats > 0 && s.patrol.iter().all(|p| matches!(p.step, Step::After | Step::Over)) {
+        if !s.groups.is_empty() && s.patrol.iter().all(|p| matches!(p.step, Step::After | Step::Over)) {
             sets_out(image, maker, me, s, delivers, now);
         }
     }
@@ -1243,9 +1516,9 @@ unsafe fn sets_out(image: usize, maker: super::Maker, me: Entity, s: &mut State,
     unsafe {
         let here = unplace(&call(image + GET_COORDS, &[me[0], me[1], 1]));
         let Some(due) = s.raid.filter(|&t| now >= t) else { return };
-        if !delivers || now > due + 90_000 || image + BOAT_MISSION == 0 {
-            tracing::info!("pete: {} boat(s) did not come", s.boats);
-            (s.raid, s.boats) = (None, 0);
+        if !delivers || now > due + LOOK_FOR || image + BOAT_MISSION == 0 {
+            tracing::info!("pete: {} boat(s) did not come", s.groups.len());
+            (s.raid, s.groups) = (None, Vec::new());
             return;
         }
         let model = mm3(AIRBOAT);
@@ -1266,15 +1539,17 @@ unsafe fn sets_out(image: usize, maker: super::Maker, me: Entity, s: &mut State,
             let bed = ray(image, [x, y, top + 6.0], [x, y, top - 30.0], 1).map(|h| h.1[2]);
             bed.is_none_or(|b| b < top - 0.8).then_some(top)
         }) else { return };
-        s.boats -= 1;
+        let Some(wanted) = s.groups.pop() else { return };
         // (The next has as long to find its water.)
-        s.raid = (s.boats > 0).then_some(now + 8_000);
+        s.raid = (!s.groups.is_empty()).then_some(now + 8_000);
         let Some((task, pin)) = lottest::start_vehicle(image, maker.native, model, at) else {
             tracing::warn!("pete: the airboat was not started");
+            s.groups.push(wanted);
+            s.raid = Some(due.max(now.saturating_sub(LOOK_FOR / 2)));
             return;
         };
-        tracing::info!("pete: the Kingfishers set out from {at:.0?}, he is at {here:.0?}, {} more to come", s.boats);
-        s.patrol.push(Patrol { step: Step::Boat { task, pin, since: now }, boat: [0; 2], at, crew: Vec::new(), since: now, told: 0, gap: 0.0, other_way: false, logged: 0 });
+        tracing::info!("pete: the Kingfishers set out from {at:.0?}, he is at {here:.0?}, {} more to come", s.groups.len());
+        s.patrol.push(Patrol { step: Step::Boat { task, pin, since: now }, boat: [0; 2], at, crew: Vec::new(), wanted, room: 1, seats: 1, sits: [0; 1 + GUNS as usize], still: None, shots: [0; 1 + GUNS as usize], ways: [0; 1 + GUNS as usize], since: now, told: 0, gap: 0.0, other_way: true, no_closer: 0, was: None, logged: 0, fired: 0, met: false, missed: false, comes: false });
     }
 }
 
@@ -1295,6 +1570,7 @@ unsafe fn one(image: usize, maker: super::Maker, me: Entity, delivers: bool, p: 
                 call(image + MODEL_RELEASE, &[mm3(AIRBOAT)]);
                 if e == [0; 2] {
                     tracing::warn!("pete: no airboat (status {status})");
+                    p.missed = true;
                     return false;
                 }
                 p.boat = e;
@@ -1303,11 +1579,16 @@ unsafe fn one(image: usize, maker: super::Maker, me: Entity, delivers: bool, p: 
                 call(image + SET_COORDS, &[e[0], e[1], q[0], q[1], 0, 0, 0, 0, 0]);
                 call(image + SET_ROTATION, &[e[0], e[1], r[0], r[1], 2, 1]);
                 call(image + BOAT_ANCHOR, &[e[0], e[1], 1]);
+                let seats = call(image + PASSENGERS, &e)[0] as i32;
+                p.room = seats.clamp(1, 12) as u8;
+                p.seats = p.wanted.clamp(1, GUNS.min(p.room));
+                tracing::info!("pete: the airboat takes {seats} beside its driver: {} come", p.seats);
                 p.step = Step::Crew { asked: None, tries: 0 };
             }
             Step::Crew { asked, tries } => {
                 if !there(p.boat) {
                     tracing::warn!("pete: the airboat is gone before its crew came");
+                    p.missed = true;
                     over = Some("");
                 } else if let Some((task, pin, since)) = asked {
                     let Some((e, status)) = lottest::poll(image, *task, pin, *since, now) else { return true };
@@ -1316,10 +1597,19 @@ unsafe fn one(image: usize, maker: super::Maker, me: Entity, delivers: bool, p: 
                         *tries += 1;
                         tracing::warn!("pete: a Kingfisher was not made (status {status})");
                     } else {
-                        // The wheel first, then the seat beside.
-                        let seat = if p.crew.is_empty() { u64::from(u32::MAX) } else { 0 };
+                        // The wheel first, then the seats beside and behind.
+                        let seat = p.crew.len().checked_sub(1).map_or(u64::from(u32::MAX), |k| k as u64);
+                        p.sits[p.crew.len()] = p.crew.len().saturating_sub(1) as u8;
                         call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
+                        // (Armed before they sit down: in the seats behind none
+                        // took a gun up, his run of 2026-12-27, 05:32.)
+                        for loadout in [LOADOUT, PISTOL] {
+                            call(image + GIVE_LOADOUT, &[e[0], e[1], loadout, LOADOUT_STAGE]);
+                        }
+                        super::guards::draws(image, e);
                         call(image + INTO_VEHICLE, &[e[0], e[1], p.boat[0], p.boat[1], seat]);
+                        // (What goes on round them does not take them off him.)
+                        call(image + BLOCK_EVENTS, &[e[0], e[1], 1]);
                         call(image + SET_REL, &[e[0], e[1], ENEMY]);
                         call(image + REL_BETWEEN, &[5, ENEMY, ALLY]);
                         call(image + FLEE_ATTRIBUTES, &[e[0], e[1], 0, 0]);
@@ -1327,23 +1617,29 @@ unsafe fn one(image: usize, maker: super::Maker, me: Entity, delivers: bool, p: 
                         for (what, on) in [(7u64, 1u64), (43, 1), (8, 0), (6, 1), (61, 1), (75, 0)] {
                             call(image + COMBAT_ATTR, &[e[0], e[1], what, on]);
                         }
-                        call(image + ACCURACY, &[e[0], e[1], 22]);
-                        call(image + GIVE_LOADOUT, &[e[0], e[1], LOADOUT, LOADOUT_STAGE]);
+                        // (Able, fast on the trigger, and at him rather than away.)
+                        for (native, v) in [(COMBAT_ABILITY, 2u64), (SHOOT_RATE, 1_000), (COMBAT_RANGE, 2), (COMBAT_MOVEMENT, 2)] {
+                            if image + native != 0 {
+                                call(image + native, &[e[0], e[1], v]);
+                            }
+                        }
+                        call(image + ACCURACY, &[e[0], e[1], 30]);
                         p.crew.push(e);
                     }
-                } else if p.crew.len() == 2 || *tries >= 3 {
+                } else if p.crew.len() > usize::from(p.seats) || *tries >= 4 {
                     if p.crew.is_empty() {
+                        p.missed = true;
                         over = Some("");
                     } else {
                         let b = p.boat;
                         call(image + BOAT_ANCHOR, &[b[0], b[1], 0]);
                         call(image + ENGINE_ON, &[b[0], b[1], 1, 1, 0]);
                         tracing::info!("pete: {} Kingfishers after him", p.crew.len());
-                        menu::status("A Kingfisher patrol is after you.");
+                        p.comes = true;
                         p.step = Step::After;
                     }
                 } else {
-                    let name = KINGFISHERS[(p.crew.len() + usize::from(*tries)) % 2];
+                    let name = KINGFISHERS[(chance(p.since as i64, p.crew.len() as u32) as usize / 7 + usize::from(*tries)) % 2];
                     let at = [p.at[0], p.at[1], p.at[2] + 1.6, p.at[3]];
                     match staff::ask(image, maker, mm3(name), at) {
                         Some((task, pin)) => *asked = Some((task, pin, now)),
@@ -1358,35 +1654,114 @@ unsafe fn one(image: usize, maker: super::Maker, me: Entity, delivers: bool, p: 
                 let up: Vec<Entity> = p.crew.iter().copied().filter(|&e| there(e) && call(image + DEAD_OR_DYING, &[e[0], e[1], 1])[0] & 0xff == 0).collect();
                 let lead = up.first().map_or([f32::MAX; 3], |&e| pos(e));
                 let gap = (lead[0] - here[0]).hypot(lead[1] - here[1]);
+                p.met |= gap < MET;
+                let b = pos(p.boat);
+                if p.still.is_none_or(|(a, _)| (a[0] - b[0]).hypot(a[1] - b[1]) > 15.0) {
+                    p.still = Some((b, now));
+                }
                 if up.is_empty() {
                     over = Some("The Kingfishers are down.");
                 } else if gap > LOST_AT || now > p.since + GIVE_UP {
-                    over = Some("You lost the Kingfishers.");
+                    // (Lost: another comes, met or not, as often as AGAIN says.)
+                    p.missed = delivers && gap > LOST_AT;
+                    over = Some(if p.met { "You lost the Kingfishers." } else { "" });
+                } else if delivers && gap > 150.0 && p.still.is_some_and(|(_, since)| now > since + 20_000) {
+                    tracing::info!("pete: the airboat is stuck at {:.0?}", pos(p.boat));
+                    p.missed = true;
+                    over = Some("");
                 } else if !delivers && gap > 150.0 {
                     over = Some("");
                 } else if now >= p.told + 6_000 {
-                    // (Not closer in the last while, and not near: another way.)
-                    let first = p.told == 0;
-                    if !first && !p.other_way && gap > 70.0 && gap > p.gap - 5.0 {
-                        p.other_way = true;
-                        tracing::info!("pete: the airboat does not come ({gap:.0} m): as a fight");
+                    // (As a fight he turns and comes back; on the boat task he
+                    // ran on past him for 400 m, his run of 05:32. So that is
+                    // only for a moment, when the fight gets no closer.)
+                    p.no_closer = if p.told != 0 && gap > 70.0 && gap > p.gap - 5.0 { p.no_closer + 1 } else { 0 };
+                    if p.no_closer >= if p.other_way { NO_CLOSER } else { 1 } {
+                        (p.other_way, p.no_closer) = (!p.other_way, 0);
+                        tracing::info!("pete: the airboat does not come closer ({gap:.0} m): {}", if p.other_way { "as a fight" } else { "as a chase" });
                     }
                     (p.told, p.gap) = (now, gap);
                     let b = p.boat;
-                    let d = call(image + PED_IN_SEAT, &[b[0], b[1], u64::from(u32::MAX)]);
                     for &e in &up {
-                        if e == [d[0], d[1]] && !p.other_way {
+                        // (The first of the crew has the wheel. It was asked
+                        // of the wrong native before dev202, and so nobody was
+                        // ever told to go after him.)
+                        if p.crew.first() == Some(&e) && !p.other_way {
                             let f = |v: f32| u64::from(v.to_bits());
-                            // Attack, 32 m/s, the avoiding style, close by, open water.
-                            call(image + BOAT_MISSION, &[e[0], e[1], b[0], b[1], 0, 0, me[0], me[1], 0, 0, 6, f(32.0), 786_469, f(12.0), 1_071]);
-                        } else if first || p.other_way {
+                            // Attack, 45 m/s, the avoiding style, close by, open water.
+                            call(image + BOAT_MISSION, &[e[0], e[1], b[0], b[1], 0, 0, me[0], me[1], 0, 0, 6, f(45.0), 786_469, f(6.0), 1_071]);
+                        } else if p.crew.first() == Some(&e) {
                             call(image + COMBAT_PED, &[e[0], e[1], me[0], me[1], 0, 0, u64::from(u32::MAX), 0]);
                         }
                     }
                 }
-                if now >= p.logged + 10_000 {
+                // A fast boat left them behind within seconds (his run of
+                // 2026-12-27, 04:39): they are helped along, towards him only.
+                let driver = p.crew.first().is_some_and(|d| up.contains(d));
+                if over.is_none() && driver && there(p.boat) && p.was.is_none_or(|w| now >= w.2 + 200) {
+                    let b = p.boat;
+                    let at = pos(b);
+                    if let Some((his, its, t)) = p.was.replace((here, at, now)).filter(|w| now < w.2 + 1_500) {
+                        let moved = |a: Pos, b: Pos| (a[0] - b[0]).hypot(a[1] - b[1]) * 1_000.0 / (now - t) as f32;
+                        let heading = f32::from_bits(call(image + GET_HEADING, &b)[0] as u32);
+                        let ahead = [-heading.sin(), heading.cos()];
+                        let to = [here[0] - at[0], here[1] - at[1]];
+                        let onward = (at[0] - its[0]) * ahead[0] + (at[1] - its[1]) * ahead[1] > 0.0;
+                        if let Some(v) = braked(moved(at, its), gap, ahead, to).filter(|_| onward && image + FORWARD_SPEED != 0) {
+                            call(image + FORWARD_SPEED, &[b[0], b[1], u64::from(v.to_bits())]);
+                        } else if let Some(v) = helped(moved(here, his), moved(at, its), gap, ahead, to)
+                            && image + FORWARD_SPEED != 0
+                            && [20.0, 120.0].into_iter().find_map(|z| crate::shopphotos::water(image, at[0], at[1], z)).is_some_and(|top| (at[2] - top).abs() < 2.0)
+                            && ray(image, [at[0], at[1], at[2] + 1.2], [at[0] + ahead[0] * 40.0, at[1] + ahead[1] * 40.0, at[2] + 1.2], 1).is_none()
+                        {
+                            call(image + FORWARD_SPEED, &[b[0], b[1], u64::from(v.to_bits())]);
+                        }
+                    }
+                }
+                // All but the driver shoot at him all the while. Until dev203
+                // none was ever seen to (his run of 2026-12-27, 04:39): each now
+                // has a gun in hand, and whoever has not fired by the next look
+                // is told the other way: shots from the boat, or a fight.
+                for (k, e) in p.crew.iter().enumerate().filter(|(_, e)| up.contains(e)) {
+                    p.shots[k] += u32::from(call(image + IS_SHOOTING, e)[0] & 0xff != 0);
+                }
+                if over.is_none() && gap < FIRE_AT && now >= p.fired + 5_000 && image + DRIVE_BY != 0 {
+                    p.fired = now;
+                    for (k, &e) in p.crew.iter().enumerate().skip(1).filter(|(_, e)| up.contains(e)) {
+                        let shots = std::mem::take(&mut p.shots[k]);
+                        let (held, gun) = super::guards::draws(image, e);
+                        let fights = call(image + IN_COMBAT, &[e[0], e[1], me[0], me[1]])[0] & 0xff != 0;
+                        tracing::info!("pete: gunner {k}: {gap:.0} m, seen firing {shots} times, told {}, in combat {fights}, held {held:08x}, best {gun:08x}", ["nothing", "to shoot from the boat", "to fight"][usize::from(p.ways[k])]);
+                        // (One that fires is let be, and one at him from afar.)
+                        if shots > 0 || p.ways[k] == 2 && fights && gap > 80.0 {
+                            continue;
+                        }
+                        // No gun can be used in this seat: the next free one.
+                        if [held, gun] == [0, 0] {
+                            let b = p.boat;
+                            let next = (1..p.room).map(|n| (p.sits[k] + n) % p.room).find(|&n| call(image + SEAT_FREE, &[b[0], b[1], u64::from(n)])[0] & 0xff != 0);
+                            if let Some(n) = next {
+                                p.sits[k] = n;
+                                call(image + INTO_VEHICLE, &[e[0], e[1], b[0], b[1], u64::from(n)]);
+                                tracing::info!("pete: gunner {k} moves to seat {n}: {:08x?}", super::guards::draws(image, e));
+                            }
+                        }
+                        call(image + CLEAR_TASKS, &[e[0], e[1], 0, 0]);
+                        if p.ways[k] != 2 {
+                            // (This is what they fired on, in his run of 05:32.)
+                            p.ways[k] = 2;
+                            call(image + COMBAT_PED, &[e[0], e[1], me[0], me[1], 0, 0, u64::from(u32::MAX), 0]);
+                        } else {
+                            p.ways[k] = 1;
+                            let (zero, pattern) = (place([0.0; 3]), u64::from(crate::shop::joaat(b"firing_pattern_full_auto")));
+                            call(image + DRIVE_BY, &[e[0], e[1], me[0], me[1], 0, 0, zero[0], zero[1], u64::from(170f32.to_bits()), 100, 0, pattern]);
+                        }
+                    }
+                }
+                if now >= p.logged + 5_000 {
                     p.logged = now;
-                    tracing::info!("pete: patrol {gap:.0} m off, {} up", up.len());
+                    let b = pos(p.boat);
+                    tracing::info!("pete: patrol {gap:.0} m off, {} up, the boat at {b:.0?}, he at {here:.0?}", up.len());
                 }
             }
             Step::Over => {
@@ -1419,10 +1794,25 @@ unsafe fn one(image: usize, maker: super::Maker, me: Entity, delivers: bool, p: 
     }
 }
 
-/// Water behind him to set out from, else beside, with the heading to him.
+/// The speed the airboat is given when it falls behind: a little more than
+/// his, reached bit by bit, and only while it points at him.
+fn helped(his: f32, its: f32, gap: f32, ahead: [f32; 2], to: [f32; 2]) -> Option<f32> {
+    let points = (ahead[0] * to[0] + ahead[1] * to[1]) / to[0].hypot(to[1]).max(1.0);
+    let want = (his + 9.0).clamp(20.0, 48.0);
+    (gap > 45.0 && points > 0.8 && its < want).then(|| (its + 3.0).min(want))
+}
+
+/// Past him or away from him it slows down, so that it can turn round.
+fn braked(its: f32, gap: f32, ahead: [f32; 2], to: [f32; 2]) -> Option<f32> {
+    let points = (ahead[0] * to[0] + ahead[1] * to[1]) / to[0].hypot(to[1]).max(1.0);
+    (gap > 20.0 && points < 0.2 && its > 9.0).then(|| (its - 3.0).max(8.0))
+}
+
+/// Water ahead of him to set out from (a fast boat leaves those behind it
+/// long before their crew is made), else beside or behind, heading to him.
 fn set_out(here: Pos, facing: f32, water: impl Fn(f32, f32) -> Option<f32>) -> Option<[f32; 4]> {
-    for d in BEHIND {
-        for turn in [180.0f32, 155.0, 205.0, 130.0, 230.0, 100.0, 260.0, 70.0, 290.0] {
+    for d in OFF {
+        for turn in [20.0f32, -20.0, 45.0, -45.0, 70.0, -70.0, 100.0, -100.0, 150.0, -150.0, 180.0] {
             // (0 north, counter-clockwise.)
             let a = (facing + turn).to_radians();
             let (x, y) = (here[0] - a.sin() * d, here[1] + a.cos() * d);
@@ -1489,20 +1879,20 @@ mod tests {
     #[test]
     fn he_is_kept_with_the_save() {
         assert!(Kept::default().lines().is_empty());
-        for run in [Run::None, Run::Offered { told: true }, Run::Fetch { drop: 20, got: 5, until: 99_000 }, Run::Deliver { got: 4, until: 7 }] {
-            let k = Kept { run, rest: 1_234, runs: 3, loaded: 15, pay: 57_500, place: 1, hot: true, gang: true, big: true, big_pay: 150_000, unread: 2, log: vec![(PAY, 60_000), (ME_YES, 0), (N_SOLD, 60_000)] };
+        for run in [Run::None, Run::Offered { told: true }, Run::Fetch { drop: 28, got: 5, until: 99_000 }, Run::Deliver { got: 4, until: 7 }] {
+            let k = Kept { run, rest: 1_234, runs: 3, loaded: 15, pay: 57_500, place: 1, hot: 3, gang: 4, big: true, big_pay: 150_000, warned: true, unread: 2, log: vec![(PAY, 60_000), (ME_YES, 0), (N_SOLD, 60_000)] };
             assert_eq!(Kept::parse(&k.lines()), k);
         }
         // A save of before the prices.
         let old = Kept::parse(&["pete 3 0 4 9 5 1 20 0 7.0 2.0".into()]);
-        assert_eq!((old.run, old.loaded, old.pay, old.place, old.log.len()), (Run::Deliver { got: 4, until: 9 }, 20, 0, 0, 2));
+        assert_eq!((old.run, old.loaded, old.pay, old.place, old.log.len()), (Run::Deliver { got: 4, until: 9 + A_DAY }, 20, 0, 0, 2));
         let odd = Kept::parse(&["pete 2 77 0 5 0 0 0 0 99.1 x 7.0".into()]);
-        assert_eq!((odd.run, odd.log.len()), (Run::Fetch { drop: 20, got: 0, until: 5 }, 1));
+        assert_eq!((odd.run, odd.log.len()), (Run::Fetch { drop: PLACES_OF_DROPS as u8 - 1, got: 0, until: 5 + A_DAY }, 1));
     }
 
     #[test]
     fn a_run_from_the_offer_to_the_last_bale() {
-        let mut s = State { kept: Kept::default(), generation: 0, due: Vec::new(), next: 0, epoch: 10 * 24 * HOUR + 12 * HOUR, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, boats: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None };
+        let mut s = State { kept: Kept::default(), generation: 0, due: Vec::new(), next: 0, epoch: 10 * 24 * HOUR + 12 * HOUR, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], ashore: [false; BALES], land: [None; BALES], settled: [false; BALES], size: None, afloat: [None; BALES], waves: [f32::MAX, f32::MIN], bobbed: 0, waves_at: 0, looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, groups: Vec::new(), again: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None };
         // Not by day.
         s.clock(1);
         assert_eq!(s.kept.run, Run::None);
@@ -1517,28 +1907,53 @@ mod tests {
         s.sent(ME_WHAT, 3);
         s.sent(ME_YES, 4);
         let Run::Fetch { got: 0, until, .. } = s.kept.run else { panic!() };
-        assert_eq!(until, 11 * 24 * HOUR + SUNUP * HOUR);
-        for i in 0..FEW {
-            s.took(i, 5);
-        }
+        assert_eq!(until, s.epoch + A_DAY);
+        // Helped along only while behind, slower and pointing at him.
+        assert_eq!(helped(30.0, 20.0, 200.0, [0.0, 1.0], [0.0, 200.0]), Some(23.0));
+        assert_eq!(helped(30.0, 38.0, 200.0, [0.0, 1.0], [0.0, 200.0]), Some(39.0));
+        assert!(helped(30.0, 20.0, 30.0, [0.0, 1.0], [0.0, 30.0]).is_none() && helped(30.0, 20.0, 200.0, [0.0, -1.0], [0.0, 200.0]).is_none());
+        // The rivals come on every run.
+        assert!((1..=4).contains(&s.kept.gang));
+        assert!(braked(20.0, 60.0, [0.0, 1.0], [0.0, -60.0]) == Some(17.0) && braked(20.0, 60.0, [0.0, 1.0], [0.0, 60.0]).is_none() && braked(8.0, 60.0, [0.0, 1.0], [0.0, -60.0]).is_none());
+        (s.kept.hot, s.kept.gang) = (2, 3);
+        // The second bale is seen: once, and before the rest is on board.
+        s.took(0, 5);
+        assert!(s.talk.is_none());
+        s.took(1, 5);
+        assert!(s.talk.take().is_some() && s.kept.hot == 0 && matches!(s.kept.run, Run::Fetch { .. }));
+        assert!(s.groups.is_empty() && s.raid.is_none());
+        // The rivals after the third, once.
+        s.took(2, 5);
+        assert!(!s.groups.is_empty() && s.kept.gang == 0 && s.raid.take().is_some());
+        s.took(3, 5);
+        assert!(s.raid.is_none());
+        let all = |big| (0..400).map(|i| groups(chance(i, 1), big)).collect::<std::collections::HashSet<_>>();
+        assert!(all(false).len() == 6 && all(true).len() == 7 && all(true).iter().flatten().all(|&n| (1..=GUNS).contains(&n)));
+        assert!(s.talk.is_none());
         assert_eq!(s.kept.run, Run::Deliver { got: 4, until });
+        // Little time left: said once.
+        s.due.clear();
+        s.epoch = until - LOW_AT;
+        s.clock(5);
+        s.clock(5);
+        assert_eq!(s.due.iter().map(|d| d.1).collect::<Vec<_>>(), [LOW]);
         paid(&mut s, 60_000, 6);
         assert_eq!((s.kept.run, s.kept.runs, s.kept.rest), (Run::None, 1, s.epoch + REST));
         s.clock(7);
         assert_eq!(s.kept.run, Run::None);
-        // Too late with none, and with some.
-        s.kept.run = Run::Fetch { drop: 1, got: 0, until: s.epoch };
-        s.clock(8);
-        assert_eq!(s.kept.run, Run::None);
-        s.kept.run = Run::Fetch { drop: 1, got: 0b101, until: s.epoch };
-        s.clock(9);
-        assert_eq!(s.kept.run, Run::Deliver { got: 2, until: s.epoch });
+        // Too late: with none, with some and on the way to Skeeter.
+        for run in [Run::Fetch { drop: 1, got: 0, until: s.epoch }, Run::Fetch { drop: 1, got: 0b101, until: s.epoch }, Run::Deliver { got: 4, until: s.epoch }] {
+            s.kept.run = run;
+            s.due.clear();
+            s.clock(8);
+            assert_eq!((s.kept.run, s.due[0].1), (Run::None, LATE));
+        }
     }
 
     #[test]
     fn after_five_runs_he_has_cocaine_too() {
         let k = Kept { run: Run::Offered { told: false }, runs: TRUST - 1, ..Kept::default() };
-        let mut s = State { kept: k, generation: 0, due: Vec::new(), next: 0, epoch: 10 * 24 * HOUR + 21 * HOUR, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, boats: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None };
+        let mut s = State { kept: k, generation: 0, due: Vec::new(), next: 0, epoch: 10 * 24 * HOUR + 21 * HOUR, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], ashore: [false; BALES], land: [None; BALES], settled: [false; BALES], size: None, afloat: [None; BALES], waves: [f32::MAX, f32::MIN], bobbed: 0, waves_at: 0, looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, groups: Vec::new(), again: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None };
         s.sent(ME_WHAT, 1);
         s.sent(ME_BIG, 2);
         assert_eq!((s.kept.run, s.kept.big), (Run::Offered { told: true }, false));
@@ -1549,32 +1964,32 @@ mod tests {
         assert!((112_000..=200_000).contains(&s.kept.big_pay));
         s.sent(ME_BIG, 4);
         assert!(s.kept.big && s.kept.pay == s.kept.big_pay);
-        (s.kept.hot, s.kept.gang) = (true, true);
+        (s.kept.hot, s.kept.gang) = (6, 6);
         for i in 0..BALES - 1 {
             s.took(i, 5);
         }
         assert!(matches!(s.kept.run, Run::Fetch { .. }) && Kept::parse(&s.kept.lines()) == s.kept);
         s.took(BALES - 1, 5);
-        assert!(matches!(s.kept.run, Run::Deliver { got: 6, .. }) && s.boats == 2 && s.talk < s.raid);
-        assert_eq!(pays(150_000, 6, load_of(true), false, 30, 30), 150_000);
+        assert!(matches!(s.kept.run, Run::Deliver { got: 6, .. }) && !s.groups.is_empty() && s.talk < s.raid);
+        assert_eq!(pays(150_000, 6, load_of(true), 30, 30), 150_000);
         paid(&mut s, 150_000, 6);
         assert!(!s.kept.big && text(N_BALE, 603) == "3 of 6 bales picked up" && text(N_BALE, 2) == "2 of 4 bales picked up");
-        let hot = (0..1_000).filter(|&i| (chance(i, 7) >> 32) % 100 < 60).count();
-        assert!((540..660).contains(&hot), "{hot}");
+        // About a third of the usual runs are seen, and six in ten of the big.
+        for (of, percent, share) in [(FEW, 10, 344), (BALES, 15, 623)] {
+            let hot = (0..4_000).filter(|&i| talks(chance(i, 7), of, percent) > 0).count() / 4;
+            assert!(hot.abs_diff(share) < 40, "{hot}");
+        }
     }
 
     #[test]
     fn he_pays_for_what_comes() {
-        assert_eq!(pays(60_000, 4, FEW, false, 20, 20), 60_000);
-        assert_eq!(pays(60_000, 4, FEW, false, 20, 99), 60_000);
-        assert_eq!(pays(60_000, 2, FEW, false, 10, 10), 30_000);
-        assert_eq!(pays(60_000, 4, FEW, true, 20, 20), 45_000);
-        assert_eq!(pays(60_000, 4, FEW, false, 20, 5), 15_000);
-        assert_eq!(pays(60_000, 4, FEW, false, 20, 0), 0);
+        assert_eq!(pays(60_000, 4, FEW, 20, 20), 60_000);
+        assert_eq!(pays(60_000, 4, FEW, 20, 99), 60_000);
+        assert_eq!(pays(60_000, 2, FEW, 10, 10), 30_000);
+        assert_eq!(pays(60_000, 4, FEW, 20, 5), 15_000);
+        assert_eq!(pays(60_000, 4, FEW, 20, 0), 0);
         // The game gave no weed: not his fault.
-        assert_eq!(pays(60_000, 4, FEW, false, 0, 0), 60_000);
-        assert_eq!(sunup(5 * HOUR), 9 * HOUR);
-        assert_eq!(sunup(21 * HOUR), 31 * HOUR);
+        assert_eq!(pays(60_000, 4, FEW, 0, 0), 60_000);
         assert!(night(22 * HOUR) && night(HOUR) && !night(12 * HOUR) && !night(5 * HOUR));
     }
 
@@ -1593,30 +2008,53 @@ mod tests {
     }
 
     #[test]
-    fn the_patrol_sets_out_from_water_behind_him_and_heads_for_him() {
-        // He goes north: they start south of him, heading north.
+    fn the_patrol_sets_out_from_water_ahead_of_him_and_heads_for_him() {
+        // He goes north: they start north of him, coming at him.
         let a = set_out([10.0, 20.0, 0.0], 0.0, |_, _| Some(0.5)).unwrap();
-        assert!((a[0] - 10.0).abs() < 0.1 && (a[1] + 130.0).abs() < 0.1 && a[2] == 0.5);
-        assert!(a[3] < 0.1 || a[3] > 359.9);
+        assert!((a[0] + 58.4).abs() < 0.1 && (a[1] - 207.9).abs() < 0.1 && a[2] == 0.5);
+        assert!((a[3] - 200.0).abs() < 0.1);
         // Land behind: somewhere else, still heading for him.
         let b = set_out([0.0; 3], 90.0, |x, _| (x < 0.0).then_some(0.0)).unwrap();
         let (s, c) = b[3].to_radians().sin_cos();
         let d = b[0].hypot(b[1]);
         assert!((b[0] - s * d).abs() < 0.5 && (b[1] + c * d).abs() < 0.5, "{b:?}");
         assert!(set_out([0.0; 3], 0.0, |_, _| None).is_none());
-        let all: Vec<_> = (0..100).map(|r| trouble(r, 35, 40)).collect();
-        assert_eq!((all.iter().filter(|t| t.0).count(), all.iter().filter(|t| t.1).count()), (35, 40));
-        assert!(all.iter().all(|t| !(t.0 && t.1)));
+    }
+
+    #[test]
+    fn a_bale_follows_the_water() {
+        assert_eq!(follows(None, 1.0, 0.016), 1.0);
+        assert_eq!(follows(Some(9.0), 1.0, 0.016), 1.0);
+        let z = follows(Some(1.0), 1.4, 0.016);
+        assert!(z > 1.0 && z < 1.1);
+        assert!((0..60_000).step_by(16).all(|t| sways(t, 3).iter().all(|v| v.abs() < 0.1)));
+        assert!((sways(1_000, 0)[0] - sways(1_016, 0)[0]).abs() < 0.003);
     }
 
     #[test]
     fn the_places() {
         for (i, a) in DROPS.iter().enumerate() {
-            assert!(DROPS[i + 1..].iter().all(|b| (a[0] - b[0]).hypot(a[1] - b[1]) > 500.0));
+            assert!(DROPS[i + 1..].iter().all(|b| (a[0] - b[0]).hypot(a[1] - b[1]) > 400.0));
         }
-        for i in 0..BALES {
-            assert!(SPREAD[i][0].hypot(SPREAD[i][1]) < 60.0);
-            assert!((i + 1..BALES).all(|k| (SPREAD[i][0] - SPREAD[k][0]).hypot(SPREAD[i][1] - SPREAD[k][1]) > 2.0 * REACH));
+        // Its underside: on the ground, or a third of its height under water,
+        // wherever the model's origin is.
+        for size in [[0.0, 0.6], [-0.3, 0.3]] {
+            assert!((rests(1.0, Some(3.0), size) + size[0] - 2.98).abs() < 0.001);
+            assert!((rests(1.0, None, size) + size[0] - 0.8).abs() < 0.001);
+        }
+        for drop in 0..PLACES_OF_DROPS as u8 {
+            for until in [0, 77_777] {
+                let all: Vec<_> = (0..BALES).map(|i| bale(drop, until, i)).collect();
+                let c = middle(drop);
+                for (i, a) in all.iter().enumerate() {
+                    // The red line's farthest reach each way.
+                    assert!((-5720.0..-2720.0).contains(&a[0]) && (-6440.0..-3330.0).contains(&a[1]), "{drop}: {a:?}");
+                    assert!((a[0] - c[0]).hypot(a[1] - c[1]) < SEEN - 100.0);
+                    // (None by itself, far from the others.)
+                    assert!(all.iter().filter(|b| *b != a).any(|b| (a[0] - b[0]).hypot(a[1] - b[1]) < 500.0));
+                    assert!(all[i + 1..].iter().all(|b| (249.0..766.0).contains(&(a[0] - b[0]).hypot(a[1] - b[1]))), "{drop}: {all:?}");
+                }
+            }
         }
         assert!(is_marker(BLIP | 1) && is_marker(BLIP | 9) && !is_marker(0x504b_0003));
         assert_eq!(place([1.0, 2.0, 3.0]).len(), 2);

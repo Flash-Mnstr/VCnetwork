@@ -63,7 +63,7 @@ const ON_GROUND: Addr = Addr(0x4a9_4020);
 /// As the hired guards have them (shopguards.rs).
 const HELD_WEAPON: Addr = Addr(0x4a8_5c40);
 const IS_ARMED: Addr = Addr(0x4a8_9230);
-const IN_COMBAT: Addr = Addr(0x3cd_46a0);
+pub(super) const IN_COMBAT: Addr = Addr(0x3cd_46a0);
 const COMBAT_ABILITY: Addr = Addr(0x3cd_79c0);
 const SHOOT_RATE: Addr = Addr(0x3cd_84d0);
 const COMBAT_RANGE: Addr = Addr(0x3cd_7d40);
@@ -256,16 +256,17 @@ static PEOPLE: [Person; 20] = [
         Case { name: "Miles Ackerman", client: "A bank chief", why: "Won't drop the fraud case. The chief has asked nicely twice.", pay: 30_000 },
         Case { name: "Felix Lind", client: "A jealous coworker", why: "Next in line for the top job in the office.", pay: 9_000 },
     ] },
-    // The forces (the owner, 2026-12-26).
-    Person { file: "soldier", model: "s_m_x_aa_navycombat_00", ways: Either, cars: &[("montagne", "Vapid Montagne"), ("coastguard", "Dingus Garda")], does: [does::ARMS_CROSSED, does::SMOKE, does::CLIPBOARD], cases: [
-        Case { name: "Sgt. Dale Mercer", client: "A gun runner", why: "Sold rifles from the base, then asked for twice the price.", pay: 22_000 },
-        Case { name: "Cpl. Wes Hardin", client: "His old squad", why: "Left two men behind and got a medal for it.", pay: 15_000 },
-        Case { name: "Lt. Owen Strand", client: "An arms company", why: "Filmed their new missile failing. The contract is worth billions.", pay: 36_000 },
+    // The forces (the owner, 2026-12-26). In the air base, which is hard enough to get into and out of for the most
+    // money (2026-12-27): on foot there, without bodyguards.
+    Person { file: "soldier", model: "s_m_x_aa_navycombat_00", ways: Either, cars: &[("montagne", "Vapid Montagne")], does: [does::ARMS_CROSSED, does::SMOKE, does::CLIPBOARD], cases: [
+        Case { name: "Sgt. Dale Mercer", client: "A gun runner", why: "Sold rifles from the base, then asked for twice the price.", pay: 56_000 },
+        Case { name: "Cpl. Wes Hardin", client: "His old squad", why: "Left two men behind and got a medal for it.", pay: 52_000 },
+        Case { name: "Lt. Owen Strand", client: "An arms company", why: "Filmed their new missile failing. The contract is worth billions.", pay: 64_000 },
     ] },
     Person { file: "officer", model: "s_m_x_kl_navydressuniform_00", ways: Either, cars: &[("montagne", "Vapid Montagne"), ("schafters", "Benefactor Schafter S")], does: [does::PHONE, does::NOTEBOOK, does::ARMS_CROSSED], cases: [
-        Case { name: "Adm. Boyd Larkin", client: "A foreign government", why: "Sank one of their ships and called it an accident.", pay: 64_000 },
-        Case { name: "Capt. Neil Sarno", client: "A drug cartel", why: "Stops every boat they send. Eleven so far this year.", pay: 44_000 },
-        Case { name: "Cmdr. Hugh Tasker", client: "His wife", why: "Has a wife in every port. Three of them talked.", pay: 20_000 },
+        Case { name: "Adm. Boyd Larkin", client: "A foreign government", why: "Sank one of their ships and called it an accident.", pay: 70_000 },
+        Case { name: "Capt. Neil Sarno", client: "A drug cartel", why: "Stops every boat they send. Eleven so far this year.", pay: 62_000 },
+        Case { name: "Cmdr. Hugh Tasker", client: "His wife", why: "Has a wife in every port. Three of them talked.", pay: 56_000 },
     ] },
 ];
 const N: usize = PEOPLE.len();
@@ -344,6 +345,11 @@ impl Offer {
         PEOPLE[self.who].cases[self.name].level()
     }
 
+    /// Their bodyguards. In the air base they have the whole base.
+    fn guards(&self) -> usize {
+        if places::on_base(self.spot) { 0 } else { GUARDS[self.level()] }
+    }
+
     fn armed(&self) -> bool {
         self.level() > 0
     }
@@ -400,6 +406,14 @@ impl Kept {
                     let at = |name: &str| field::<usize>(&w, name).unwrap_or(usize::MAX);
                     let o = Offer { id: n("o").clamp(0, 1_000_000) as u32, who: at("who"), name: at("name"), pay: n("pay").clamp(0, 1_000_000) as u32, spot: at("spot"), how: if n("car") == 1 { How::Drive } else if n("still") == 1 { How::Stand } else { How::Walk }, until: n("until"), taken: n("taken") == 1 };
                     // (One at a time is taken, and nobody is on it twice.)
+                    let mut o = o;
+                    if o.who < N && o.name < 3 && places::on_base(o.spot) {
+                        // (Before dev199 they paid less and could drive off.)
+                        o.pay = o.pay.max(PAYS[o.level()].0);
+                        if o.how == How::Drive {
+                            o.how = How::Walk;
+                        }
+                    }
                     if o.who < N && o.name < 3 && o.spot < places::ALL && k.offers.len() < OPEN && !k.offers.iter().any(|x| x.id == o.id || x.who == o.who) {
                         let taken = o.taken && k.taken().is_none();
                         k.offers.push(Offer { taken, ..o });
@@ -648,7 +662,7 @@ impl State {
         let far: Vec<(usize, usize)> = (0..places::ALL).map(|i| (i, bands[places::band(away(i))])).collect();
         if inside && !rooms.is_empty() {
             all = rooms;
-        } else if all.is_empty() || self.roll(100) >= AT_HOME {
+        } else if all.is_empty() || (!places::on_base(all[0]) && self.roll(100) >= AT_HOME) {
             all = street;
         }
         let least = all.iter().map(|&i| far[i].1).min().unwrap_or(0);
@@ -709,6 +723,8 @@ impl State {
         let home = places::of(p.file).into_iter().any(places::has_rooms) && self.roll(100) < INDOORS;
         let how = if level == TOP { How::Drive } else if home { How::Stand } else { want.filter(|&h| p.can(h)).unwrap_or_else(|| ways[self.roll(ways.len() as u32) as usize]) };
         let spot = self.place(i, how == How::Stand && home);
+        // (In the base they stay in it.)
+        let how = if places::on_base(spot) { [How::Walk, How::Stand][self.roll(2) as usize] } else { how };
         // (10 percent up or down, in steps of 250, and never of another level.)
         let pay = ((p.cases[name].pay * (90 + self.roll(21)) / 100 + 125) / 250 * 250).clamp(PAYS[level].0, PAYS[level].1);
         self.kept.last_id = self.kept.last_id % 1_000_000 + 1;
@@ -846,7 +862,7 @@ impl State {
                 let at = self.run.as_ref().filter(|r| r.id == o.id).map_or(home(o), |r| r.at);
                 Target {
                     id: o.id, face: o.who, photo: photo(o.who), name: p.cases[o.name].name, about: p.cases[o.name].why, client: p.cases[o.name].client, pay: o.pay, area: places::area(o.spot), away: alley::away(flat(at, self.pos)),
-                    level: o.level(), guards: GUARDS[o.level()], taken: o.taken,
+                    level: o.level(), guards: o.guards(), taken: o.taken,
                 }
             }).collect(),
         }
@@ -857,7 +873,7 @@ impl State {
 /// this nor whether they walk or stand: the owner, 2026-12-26.)
 fn car_of(o: &Offer) -> (&'static str, &'static str) {
     let mut all = PEOPLE[o.who].cars.to_vec();
-    if GUARDS[o.level()] > 0 {
+    if o.guards() > 0 {
         all.retain(|c| !SMALL.contains(&c.0));
     }
     all.get(o.id as usize % all.len().max(1)).copied().unwrap_or(("stanierg2", "Vapid Stanier"))
@@ -1528,7 +1544,7 @@ unsafe fn lives(image: usize, maker: super::Maker, me: Entity, him: Pos, o: &Off
             }
         }
         if r.look == Look::Not && r.scared.is_none() {
-            if !r.drives && GUARDS[o.level()] == 0 && far > ROLL_M && r.rolls < ROLLS {
+            if !r.drives && o.guards() == 0 && far > ROLL_M && r.rolls < ROLLS {
                 // Another one, who may come as in the picture.
                 let (tries, rolls) = (r.tries, r.rolls + 1);
                 back(image, r);
@@ -1613,7 +1629,7 @@ unsafe fn lives(image: usize, maker: super::Maker, me: Entity, him: Pos, o: &Off
                 return None;
             }
             // (Not off without those who ride with them.)
-            if r.scared.is_none() && now < r.made + 9_000 && (r.crew.len() < GUARDS[o.level()] || r.crew.iter().any(|m| m.making.is_some())) {
+            if r.scared.is_none() && now < r.made + 9_000 && (r.crew.len() < o.guards() || r.crew.iter().any(|m| m.making.is_some())) {
                 (r.spot, r.spot_at) = (r.at, now);
                 return None;
             }
@@ -1808,7 +1824,7 @@ unsafe fn crew(image: usize, maker: super::Maker, me: Entity, o: &Offer, r: &mut
     let f = |v: f32| u64::from(v.to_bits());
     // SAFETY: by contract, throughout.
     unsafe {
-        let mut most = GUARDS[o.level()];
+        let mut most = o.guards();
         if r.drives && most > 0 {
             most = most.min(call(image + PASSENGERS, &r.car)[0] as u32 as usize);
         }
@@ -2175,7 +2191,7 @@ mod tests {
                 let open = s.kept.open();
                 assert!(s.kept.offers.iter().all(|o| o.level() <= open));
                 assert!(s.kept.offers.iter().filter(|o| o.level() == TOP).count() <= 1);
-                assert!(s.kept.offers.iter().all(|o| o.level() < TOP || o.how == How::Drive));
+                assert!(s.kept.offers.iter().all(|o| o.level() < TOP || (o.how == How::Drive) != places::on_base(o.spot)));
                 let o = *s.kept.offers.iter().max_by_key(|o| o.level()).unwrap();
                 if round < 8 {
                     assert_eq!(o.level(), open, "one of the hardest he may do is there");
@@ -2226,6 +2242,27 @@ mod tests {
             assert!(s.kept.offers[0].spot != o.spot && s.bad == [o.spot] && s.place(o.who, false) != o.spot);
         }
         assert!(own * 10 > all * 7 && rooms > 60 && far > 340, "{own} {rooms} {far} of {all}");
+    }
+
+    #[test]
+    fn the_forces_are_top_jobs_in_the_base() {
+        let mut seen = 0;
+        for seed in 1..400 {
+            let mut s = fresh();
+            (s.dice, s.kept.done) = (seed, [9, 9, 9, 0]);
+            s.clock(0);
+            for o in s.kept.offers.iter().filter(|o| ["soldier", "officer"].contains(&PEOPLE[o.who].file)) {
+                assert!(places::on_base(o.spot) && o.guards() == 0 && o.level() == TOP && o.pay >= 50_000 && o.how != How::Drive, "{o:?}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 20, "{seen}");
+        // The one he had taken before this. Moved out of the base: with bodyguards.
+        let old = ["hit s next 5 last 5 easy 4 places 1", "hit o 21 who 19 name 2 pay 20500 spot 44 car 1 still 0 until 9999999 taken 1"].map(String::from);
+        let mut o = Kept::parse(&old).offers[0];
+        assert!(places::area(o.spot) == "Mile Zero Air Base" && (o.pay, o.how, o.guards(), o.taken) == (50_000, How::Walk, 0, true));
+        o.spot = 0;
+        assert_eq!(o.guards(), 3);
     }
 
     #[test]

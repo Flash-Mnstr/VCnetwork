@@ -4,6 +4,7 @@ airtug	35000
 akane	11000
 aleutian	65000
 ambulance	275000
+apc	4900000
 asterope2	6500
 astron	75000
 avarus	22000
@@ -14,6 +15,7 @@ banshee	95000
 benson	18000
 biff	85000
 bison	48000
+blade500	650000
 blazer4	10500
 bmx	600
 bobcatxl	16000
@@ -32,13 +34,16 @@ cargobob	30000000
 cavalcade3	105000
 cheetah2	190000
 chino	55000
+clarion	550000
 cliffhanger	8500
 coach	600000
+coastguard	260000
 comet7	135000
 contender	75000
 coquette	62000
 coquette2	85000
 coquette4	75000
+cretacean	900000
 cruiser	350
 cypher	67000
 dinghy	45000
@@ -76,6 +81,7 @@ impaler5	23000
 impaler6	14000
 infernus2	420000
 inflatableflamingo	150
+inflatabletowring	250
 intruder	48000
 italirsx	560000
 jet	400000000
@@ -111,6 +117,7 @@ rebel	19000
 rhino	10000000
 rhode	950000
 riata	46000
+ridgway	350000
 riot	300000
 ripley	120000
 rubble	175000
@@ -138,6 +145,7 @@ sultan	33000
 supervolito	6500000
 swift	3800000
 tailgater2	62000
+tao	120000
 tempesta	265000
 thrax	5800000
 tiptruck	140000
@@ -161,5 +169,3 @@ yosemite	42000
 youga2	15000
 zombieb	15500
 zorrusso	2900000
-apc	4900000
-ridgway	350000

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0
+
+### New
+- **Cars stay at Jason's house.** Park within 80 m of it and the car is still there after you load your save, up to 8 cars.
+- Six more boats in the Market: Blade 500, Clarion, Nagasaki Tao, Dingus Garda, Rugger Cretacean and the Inflatable Towring.
+
+### Changed
+- **Brian's runs.** Bales are spread out, some land on the shore, and you have one in-game day. Each bale can bring the cops. The Kingfishers come on every run in different numbers, and they aren't marked on the map.
+- Assassination Market: the two military targets at the Mile Zero air base are Tier 4 now and pay $50,000 to $75,000.
+
+### Removed
+- The Sunrise RV Park Trailer business. If you owned it, you get back what you paid for it, its upgrades and its stock.
+
+### Updating from 1.5.0
+- Copy the new files over the old ones. Skip `pandamart.ini` to keep your own prices. The old Brian run settings (`pete_cops_percent`, `pete_kingfishers_percent`, `pete_cocaine_trouble_percent`) no longer do anything.
+
 ## 1.5.0
 
 ### New

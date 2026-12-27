@@ -6,13 +6,19 @@ A phone network for GTA VI story mode on PC, for the unofficial [VODKA](https://
 
 > **This is a modified version of [PandaMart v7](https://github.com/Leering/PandaMart) by Leering.** It is not the original. Please don't report its problems to the original authors.
 
-**Status:** in development. The code here is version 1.5.0, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Status:** in development. The code here is version 1.6.0, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 **Made and tested on VODKA.** Support for LarpMoreBetter is new in 1.4.1, so please report any problems. See [Install](#install).
 
 ## Chapter 1 Forever
 
 This source also holds **Chapter 1 Forever** 1.2 (`apps/chapter1forever`), a separate mod that opens later features on a Chapter 1 save. It needs [ViceHook](https://github.com/0x000NULL/vicehook) 0.31.0 or newer.
+
+## New in 1.6.0
+
+- Cars you park at Jason's house stay there, also after a load.
+- Six more boats in the Market.
+- Brian's runs are reworked: spread out bales, one day, and rivals every time.
 
 ## New in 1.5.0
 

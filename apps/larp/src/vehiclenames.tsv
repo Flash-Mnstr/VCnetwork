@@ -5,10 +5,8 @@
 0xbe2bcf33	mobilityscooter	Boomazoom	Motorcycles & bicycles
 0x75adb811	wheelchair	Wheelchair	Motorcycles & bicycles
 0x5d8569f9	crake	Decker Crake	Boats
-0xadbf6a2c	cretacean	Rugger Cretacean	Boats
-0x38535c4c	flatdeck	Hulls Flatdeck	Boats
-0x2aa39613	inflatabletowring	Inflatable Towring	Boats
 0xc4d5441d	jetmax	jetmax	Boats
+0x38535c4c	flatdeck	Hulls Flatdeck	Boats
 0xdc91ebd7	pontoon	Hulls Pontoon	Boats
 0x6262bba5	voyager	Voyager	Boats
 0x4004ce02	mb210	JoBuilt MB2-10	Trucks, vans & service
@@ -17,12 +15,10 @@
 0x1c50690b	greta	BF Greta	Cars
 0xf55b5ea0	iota	Maibatsu Iota	Cars
 0x57f26216	lowline	Vapid Lowline	Cars
-0x523624c2	tao	Nagasaki Tao	Cars
 0x55ca9055	pmp700	Schyster PMP 700	Cars
 0x05c8a166	shifter	Vapid Shifter	Cars
 0x6f41c811	zion2	Übermacht APOC	Cars
 0x2e990e83	ambulance2	Interstate Ambulance	Trucks, vans & service
-0x0cb77bdc	coastguard	Dingus Garda	Trucks, vans & service
 0xb6d96b85	firetruk2	MTL Pumper	Trucks, vans & service
 0xa99d63e5	annihilator	annihilator	Helicopters
 0x11db89ee	crane	MTL CR5013	Trucks, vans & service
@@ -30,7 +26,6 @@
 0x62201986	telehandler	TH42 Telehandler	Trucks, vans & service
 0xe569d872	brigade	Hauners Brigade	Surplus State Vehicle Auctions
 0xb4b2c12f	alvinov1	Principe Alvino V1	Motorcycles & bicycles
-0xe2d35a72	blade500	Blade 500	Motorcycles & bicycles
 0x1020a4cc	enduro	Dinka Enduro '72	Motorcycles & bicycles
 0x0846f0b1	lectro	Principe Lectro	Motorcycles & bicycles
 0x77ff1497	nightblade2	Western Nightblade	Motorcycles & bicycles
@@ -80,7 +75,6 @@
 0xd5f62121	jet2	Bottcher 015A	Planes
 0x609e6002	mallard	Lapwing Mallard	Planes
 0x65c5392b	arcturus	Dundreary Arcturus '93	Cars
-0xb624a8e8	clarion	Clarion	Cars
 0x0f4f6452	feroci	Karin Feroci '98	Cars
 0x542676c6	lasso	Willard Lasso '90	Cars
 0x2ce8c1e0	meritlx	Declasse Impaler '20	Cars

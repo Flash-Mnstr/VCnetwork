@@ -142,9 +142,9 @@ const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
         ("Brian", &[
             "Text Brian at night and take the job.",
             "Take a boat to the marks on your map.",
-            "Get close to the bales to pick them up.",
+            "Pick up the bales. Some land on the shore.",
             "Bring them to Skeeter and hold Y to sell.",
-        ], "Cops or a gang may come after you. After 5 jobs he has bigger ones."),
+        ], "You have one day. Any bale can bring the cops. After 5 jobs he has bigger ones."),
     ]),
     (AppIcon::Weather, "Weather & Time", "Change the sky, skip some hours", &[("Weather", &[
         "Normal: the game picks the weather.",

@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(row_of(key_of(Row::Biz(0, Some(2)))), None);
         // Each business has a page row and two upgrades, each operation three.
         let sold = (0..OPS.len()).filter(|&i| crate::shopempire::listed(i)).count();
-        assert_eq!((sold, rows().len()), (5, crate::business::BUSINESSES.len() * 3 + sold * 4));
+        assert_eq!((sold, rows().len()), (4, crate::business::BUSINESSES.len() * 3 + sold * 4));
         // The operation pages are the empire's own rows.
         let empire: Vec<u32> = crate::shopempire::rows().iter().map(|e| e.key).collect();
         for i in 0..OPS.len() {

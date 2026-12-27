@@ -12,7 +12,7 @@ type Order = ([u32; 4], u32);
 const PASSENGERS: Addr = Addr(0x4a8_4370);
 const DROP_WINDOW: u64 = 30_000;
 
-const BOATS: [(u32, &str); 25] = [
+const BOATS: [(u32, &str); 31] = [
     (0x4100_255f, "dinghy"),
     (0x3699_e536, "marquis"),
     (0x1499_747f, "seashark"),
@@ -38,6 +38,13 @@ const BOATS: [(u32, &str); 25] = [
     (0x559d_cca3, "skivvy"),
     (0x114f_2e01, "speeder700gt"),
     (0x351b_91a5, "torlan"),
+    // (The owner, 2026-12-27: "add all boats to market some missing".)
+    (0xe2d3_5a72, "blade500"),
+    (0xb624_a8e8, "clarion"),
+    (0x5236_24c2, "tao"),
+    (0x0cb7_7bdc, "coastguard"),
+    (0xadbf_6a2c, "cretacean"),
+    (0x2aa3_9613, "inflatabletowring"),
 ];
 
 pub(crate) fn catalogue_boat(model: &str) -> bool {
@@ -508,13 +515,13 @@ pub(crate) struct Hull {
 pub(crate) fn hull(key: u32) -> Hull {
     // Half extents with clearance, including the Marquis mast.
     match key {
-        0x1499_747f | 0x3448_3cae | 0xc40f_1449 | 0x7069_5c3f | 0xbaeb_4025 => Hull {
+        0x1499_747f | 0x3448_3cae | 0xc40f_1449 | 0x7069_5c3f | 0xbaeb_4025 | 0x2aa3_9613 => Hull {
             length: 3.,
             width: 1.5,
             depth: 1.,
             height: 3.,
         },
-        0x4100_255f | 0x090e_2137 | 0xced7_1527 | 0xdd43_1655 | 0x559d_cca3 => Hull {
+        0x4100_255f | 0x090e_2137 | 0xced7_1527 | 0xdd43_1655 | 0x559d_cca3 | 0x5236_24c2 => Hull {
             length: 7.,
             width: 3.,
             depth: 1.8,
@@ -526,11 +533,18 @@ pub(crate) fn hull(key: u32) -> Hull {
             depth: 3.,
             height: 28.,
         },
-        0xe4cb_f4de | 0x817b_35af | 0x9acf_6d9c | 0x8ec6_f5c1 | 0x183e_006d | 0xac74_c599 | 0x86c1_db22 | 0x114f_2e01 | 0x12fe_6320 => Hull {
+        0xe4cb_f4de | 0x817b_35af | 0x9acf_6d9c | 0x8ec6_f5c1 | 0x183e_006d | 0xac74_c599 | 0x86c1_db22 | 0x114f_2e01 | 0x12fe_6320 | 0xe2d3_5a72 | 0xb624_a8e8 | 0x0cb7_7bdc => Hull {
             length: 9.,
             width: 3.5,
             depth: 2.2,
             height: 9.,
+        },
+        // (The shrimper.)
+        0xadbf_6a2c => Hull {
+            length: 24.,
+            width: 7.,
+            depth: 3.5,
+            height: 16.,
         },
         0xaa1f_d368 => Hull {
             length: 6.,

@@ -27,7 +27,7 @@ ZitBuySell, Underworld, Messages, Weather & Time, Bank, Help, Casino), homes,
 boats, aircraft, weather, jobs, prices and pictures.
 Added: apps/casino, crates/bcpack, apps/larp/src/shopdock.rs, shopgrouper.rs,
 shopweather.rs, shopcost.rs, shopfence.rs, shopalley.rs, shopraid.rs,
-shopbrian.rs, shophits.rs, hitplaces.rs, shopestate.rs, shopcontacts.rs, shopsurplus.rs, shopdepot.rs, vehiclenames.tsv
+shopbrian.rs, shophits.rs, hitplaces.rs, shopestate.rs, shopcontacts.rs, shopsurplus.rs, shopdepot.rs, vehiclenames.tsv, shopparked.rs
 and the phone pages that go with them.
 The furniture shop of the original (Pandakea) is not included.
 
