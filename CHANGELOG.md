@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.5.0
+
+### New
+- **Assassination Market** in Underworld. Pick a target by photo, see how far away they are, then find them. Some are armed or have bodyguards. Tier 1 pays about $5,000, Tier 4 up to $75,000. Three jobs open the next tier.
+- **Vice Millions** in the casino: slots with three jackpots that keep growing. Bets from $100 to $2,500.
+- The acid lab has its own map icon.
+- A sound when you switch apps on the phone.
+
+### Changed
+- **The casino is part of VC Network now.** `casino.dll` is no longer needed. Take the old one out of your `mods` folder.
+- Bayside Apartment and the Pegassi Penthouse are on for new installs. If you keep your old `pandamart.ini`, it keeps your own setting.
+- Bayside Apartment works as a real safehouse while you rent or own it: tidy rooms, bed and wardrobe.
+- Homes don't need Chapter 1 Forever.
+
+### Fixed
+- Money moved from the Bank of Hialeah to BuckMe didn't show in BuckMe and sent no message.
+- "Deposit all" kept taking a few dollars at a time.
+- Bags at the Cottonmouth Meth Lab got stuck under the oven.
+- Two icons at Bayside Apartment.
+- Friends and guards got scared when you robbed a store.
+- A rare crash at game start with Chapter 1 Forever installed.
+- Progress of a deleted save could show up in a new game.
+- The ViceHook popup.
+
+### Updating from 1.4
+- Delete `casino.dll` from `mods`, then copy the new files over the old ones. Skip `pandamart.ini` if you changed your prices.
+
 ## 1.4.1
 
 ### Fixed

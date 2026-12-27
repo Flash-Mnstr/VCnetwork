@@ -63,6 +63,12 @@ unsafe fn text(at: *const u8, len: usize) -> Option<String> {
 unsafe extern "C" fn register(name: *const u8, len: usize, icon: *const [u8; 4], side: u32) -> u32 {
     // SAFETY: the caller's text and icon, of the sizes it gives.
     let Some(name) = (unsafe { text(name, len.min(32)) }) else { return 0 };
+    // casino.dll of before dev196: the casino is in this mod now. Refused, it
+    // ends by itself.
+    if name == casino::NAME {
+        tracing::info!("phone guest: casino.dll is not used any more, the casino is in VC Network; the file can be deleted");
+        return 0;
+    }
     if icon.is_null() || !(16..=512).contains(&side) {
         return 0;
     }

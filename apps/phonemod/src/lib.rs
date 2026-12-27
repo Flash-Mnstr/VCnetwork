@@ -37,6 +37,8 @@ mod shopempire;
 mod shopentry;
 #[path = "../../larp/src/shopgoto.rs"]
 mod shopgoto;
+#[path = "../../larp/src/shopsound.rs"]
+mod shopsound;
 #[path = "../../larp/src/shopmap.rs"]
 mod shopmap;
 #[path = "../../larp/src/shopmoney.rs"]
@@ -80,6 +82,8 @@ mod shopshillow;
 mod shopbank;
 #[path = "../../larp/src/shoplease.rs"]
 mod shoplease;
+#[path = "../../larp/src/shopestate.rs"]
+mod shopestate;
 #[path = "../../larp/src/shopweather.rs"]
 mod shopweather;
 #[path = "../../larp/src/shoprested.rs"]
@@ -95,6 +99,7 @@ mod shopvoice;
 #[path = "../../larp/src/shopvalet.rs"]
 mod shopvalet;
 
+mod casinohost;
 mod front;
 mod guesthost;
 #[cfg(target_os = "linux")]

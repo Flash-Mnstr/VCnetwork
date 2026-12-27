@@ -73,7 +73,7 @@ impl App {
         }
         if act & B != 0 {
             self.track.ended = None;
-            (self.page, self.at) = (Page::Lobby, 3);
+            (self.page, self.at) = (Page::Lobby, super::HORSES);
             return;
         }
         if self.track.ended.is_some() {

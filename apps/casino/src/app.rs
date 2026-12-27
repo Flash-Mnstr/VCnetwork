@@ -18,6 +18,9 @@ use roulette::Layout;
 #[path = "sports.rs"]
 mod sports;
 use sports::Book;
+#[path = "millions.rs"]
+mod millions;
+use millions::Millions;
 
 pub const UP: u32 = 1;
 pub const DOWN: u32 = 2;
@@ -27,6 +30,16 @@ pub const A: u32 = 0x10;
 pub const B: u32 = 0x20;
 
 pub const NAME: &str = "Casino";
+/// The lobby's rows.
+const FEVER: usize = 0;
+const MILLIONS: usize = 1;
+const CARDS: usize = 2;
+const WHEEL: usize = 3;
+const HORSES: usize = 4;
+const GAMES: usize = 5;
+const CASHIER: usize = 6;
+const ROOM: usize = 7;
+const SOUND: usize = 8;
 /// The bets on the main floor and in the high roller room.
 const BETS: [&[i64]; 2] = [&[10, 50, 100, 500, 1_000, 5_000, 10_000], &[10_000, 25_000, 50_000, 100_000]];
 const PACKS: [[u32; 4]; 2] = [[100, 1_000, 10_000, 100_000], [10_000, 100_000, 500_000, 1_000_000]];
@@ -47,6 +60,11 @@ pub trait House {
     fn buy(&mut self, dollars: u32) -> bool;
     fn cash_out(&mut self) -> bool;
     fn change(&mut self, by: i64, world: u32) -> bool;
+    /// A bet at Vice Millions: a part of it goes into the jackpots.
+    fn feed(&mut self, bet: i64, world: u32);
+    /// A jackpot is won (0 Mega, 1 Grand, 2 Major): what was in it, to be
+    /// paid with `change`; it starts anew.
+    fn take_pot(&mut self, pot: usize, world: u32) -> Option<i64>;
     fn close(&mut self);
     fn log(&mut self, line: &str);
 }
@@ -64,12 +82,15 @@ pub struct Money {
     pub bet: i64,
     /// The day in the game.
     pub day: u32,
+    /// Vice Millions' jackpots that grow: Mega, Grand, Major.
+    pub pots: [i64; 3],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Lobby,
     Slots,
+    Millions,
     Blackjack,
     Roulette,
     Races,
@@ -96,6 +117,10 @@ struct Art {
     suits: Vec<Sprite>,
     crests: Vec<Sprite>,
     icon: Sprite,
+    /// Vice Millions: its symbols, the wheel's hub, a coin.
+    vm: Vec<Sprite>,
+    hub: Vec<Sprite>,
+    coin: Vec<Sprite>,
 }
 
 pub struct App {
@@ -126,6 +151,7 @@ pub struct App {
     pays_up: bool,
     spin: Option<Spin>,
     won: Option<i64>,
+    pot: Millions,
     table: Table,
     queue: Vec<Event>,
     next_card: Instant,
@@ -177,10 +203,13 @@ impl App {
             suits: (0..4).map(suit).collect(),
             crests: crests(),
             icon: icon(128, true),
+            vm: vm_symbols(),
+            hub: vm_hub(),
+            coin: vm_coin(),
         };
         App {
             rng, art, sounds: Vec::new(), sound_on: true, room: 0, heard: (REELS, 0), ticked: Instant::now(), page: Page::Lobby, at: 0, back: Page::Lobby, money: Money::default(), bet: 2, said: None, hidden: 0, owed: 0,
-            stops: [18, 0, 25, 0, 18], shown_at: Instant::now(), pays_up: false, spin: None, won: None, table: Table::new(), queue: Vec::new(), next_card: Instant::now(),
+            stops: [18, 0, 25, 0, 18], shown_at: Instant::now(), pays_up: false, spin: None, won: None, pot: Millions::new(), table: Table::new(), queue: Vec::new(), next_card: Instant::now(),
             hands: Vec::new(), dealer: Vec::new(), playing: 0, settled: true, choice: 0, track, layout: Layout::new(), book: Book::new(), dirty: true,
         }
     }
@@ -188,6 +217,7 @@ impl App {
     pub fn opened(&mut self) {
         (self.page, self.at, self.said, self.dirty) = (Page::Lobby, 0, None, true);
         self.spin = None;
+        self.pot.leave();
         self.track.leave();
         self.layout.clear();
         self.book.leave();
@@ -219,6 +249,7 @@ impl App {
         }
         self.hidden = 0;
         self.spin = None;
+        self.pot.leave();
         self.track.leave();
         self.layout.clear();
         self.book.leave();
@@ -300,6 +331,7 @@ impl App {
             self.hidden = 0;
             self.table = Table::new();
             self.spin = None;
+            self.pot.leave();
             self.track.leave();
             self.layout.clear();
             self.book.leave();
@@ -343,10 +375,10 @@ impl App {
     pub fn press(&mut self, act: u32, house: &mut dyn House, now: Instant) {
         self.dirty = true;
         let quiet = self.sounds.len();
-        let before = (self.page, self.at, self.bet, self.choice, self.layout.cursor(), self.book.cursor());
+        let before = (self.page, self.at, self.bet, self.pot.bet, self.choice, self.layout.cursor(), self.book.cursor());
         self.act(act, house, now);
         // Nothing said for itself: the cursor's own sound.
-        if self.sounds.len() == quiet && before != (self.page, self.at, self.bet, self.choice, self.layout.cursor(), self.book.cursor()) {
+        if self.sounds.len() == quiet && before != (self.page, self.at, self.bet, self.pot.bet, self.choice, self.layout.cursor(), self.book.cursor()) {
             self.play(if act & (A | B) != 0 { Sound::Pick } else { Sound::Move });
         }
     }
@@ -354,8 +386,8 @@ impl App {
     fn act(&mut self, act: u32, house: &mut dyn House, now: Instant) {
         match self.page {
             Page::Lobby => {
-                self.at = step(self.at, 8, act);
-                if act & A != 0 && self.at == 6 {
+                self.at = step(self.at, SOUND + 1, act);
+                if act & A != 0 && self.at == ROOM {
                     if self.high_roller() {
                         self.enter(1 - self.room);
                         self.at = 0;
@@ -365,13 +397,13 @@ impl App {
                         self.say(format!("Bet {} more to open this room.", dollars(left)), now);
                         self.play(Sound::No);
                     }
-                } else if act & A != 0 && self.at == 7 {
+                } else if act & A != 0 && self.at == SOUND {
                     self.sound_on = !self.sound_on;
                     self.play(Sound::Pick);
                 } else if act & A != 0 {
                     self.said = None;
                     self.back = Page::Lobby;
-                    self.page = [Page::Slots, Page::Blackjack, Page::Roulette, Page::Races, Page::Sports, Page::Cashier][self.at];
+                    self.page = [Page::Slots, Page::Millions, Page::Blackjack, Page::Roulette, Page::Races, Page::Sports, Page::Cashier][self.at];
                     if self.page == Page::Cashier {
                         self.at = 0;
                     }
@@ -383,7 +415,7 @@ impl App {
                 self.at = step(self.at, PACKS[0].len() + 1, act);
                 if act & B != 0 {
                     self.page = self.back;
-                    self.at = if self.page == Page::Lobby { 5 } else { 0 };
+                    self.at = if self.page == Page::Lobby { CASHIER } else { 0 };
                 } else if act & A != 0 {
                     self.cashier(house, now);
                 }
@@ -392,6 +424,7 @@ impl App {
             Page::Roulette => self.roulette(act, house, now),
             Page::Sports => self.sports(act, house, now),
             Page::Slots => self.slots(act, house, now),
+            Page::Millions => self.millions(act, house, now),
             Page::Blackjack => self.blackjack(act, house, now),
         }
     }
@@ -456,7 +489,7 @@ impl App {
         } else if act & B != 0 && self.pays_up {
             self.pays_up = false;
         } else if act & B != 0 {
-            (self.page, self.at) = (Page::Lobby, 0);
+            (self.page, self.at) = (Page::Lobby, FEVER);
         } else if act & A != 0 && self.stake(self.bet_now(), house, now) {
             let bet = self.bet_now();
             let stops = slots::spin(&mut self.rng);
@@ -517,7 +550,7 @@ impl App {
         if self.table.over {
             self.change_bet(act);
             if act & B != 0 {
-                (self.page, self.at) = (Page::Lobby, 1);
+                (self.page, self.at) = (Page::Lobby, CARDS);
             } else if act & A != 0 && self.stake(self.bet_now(), house, now) {
                 self.said = None;
                 self.clear_table();
@@ -629,6 +662,7 @@ impl App {
             }
             self.heard = (stopped, passed);
         }
+        self.step_turn_of_millions(now);
         self.step_race(now);
         self.step_turn(now);
         self.step_sports(now);
@@ -669,10 +703,11 @@ impl App {
         if self.page == Page::Races {
             return self.draw_track(c, now);
         }
-        if matches!(self.page, Page::Slots | Page::Roulette | Page::Sports) {
+        if matches!(self.page, Page::Slots | Page::Millions | Page::Roulette | Page::Sports) {
             match self.page {
                 Page::Slots => self.draw_slots(c, now),
                 Page::Sports => self.draw_sports(c, now),
+                Page::Millions => self.draw_millions(c, now),
                 _ => self.draw_roulette(c, now),
             }
             if let Some((line, _)) = &self.said {
@@ -687,7 +722,7 @@ impl App {
         c.rect(0.0, 91.0, 320.0, 1.5, 0.0, GOLD, 1.0);
         let title = match self.page {
             Page::Lobby => NAME,
-            Page::Races | Page::Slots | Page::Roulette | Page::Sports => "",
+            Page::Races | Page::Slots | Page::Millions | Page::Roulette | Page::Sports => "",
             Page::Blackjack => "Blackjack",
             Page::Cashier => "Cashier",
         };
@@ -705,7 +740,7 @@ impl App {
         c.text(302.0, 47.0, 21.0, 700, GOLD, &dollars((self.money.chips + self.owed - self.hidden).max(0)), 120.0, 2);
         match self.page {
             Page::Lobby => self.draw_lobby(c),
-            Page::Races | Page::Slots | Page::Roulette | Page::Sports => {}
+            Page::Races | Page::Slots | Page::Millions | Page::Roulette | Page::Sports => {}
             Page::Cashier => self.draw_cashier(c),
             Page::Blackjack => self.draw_table(c),
         }
@@ -716,7 +751,7 @@ impl App {
         let hint = match self.page {
             Page::Lobby => "A  Open      B  Leave",
             Page::Cashier => "A  Choose      B  Back",
-            Page::Races | Page::Slots | Page::Roulette | Page::Sports => "",
+            Page::Races | Page::Slots | Page::Millions | Page::Roulette | Page::Sports => "",
             Page::Blackjack if !self.queue.is_empty() => "",
             Page::Blackjack if self.table.over => "A  Deal      \u{25c4} \u{25ba}  Bet      B  Back",
             Page::Blackjack => "\u{25c4} \u{25ba}  Choose      A  Play",
@@ -733,28 +768,34 @@ impl App {
 
     fn draw_lobby(&self, c: &mut Canvas) {
         c.text(18.0, 100.0, 13.0, 400, SOFT, &format!("Cash on you  {}", dollars(self.money.cash)), 280.0, 0);
-        for (i, (name, line)) in [("Flamingo Fever", "Five flamingos: 1,000 times your bet"), ("Blackjack", "Blackjack pays 3 to 2"), ("Roulette", "One zero, up to 36 times your chip"), ("Horse races", "New horses and odds each race"), ("Sportsbook", "One game a day in each sport"), ("Cashier", "Buy chips or cash out")].into_iter().enumerate() {
-            let y = 126.0 + i as f32 * 47.5;
-            self.row(c, y, 42.0, i == self.at);
+        let pot = format!("Mega jackpot {}", dollars(self.money.pots[0]));
+        for (i, (name, line)) in [
+            ("Flamingo Fever", "Five flamingos: 1,000 times your bet"), ("Vice Millions", pot.as_str()), ("Blackjack", "Blackjack pays 3 to 2"), ("Roulette", "One zero, up to 36 times your chip"),
+            ("Horse races", "New horses and odds each race"), ("Sportsbook", "One game a day in each sport"), ("Cashier", "Buy chips or cash out"),
+        ].into_iter().enumerate() {
+            let y = 124.0 + i as f32 * 41.0;
+            self.row(c, y, 37.0, i == self.at);
+            let mid = y + 18.5;
             match i {
-                0 => {
-                    c.rect(41.0, y + 2.0, 38.0, 38.0, 8.0, 0xffffff, 1.0);
-                    c.sprite(&self.art.symbols[0].1, 60.0, y + 21.0, 36.0);
+                FEVER => {
+                    c.rect(43.0, y + 1.5, 34.0, 34.0, 7.0, 0xffffff, 1.0);
+                    c.sprite(&self.art.symbols[0].1, 60.0, mid, 32.0);
                 }
-                1 => {
-                    self.card(c, 37.0, y + 2.0, 0.52, Some(0));
-                    self.card(c, 56.0, y + 6.0, 0.52, Some(25));
+                MILLIONS => c.sprite(&self.art.vm[0], 60.0, mid, 40.0),
+                CARDS => {
+                    self.card(c, 38.0, y + 2.0, 0.46, Some(0));
+                    self.card(c, 56.0, y + 5.0, 0.46, Some(25));
                 }
-                2 => c.wheel(60.0, y + 21.0, 19.0, 12.0),
-                3 => self.track.badge(c, 60.0, y + 21.0),
-                4 => c.sprite(&self.art.crests[0], 60.0, y + 21.0, 39.0),
-                _ => c.sprite(&self.art.icon, 60.0, y + 21.0, 37.0),
+                WHEEL => c.wheel(60.0, mid, 17.0, 12.0),
+                HORSES => self.track.badge(c, 60.0, mid),
+                GAMES => c.sprite(&self.art.crests[0], 60.0, mid, 35.0),
+                _ => c.sprite(&self.art.icon, 60.0, mid, 33.0),
             }
-            c.text(104.0, y + 2.0, 17.0, 700, WHITE, name, 180.0, 0);
-            c.text(104.0, y + 23.0, 12.5, 400, SOFT, line, 192.0, 0);
+            c.text(104.0, y + 0.5, 16.0, 700, WHITE, name, 180.0, 0);
+            c.text(104.0, y + 19.5, 12.0, if i == MILLIONS { 700 } else { 400 }, if i == MILLIONS { GOLD } else { SOFT }, line, 192.0, 0);
         }
         // The room, with how far he is while it is shut.
-        self.row(c, 412.0, 66.0, self.at == 6);
+        self.row(c, 412.0, 66.0, self.at == ROOM);
         let open = self.high_roller();
         let (name, line) = match (open, self.room) {
             (true, 1) => ("Main floor", "Back to bets from $10".to_owned()),
@@ -773,7 +814,7 @@ impl App {
                 c.rect(32.0, 462.0, (256.0 * part).max(5.0), 5.0, 2.5, GOLD, 1.0);
             }
         }
-        self.row(c, 486.0, 34.0, self.at == 7);
+        self.row(c, 486.0, 34.0, self.at == SOUND);
         c.text(32.0, 494.0, 14.0, 600, WHITE, "Sound", 120.0, 0);
         c.text(288.0, 494.0, 14.0, 600, if self.sound_on { GOLD } else { SOFT }, if self.sound_on { "On" } else { "Off" }, 60.0, 2);
         if self.money.chips <= 0 && self.said.is_none() {

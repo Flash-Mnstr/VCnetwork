@@ -20,6 +20,7 @@ pub enum Symbol {
 use Symbol::*;
 
 pub const REELS: usize = 5;
+#[cfg(test)]
 pub const ROWS: usize = 3;
 pub const STOPS: usize = 32;
 /// 1 flamingo, 2 sevens, 3 bars, 4 bells, 4 palms, 5 cherries, 6 lemons, 7

@@ -10,6 +10,8 @@ path = "../../apps/phonemod/src/lib.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
+# The casino on the phone (casinohost.rs).
+casino = { path = "../casino" }
 larp-i18n.workspace = true
 larp-core = { path = "../../crates/larp-core" }
 modsig = { path = "../../crates/modsig" }

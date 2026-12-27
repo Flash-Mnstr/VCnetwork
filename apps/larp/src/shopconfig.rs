@@ -121,14 +121,14 @@ tunables! {
     SWITCH_PORT_GELLHORN_MOTEL_ROOM: "home_switches" "port_gellhorn_motel_room_on" 0 [0, 1] 0 "1 on, 0 off" "Port Gellhorn Motel Room.";
     SWITCH_PORT_GELLHORN_MOTEL_SUITE: "home_switches" "port_gellhorn_motel_suite_on" 0 [0, 1] 0 "1 on, 0 off" "Port Gellhorn Motel Suite.";
     SWITCH_CUBA_UPSTAIRS: "home_switches" "little_cuba_upstairs_on" 0 [0, 1] 0 "1 on, 0 off" "Little Cuba Upstairs.";
-    SWITCH_BAYSIDE_APARTMENT: "home_switches" "bayside_apartment_on" 0 [0, 1] 0 "1 on, 0 off" "Bayside Apartment.";
+    SWITCH_BAYSIDE_APARTMENT: "home_switches" "bayside_apartment_on" 1 [0, 1] 0 "1 on, 0 off" "Bayside Apartment.";
     SWITCH_EAST_GRACE: "home_switches" "east_grace_on" 0 [0, 1] 0 "1 on, 0 off" "East Grace House.";
     SWITCH_WATSON_BAY_HOUSE: "home_switches" "watson_bay_house_on" 0 [0, 1] 0 "1 on, 0 off" "Watson Bay House.";
     SWITCH_BELVILLE: "home_switches" "belville_pool_house_on" 0 [0, 1] 0 "1 on, 0 off" "RASPUTIN's vacation home.";
     SWITCH_VICE_SEVEN_CONDO: "home_switches" "vice_seven_condo_on" 0 [0, 1] 0 "1 on, 0 off" "Vice Seven Condo.";
     SWITCH_STAR_POINT: "home_switches" "star_point_house_on" 0 [0, 1] 0 "1 on, 0 off" "Star Point House.";
     SWITCH_SKY_LOFT: "home_switches" "sky_loft_on" 0 [0, 1] 0 "1 on, 0 off" "Vice Seven Sky Loft.";
-    SWITCH_PEGASSI_PENTHOUSE: "home_switches" "pegassi_penthouse_on" 0 [0, 1] 0 "1 on, 0 off" "Pegassi Penthouse.";
+    SWITCH_PEGASSI_PENTHOUSE: "home_switches" "pegassi_penthouse_on" 1 [0, 1] 0 "1 on, 0 off" "Pegassi Penthouse.";
     SWITCH_PRIVATE_ISLAND: "home_switches" "private_island_on" 0 [0, 1] 0 "1 on, 0 off" "Panda Key Private Island, with its mansion and other upgrades.";
     DOOR_PROMPTS: "home_switches" "door_prompts" 0 [0, 1] 0 "1 on, 0 off" "Hold Y to enter and leave homes that have a door of their own to walk through.";
 

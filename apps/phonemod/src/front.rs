@@ -169,6 +169,8 @@ fn run(dir: &Path) {
         Ok(()) => {}
         Err(e) => tracing::warn!("phonemod: saves: {e}; businesses and the empire are not kept per save"),
     }
+    // Before the phone's grid is first drawn, and before a casino.dll asks.
+    crate::casinohost::start(dir);
     if !crate::vicehook::install(base) {
         tracing::warn!("phonemod: off: the shop did not start");
         return;
@@ -223,6 +225,7 @@ pub fn start(dir: &Path, data: &Path, base: usize) -> bool {
     if let Err(e) = larp_hle::modules::xgamesave::install(base, home(data).join("phonemod-saves")) {
         tracing::warn!("phonemod: saves: {e}; businesses and the empire are not kept per save");
     }
+    crate::casinohost::start(data);
     if !crate::shop::install(base, None) {
         tracing::error!("phonemod: off: the shop did not start");
         return false;

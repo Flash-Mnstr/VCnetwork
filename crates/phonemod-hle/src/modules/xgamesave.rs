@@ -159,6 +159,8 @@ pub fn install(title_base: usize, mod_dir: PathBuf) -> Result<(), String> {
             (SUBMIT_ASYNC, submit_async as *const () as usize),
             (SUBMIT_RESULT, submit_result as *const () as usize),
         ] {
+            // Known before the first call can come through.
+            ORIGINALS[slot].store(table.add(slot).read_volatile(), Ordering::Release);
             let was = title::swap_slot(table.add(slot) as usize, to).ok_or("the game-save table is not writable")?;
             ORIGINALS[slot].store(was, Ordering::Release);
         }

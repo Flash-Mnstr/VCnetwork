@@ -35,7 +35,15 @@ const fn look(name: &'static str, legacy: u32) -> Entry {
     Entry { name, legacy, group: "wardrobe_visual", kind: Kind::Function, how: How::GameBuild(1_794_606_036) }
 }
 
+/// Keys from here on are no RVAs of build 1794606036.
+pub const MADE_UP: u32 = 0xf000_0000;
+
 pub static ENTRIES: &[Entry] = &[
+    // Whether he points a gun at a target (shophits.rs). Only the ids are
+    // known (ViceHook's natives.h), so the keys are made up, beyond any
+    // title's end. Optional.
+    native("IS_PLAYER_FREE_AIMING_AT_ENTITY", 0xf000_0001, "hits", 0x978ec2da73983ee3),
+    native("IS_PLAYER_TARGETTING_ENTITY", 0xf000_0002, "hits", 0xe9977585d8076023),
     // The item definitions (shopbucklimit.rs). Only read, and what is found
     // there is checked before anything is changed. Optional.
     Entry { name: "ITEM_DEFS", legacy: 0xabb75a0, group: "buckme_limit", kind: Kind::Global, how: How::GameBuild(1_794_606_036) },
@@ -54,6 +62,15 @@ pub static ENTRIES: &[Entry] = &[
     // The Kingfishers' airboat after a run for Pete (shopgrouper.rs). Optional.
     // Whether a buyer of Silk Alley would stand on a road (shopalley.rs). Optional.
     native("IS_POINT_ON_ROAD", 0x445ff20, "alley", 0x03ac94f6eda40b54),
+    // The phone's own sounds (shopsound.rs). Optional.
+    native("_AUDIO_SOUNDBANK_CREATE", 0x4bf1e60, "phone_sound", 0x75974c32670ba685),
+    native("_AUDIO_SOUNDBANK_HAS_SOUND", 0x4bf1db0, "phone_sound", 0xd98399ceb2dd4d4b),
+    native("_AUDIO_SOUNDBANK_CLEANUP", 0x4bf1e10, "phone_sound", 0x8cef1452c8bfafa2),
+    native("_AUDIO_SOUNDBANK_SOUND_CREATE", 0x4bf1fc0, "phone_sound", 0xea8bdd2e7da931ba),
+    native("_AUDIO_SOUNDBANK_SOUND_PREPARE", 0x4bf21f0, "phone_sound", 0x7d02b81e75b54f63),
+    native("_AUDIO_SOUNDBANK_SOUND_PLAY", 0x4bf2140, "phone_sound", 0x8ec3ab43b3c128b2),
+    native("_AUDIO_SOUNDBANK_SOUND_STOP", 0x4bf2340, "phone_sound", 0x39c7b1995522e6e6),
+    native("_AUDIO_SOUNDBANK_SOUND_CLEANUP", 0x4bf1f70, "phone_sound", 0x06400395719392fd),
     // The guards' shooting (shopguards.rs). Optional.
     native("SET_PED_SHOOT_RATE", 0x3cd84d0, "guard_fire", 0x66f8ad239eb25fdd),
     native("SET_PED_COMBAT_RANGE", 0x3cd7d40, "guard_fire", 0x4dc1b684c39f98b8),
@@ -219,6 +236,9 @@ pub static ENTRIES: &[Entry] = &[
     native("IS_CONTROL_PRESSED", 0x4bcf600, "cruise_reads", 0x6a8da5b50c5de432),
     native("IS_PED_A_PLAYER", 0x4bcfb50, "cruise", 0x73934974edacb3cb),
     native("IS_PED_FLEEING", 0x4bd05e0, "guards", 0xc7e07b7d44331ff4),
+    native("_SET_ROBBERY_IGNORES_PED", 0x4bdb560, "guard_nerve", 0x0309ab028bdb9fdc),
+    native("_IS_PED_INTIMIDATED", 0x4bd0d20, "guard_nerve", 0x47c1d415a88864aa),
+    native("_EASE_PED_OUT_OF_INTIMIDATED_TASK", 0x44bdda0, "guard_nerve", 0xbfb78eec4a400596),
     native("_REMOVE_KNOCKED_OUT_STATE", 0x4bd3f60, "guards", 0x604d19a4cff22b27),
     native("GET_CHAR_STAT", 0x4bf3c60, "fitness", 0x5bea2e0b99571f5a),
     native("IS_PED_IN_VEHICLE", 0x4bf5fa0, "lot", 0xd86446245c11b5f8),
@@ -330,6 +350,18 @@ pub static ENTRIES: &[Entry] = &[
     native("UNPIN_INTERIOR", 0x3e92fc0, "entry", 0x7eb09faaf802e5f4),
     native("DEACTIVATE_INTERIOR_ENTITY_SET", 0x3e93140, "rooms", 0xf85ae000cc47e5d3),
     native("IS_INTERIOR_ENTITY_SET_ACTIVE", 0x3e93510, "rooms", 0xeda0a7bdcd7ef35d),
+    // Bayside Apartment as a home of the game's (shopestate.rs).
+    native("_IS_INTERIOR_ENTITY_SET_DISABLED", 0x3e93570, "estate", 0xab6e5c88ee520cac),
+    native("_ALLOW_INTERIOR_ENTITY_SET", 0x3e93680, "estate", 0x7a3440de25f038b4),
+    native("_BAR_INTERIOR_ENTITY_SET", 0x3e824a0, "estate", 0x26fa619ece2c18f9),
+    native("_CONDITION_ACTIVATE", 0x3ccf5a0, "estate", 0xdb9375109c264048),
+    native("_CONDITION_DEACTIVATE", 0x3ccf6a0, "estate", 0x622c67ff3c2bdb16),
+    native("_INVENTORY_COMMIT_AWARD_GRANT", 0x3e89b20, "estate", 0xd164f9540ba81328),
+    native("_ITEMDATABASE_IS_AWARD_VALID", 0x3e8de50, "estate", 0xb3f7481910dab0e5),
+    native("_INVENTORY_CHECK_HAS_AWARD", 0x3e89700, "estate", 0x97ef00ae2929fdb1),
+    native("_GET_PERSISTENT_HASH_ACTIVE", 0x4c13ac0, "estate", 0x8e1a2837a38068d9),
+    native("_SET_PERSISTENT_HASH_LIST_ACTIVE", 0x4c17750, "estate", 0x3a5ff20611e0852e),
+    native("_SET_PERSISTENT_HASH_LIST_INACTIVE", 0x4c177b0, "estate", 0x95b2fc8b4221753b),
     native("CLEAR_FOCUS", 0x445c750, "photos", 0x1b6c104179335083),
     native("GET_CLOSEST_VEHICLE_NODE_WITH_HEADING", 0x445dbe0, "lot", 0x34dbccabdc3002b3),
     native("GET_HASH_OF_THIS_SCRIPT_NAME", 0x445e0b0, "map", 0xa3d9b69f43d36d80),

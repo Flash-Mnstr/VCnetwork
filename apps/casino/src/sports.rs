@@ -178,7 +178,7 @@ impl App {
         self.day_games();
         if act & B != 0 {
             self.end_games();
-            (self.page, self.at) = (Page::Lobby, 4);
+            (self.page, self.at) = (Page::Lobby, super::GAMES);
             return;
         }
         self.change_bet(act & (LEFT | RIGHT));

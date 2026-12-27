@@ -36,6 +36,8 @@ mod waitpage;
 mod quitpage;
 #[path = "alleypage.rs"]
 mod alleypage;
+#[path = "hitpage.rs"]
+mod hitpage;
 #[path = "helppage.rs"]
 mod helppage;
 
@@ -95,7 +97,7 @@ const NET: [(AppIcon, &str, &str, &[&str]); 11] = [
     (AppIcon::Garage, "Garage", "Every vehicle you own. Call one, or sell it", &[]),
     (AppIcon::Homes, "Homes & Storage", "Homes and garages you can use", &["Homes", "Garages"]),
     (AppIcon::Business, "ZitBuySell", "Your businesses, and more to buy", &[MINE, "Businesses"]),
-    (AppIcon::Underworld, "Underworld", "Drug businesses, Silk Alley and a crooked law firm", &["Empire", "Buyers", "Bribes"]),
+    (AppIcon::Underworld, "Underworld", "Drugs, contracts and a crooked law firm", &["Empire", "Buyers", "Bribes"]),
     (AppIcon::Messages, "Messages", "Text your people", &[]),
     (AppIcon::Weather, "Weather & Time", "Pick the weather, or let time pass", &[]),
     (AppIcon::Bank, "Bank", "Bank of Hialeah: your earnings", &[]),
@@ -136,9 +138,18 @@ fn net_groups(groups: &[Group], net: usize) -> Vec<usize> {
 }
 
 /// Whether an app's first page has a row after its groups: the market's full
-/// list, Silk Alley.
+/// list, Silk Alley and the Assassination Market.
 fn has_more(net: usize) -> bool {
-    net == MARKET || net == UNDERWORLD
+    more_rows(net) > 0
+}
+
+/// How many such rows.
+fn more_rows(net: usize) -> usize {
+    match net {
+        UNDERWORLD => 2,
+        MARKET => 1,
+        _ => 0,
+    }
 }
 
 /// Whether an app opens on its one group: it has no first page.
@@ -232,6 +243,7 @@ struct App {
     crew: crewpage::Browser,
     help: helppage::Browser,
     alley: alleypage::Browser,
+    hits: hitpage::Browser,
     wait: waitpage::Browser,
     quit: quitpage::Browser,
     bank: bankpage::Browser,
@@ -654,6 +666,7 @@ fn start_app(guest: bool) {
         a.crew = Default::default();
         a.help = Default::default();
         a.alley = Default::default();
+        a.hits = Default::default();
         a.wait = Default::default();
         a.quit = Default::default();
         a.hub_quit = false;
@@ -1369,7 +1382,7 @@ fn act_on(act: u32) {
     let moves = UP | DOWN | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE;
     with(|a| {
         // Ownership can change between reading the pad and building the list.
-        if !a.open || shop::vise_blocked() || lotpage::act(a, act) || sellpage::act(a, act) || shillowpage::act(a, act) || waitpage::act(a, act) || weatherpage::act(a, act) || garagepage::act(a, act) || bankpage::act(a, act) || helppage::act(a, act) || alleypage::act(a, act) || quitpage::act(a, act) { return; }
+        if !a.open || shop::vise_blocked() || lotpage::act(a, act) || sellpage::act(a, act) || shillowpage::act(a, act) || waitpage::act(a, act) || weatherpage::act(a, act) || garagepage::act(a, act) || bankpage::act(a, act) || helppage::act(a, act) || alleypage::act(a, act) || hitpage::act(a, act) || quitpage::act(a, act) { return; }
         match crewpage::act(a, act) {
             crewpage::After::No => {}
             crewpage::After::Done => return,
@@ -1380,7 +1393,11 @@ fn act_on(act: u32) {
                 let n = net_apps();
                 a.hub_at = a.hub_at.min(n - 1);
                 if act & moves != 0 {
+                    let was = (a.hub_at, a.hub_quit);
                     (a.hub_at, a.hub_quit) = on_hub(a.hub_at, a.hub_quit, n, act);
+                    if (a.hub_at, a.hub_quit) != was {
+                        shop::moved();
+                    }
                 } else if act & CONFIRM != 0 && a.hub_quit {
                     quitpage::open(a);
                 } else if act & BACK != 0 {
@@ -1414,7 +1431,7 @@ fn act_on(act: u32) {
                 // The groups, then the old text list.
                 let shown = net_groups(&groups, a.net);
                 // (That one in the market, Silk Alley in the Underworld.)
-                let n = (shown.len() + usize::from(has_more(a.net))).max(1);
+                let n = (shown.len() + more_rows(a.net)).max(1);
                 a.home_at = a.home_at.min(n - 1);
                 if act & (UP | DOWN) != 0 {
                     a.home_at = moved(a.home_at, n, act & (UP | DOWN));
@@ -1422,6 +1439,8 @@ fn act_on(act: u32) {
                     a.home_at = next_tab(&groups, &shown, a.home_at, act & (LEFT | PREV_PAGE) != 0);
                 } else if act & CONFIRM != 0 && a.net == UNDERWORLD && a.home_at == shown.len() {
                     alleypage::open(a);
+                } else if act & CONFIRM != 0 && a.net == UNDERWORLD && a.home_at == shown.len() + 1 {
+                    hitpage::open(a);
                 } else if act & CONFIRM != 0 && a.net == MARKET && a.home_at == shown.len() {
                     PANEL.store(true, std::sync::atomic::Ordering::Release);
                     close_now = true;
@@ -1441,7 +1460,7 @@ fn act_on(act: u32) {
                 }
                 at_text = match shown.get(a.home_at) {
                     Some(&g) => format!("{}: {}", TABS[tab_of(&groups[g].name)].0, groups[g].name),
-                    None if a.net == UNDERWORLD => "Silk Alley".to_owned(),
+                    None if a.net == UNDERWORLD => if a.home_at == shown.len() { "Silk Alley" } else { hitpage::NAME }.to_owned(),
                     None => "Vehicles: text list".to_owned(),
                 };
             }
@@ -1622,6 +1641,7 @@ fn redraw() {
         if a.weather.open { return Some(weatherpage::page(a, notice)); }
         if a.help.open { return Some(helppage::page(a)); }
         if a.alley.open { return Some(alleypage::page(a, notice)); }
+        if a.hits.open { return Some(hitpage::page(a, notice)); }
         if a.quit.open { return Some(quitpage::page(a)); }
         if a.crew.open { return Some(crewpage::page(a)); }
         if a.garage.open { return Some(garagepage::page(a, cash, notice, notice_refused)); }
@@ -1661,6 +1681,9 @@ fn redraw() {
                     .collect();
                 if a.net == UNDERWORLD {
                     rows.push(Row { value: Some(alley_waits()).filter(|&n| n > 0).map(|n| tr_n("1 message", "{0} messages", n.into(), &[])), more: true, face: Some(AppIcon::Alley), ..Row::item(None, tr("Silk Alley")) });
+                    let hits = shop::hitlist::view();
+                    let value = if hits.targets.iter().any(|t| t.taken) { Some(tr("Active")) } else { Some(hits.targets.len()).filter(|&n| n > 0).map(|n| n.to_string()) };
+                    rows.push(Row { value, more: true, face: Some(AppIcon::Hits), ..Row::item(None, hitpage::NAME) });
                 }
                 if a.net == MARKET {
                 rows.push(Row { more: true, ..Row::item(Some('\u{2261}'), tr("The full list")) });

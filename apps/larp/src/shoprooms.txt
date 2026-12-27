@@ -718,81 +718,102 @@ prop prop_am_gym_treadmill_01a         -2351.70 -5569.12 3.54 90 group workout:t
 # - workout zone: the kettlebells by the bedroom's west wall, -475.15 1237.90 (revision 4; fixture groups at the end).
 # - stash floor: around -471.60 1237.30 (faces 215, narrow; on the rug between the bed and the door).
 room Bayside_Apartment -474.77 1232.98 7.7 9 home 242f09fb
-hide cvar_am_toy_adult_01a 11
-hide cvar_am_toy_adult_02a 11
-hide cvar_am_toy_adult_03a 11
-hide cvar_am_toy_adult_04a 11
-hide prop_am_cigarette_01a 11
-hide prop_am_cigarette_packet_open_01a 11
-hide prop_am_ashtray_01a 11
-hide prop_am_beer_barracho_bottle_01a_open 11
-hide prop_am_beer_barracho_can_01a 11
-hide prop_am_beer_barracho_can_01a_open 11
-hide prop_am_beer_lavazas_bottle_01a 11
-hide prop_am_beer_lavazas_bottle_01a_open 11
-hide prop_am_beer_lavazas_can_01a_open 11
-hide prop_am_beer_lavazas_pack_02a 11
-hide prop_am_wine_costadel_bottle_01a_open 11
-hide prop_am_wine_marlowe_bottle_01a_open 11
-hide prop_am_wine_rockford_bottle_01a_open 11
-hide prop_am_wine_chateau_bottle_01c 11
-hide prop_am_wine_guzzelle_rose_bottle_01a 11
-hide prop_am_wine_rockfordhill_bottle_01b 11
-hide prop_am_vodka_cherenkov_bottle_01b 11
-hide prop_am_vodka_starling_bottle_01a 11
-hide prop_am_pizza_box_barrenland_01a 11
-hide prop_am_snack_candy_pack_aye_papi_01a 11
-hide prop_am_snack_patty_raggamuffins_bag_01a 11
-hide prop_am_snacks_nuts_caribbeansun_01a 11
-hide prop_am_snacks_nuts_knickerbocker_01a 11
-hide prop_am_energy_junkenergy_can_01b 11
-hide prop_am_napkin_paper_used_01a 11
-hide prop_am_napkin_paper_used_01b 11
-hide prop_am_binbag_01a 11
-hide prop_am_binbag_02a 11
-hide prop_am_binbag_03a 11
-hide prop_am_box_cardboard_01b 11
-hide prop_am_box_cardboard_02a 11
-hide prop_am_box_cardboard_10a 11
-hide prop_am_box_cardboard_12a 11
-hide prop_am_box_cardboard_flat_02a 11
-hide prop_am_box_cardboard_pile_01a 11
-hide prop_am_rub_cardboard_02a 11
-hide prop_am_rub_cardboard_04a 11
-hide prop_am_rub_cardboard_05a 11
-hide prop_am_rub_cardboard_flat_03a 11
-hide prop_am_rub_bike_01a 11
-hide prop_am_rub_washer_01a 11
-hide prop_am_rub_chair_plastic_01a 11
-hide gmt_fw_heel_basic_01l 11
-hide gmt_fw_heel_basic_01r 11
-hide prop_am_rub_litter_08b 11
-hide prop_am_rub_litter_09f 11
-hide prop_am_rub_litter_10a 11
-hide prop_am_rub_litter_11a 11
-hide prop_am_rub_litter_12c 11
-hide prop_am_rub_litter_13b 11
-hide prop_am_rub_litter_15a 11
-hide prop_am_rub_litter_15c 11
-hide prop_am_rub_litter_16a 11
-hide prop_am_rub_litter_17a 11
-hide prop_am_rub_litter_17b 11
-hide prop_am_rub_litter_19a 11
-hide prop_am_rub_litter_25a 11
-hide prop_am_rub_litter_30d 11
-hide prop_am_rub_litter_36b 11
-hide prop_am_rub_litter_38a 11
-hide prop_am_rub_litter_homies_01a 11
-hide prop_am_rub_litter_manman_01a 11
-hide prop_am_rub_litter_manman_02a 11
-hide veg_pot_dead_med_01 11
-hide veg_pot_dead_sml_01 11
-hide veg_pot_dead_sml_02 11
-hide veg_pot_flowerdead_int_02 11
-# live plants where the two dead pots stood: on the hall floor, and on the stool by the bathroom door (stool top
-# z 7.84, the dead pot's own height)
-prop veg_pot_bougainvillea_sml_01      -476.77 1231.94 7.19 0 group decor  # unseen model
-prop veg_pot_crownofthorns_sml_01      -475.35 1230.52 7.84 0 nosnap group decor  # unseen model
+# dev180: the game's own look when he moves in (shopestate.rs: a mark and a layer of the story's); what is still
+# there of the mess after that goes too. No plants or rug of the mod's.
+hide cvar_am_toy_adult_01a 16
+hide cvar_am_toy_adult_02a 16
+hide cvar_am_toy_adult_03a 16
+hide cvar_am_toy_adult_04a 16
+hide prop_am_cigarette_01a 16
+hide prop_am_cigarette_packet_open_01a 16
+hide prop_am_ashtray_01a 16
+hide prop_am_beer_barracho_bottle_01a_open 16
+hide prop_am_beer_barracho_can_01a 16
+hide prop_am_beer_barracho_can_01a_open 16
+hide prop_am_beer_lavazas_bottle_01a 16
+hide prop_am_beer_lavazas_bottle_01a_open 16
+hide prop_am_beer_lavazas_can_01a_open 16
+hide prop_am_beer_lavazas_pack_02a 16
+hide prop_am_wine_costadel_bottle_01a_open 16
+hide prop_am_wine_marlowe_bottle_01a_open 16
+hide prop_am_wine_rockford_bottle_01a_open 16
+hide prop_am_wine_chateau_bottle_01c 16
+hide prop_am_wine_guzzelle_rose_bottle_01a 16
+hide prop_am_wine_rockfordhill_bottle_01b 16
+hide prop_am_vodka_cherenkov_bottle_01b 16
+hide prop_am_vodka_starling_bottle_01a 16
+hide prop_am_pizza_box_barrenland_01a 16
+hide prop_am_snack_candy_pack_aye_papi_01a 16
+hide prop_am_snack_patty_raggamuffins_bag_01a 16
+hide prop_am_snacks_nuts_caribbeansun_01a 16
+hide prop_am_snacks_nuts_knickerbocker_01a 16
+hide prop_am_energy_junkenergy_can_01b 16
+hide prop_am_napkin_paper_used_01a 16
+hide prop_am_napkin_paper_used_01b 16
+hide prop_am_binbag_01a 16
+hide prop_am_binbag_02a 16
+hide prop_am_binbag_03a 16
+hide prop_am_box_cardboard_01b 16
+hide prop_am_box_cardboard_02a 16
+hide prop_am_box_cardboard_10a 16
+hide prop_am_box_cardboard_12a 16
+hide prop_am_box_cardboard_flat_02a 16
+hide prop_am_box_cardboard_pile_01a 16
+hide prop_am_rub_cardboard_02a 16
+hide prop_am_rub_cardboard_04a 16
+hide prop_am_rub_cardboard_05a 16
+hide prop_am_rub_cardboard_flat_03a 16
+hide prop_am_rub_bike_01a 16
+hide prop_am_rub_washer_01a 16
+hide prop_am_rub_chair_plastic_01a 16
+hide gmt_fw_heel_basic_01l 16
+hide gmt_fw_heel_basic_01r 16
+hide prop_am_rub_litter_08b 16
+hide prop_am_rub_litter_09f 16
+hide prop_am_rub_litter_10a 16
+hide prop_am_rub_litter_11a 16
+hide prop_am_rub_litter_12c 16
+hide prop_am_rub_litter_13b 16
+hide prop_am_rub_litter_15a 16
+hide prop_am_rub_litter_15c 16
+hide prop_am_rub_litter_16a 16
+hide prop_am_rub_litter_17a 16
+hide prop_am_rub_litter_17b 16
+hide prop_am_rub_litter_19a 16
+hide prop_am_rub_litter_25a 16
+hide prop_am_rub_litter_30d 16
+hide prop_am_rub_litter_36b 16
+hide prop_am_rub_litter_38a 16
+hide prop_am_rub_litter_homies_01a 16
+hide prop_am_rub_litter_manman_01a 16
+hide prop_am_rub_litter_manman_02a 16
+hide veg_pot_dead_med_01 16
+hide veg_pot_dead_sml_01 16
+hide veg_pot_dead_sml_02 16
+hide veg_pot_flowerdead_int_02 16
+# dev181: the last tenant's dog things, bags and loose clothes.
+# The framed photos, the laptop, the notepad and the collar (a riddle's clues) are not in this list.
+hide prop_am_dog_bed_01a 16
+hide prop_am_dog_bone_01a 16
+hide prop_am_dog_toy_01a 16
+hide prop_am_dog_toy_02a 16
+hide prop_am_dog_toy_03a 16
+hide prop_am_dog_toy_04a 16
+hide prop_am_dog_toy_04b 16
+hide prop_am_dog_toy_05a 16
+hide prop_am_dog_bowl_01a 16
+hide prop_am_dog_bowl_02a 16
+hide prop_am_dog_bowl_02b 16
+hide prop_am_dogcookie_snack_01a 16
+hide prop_am_dogcookie_coa_01a 16
+hide prop_am_binbag_03b 16
+hide prop_am_binbag_04a 16
+hide prop_am_binbag_05a 16
+hide prop_am_binbag_05b 16
+hide prop_am_binbag_06a 16
+hide prop_am_binbag_07a 16
+hide prop_am_clothes_bag_01a 16
+hide prop_am_clothes_bag_01b 16
 # Fixture groups (shoprooms.rs FIXTURE_GROUPS): made only while the home has them; beds always.
 # revision 4: the kettlebells leave the hall (0.7 m from the arrival point, where only "(Y) LEAVE" showed, run 515)
 # for the bedroom's free strip west of the bed: run 512's probe bay_bed~ puts the west wall at x -475.39 (at
@@ -801,9 +822,6 @@ prop veg_pot_crownofthorns_sml_01      -475.35 1230.52 7.84 0 nosnap group decor
 prop prop_am_weight_bell_01b           -468.90 1239.30 7.19 0 group workout:kettlebell  # revision 6: the lounge's south edge, the 35 lb one (01b) on the hall side (run 555: 01e was 62 lb and locked)
 prop prop_am_gym_treadmill_01a         -468.78 1240.82 7.19 270 group workout:treadmill
 prop prop_am_weight_bell_01d           -467.95 1239.30 7.19 20 group workout:kettlebell2
-# hall runner (group decor, free and on): the condo hall's zigzag runner down the middle of the entrance hall (walls
-# from the arrival point at x -475.2 and -473.1); the kettlebells have left the hall
-prop mint_rug_10a                      -474.25 1233.10 7.19 0 group decor  # size not measured; spawned copy first seen in run 519
 
 # ===== 398a64a7-watson-bay-house.txt =====
 # Watson Bay House (home 398a64a7), design revision 2 (interior designer, 2026-12-12). Loadable as written with

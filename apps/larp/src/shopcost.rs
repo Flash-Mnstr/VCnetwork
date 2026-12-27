@@ -52,10 +52,15 @@ struct Beats {
     count: u32,
     worst: Duration,
     told: Option<Instant>,
+    /// Frames that came late but were no hang, and the longest of them.
+    late: u32,
+    latest: Duration,
 }
 
-static BEATS: Mutex<Beats> = Mutex::new(Beats { ended: None, count: 0, worst: Duration::ZERO, told: None });
+static BEATS: Mutex<Beats> = Mutex::new(Beats { ended: None, count: 0, worst: Duration::ZERO, told: None, late: 0, latest: Duration::ZERO });
 const HANG: Duration = Duration::from_millis(80);
+/// A frame this late is seen as a small stutter at 40 a second.
+const LATE: Duration = Duration::from_millis(38);
 /// Longer than this is a pause or a load, no hang.
 const PAUSED: Duration = Duration::from_secs(4);
 const OURS: Duration = Duration::from_millis(15);
@@ -68,6 +73,12 @@ pub(crate) struct Beat(Instant);
 
 pub(crate) fn beat() -> Beat {
     let now = Instant::now();
+    if let Ok(mut b) = BEATS.try_lock()
+        && let Some(gap) = b.ended.map(|t| now.saturating_duration_since(t)).filter(|g| (LATE..HANG).contains(g))
+    {
+        b.late += 1;
+        b.latest = b.latest.max(gap);
+    }
     if let Ok(mut b) = BEATS.try_lock()
         && let Some(gap) = b.ended.map(|t| now.saturating_duration_since(t)).filter(|g| hung(*g))
     {
@@ -151,10 +162,13 @@ pub(crate) fn report() {
     if let Some(since) = since {
         tracing::info!("cost: {}", line(&parts, since.elapsed()));
     }
-    let (count, worst) = {
+    let (count, worst, late, latest) = {
         let mut b = BEATS.lock().unwrap_or_else(|e| e.into_inner());
-        (std::mem::take(&mut b.count), std::mem::take(&mut b.worst))
+        (std::mem::take(&mut b.count), std::mem::take(&mut b.worst), std::mem::take(&mut b.late), std::mem::take(&mut b.latest))
     };
+    if late > 0 {
+        tracing::info!("cost: {late} late frames of the game's own (38 to 80 ms between two runs of the mod), the longest {} ms", latest.as_millis());
+    }
     if count > 0 {
         tracing::info!("cost: {count} hangs of the game, the longest {} ms", worst.as_millis());
     }

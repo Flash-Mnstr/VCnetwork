@@ -1,14 +1,11 @@
 [package]
 name = "casino"
-description = "A casino app on the phone (slots, blackjack, roulette and horse races), a mod of its own beside PandaMart."
+description = "The casino app on the phone (slots, a progressive jackpot, blackjack, roulette, horse races and sports)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-
-[lib]
-crate-type = ["cdylib"]
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_Graphics_Gdi"] }
@@ -17,8 +14,6 @@ windows-sys = { workspace = true, features = [
     "Win32_Media_Audio",
     "Win32_Media_Multimedia",
     "Win32_System_LibraryLoader",
-    "Win32_System_ProcessStatus",
-    "Win32_System_SystemServices",
     "Win32_System_Threading",
 ] }
 

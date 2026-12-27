@@ -240,6 +240,22 @@ fn clothing_kind(body: u32, id: u32) -> Option<&'static str> {
         .map(|(_, kind, _)| *kind)
 }
 
+/// Dresses a ped of the mod as told (shoplook.rs), and how much of it is on.
+///
+/// # Safety
+/// On the title script thread; `ped` alive and made by the mod.
+pub(crate) unsafe fn dress_as(image: usize, ped: [u64; 2], want: &[[u32; 2]], head: u32) -> bool {
+    // SAFETY: by contract.
+    unsafe { visual::dress(image, ped, want, head) }
+}
+
+/// # Safety
+/// As `outfit_of`.
+pub(crate) unsafe fn wears(image: usize, ped: [u64; 2], want: &[[u32; 2]], head: u32) -> Option<(usize, bool)> {
+    // SAFETY: by contract.
+    unsafe { visual::wears(image, ped, want, head) }
+}
+
 /// What a ped of the story has on: the hash of his outfit (0 for none), and
 /// whether he is dressed (something over or in place of his underwear), if
 /// that can be told.

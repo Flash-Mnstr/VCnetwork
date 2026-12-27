@@ -43,14 +43,28 @@ pub(crate) unsafe fn open_shop(image: usize, now: u64, pos: [f32; 3]) {
         }
     }
 }
-/// Bayside Apartment. Its front door has not been seen yet: until one was
-/// unlocked there, the line at the street stays as the other way in.
+/// Bayside Apartment (Apt. 201). Until the story opens it the building's front
+/// doors are locked, and the line at the street is the way in. Once the game has
+/// them unlocked he walks in and the line is gone (the owner, 2026-12-25). Their
+/// lock is only looked at, never changed: it is the only sign of it known.
 pub(crate) const BAYSIDE: u32 = 0x242f_09fb;
-static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static STORY_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The building's front doors, around the line at the street.
+const BAYSIDE_ENTRANCE: ([f32; 3], [f32; 3]) = ([-470.5, 1227.5, 2.4], [-462.5, 1236.5, 6.0]);
+
+fn at_the_entrance(p: [f32; 3]) -> bool {
+    (0..3).all(|i| (BAYSIDE_ENTRANCE.0[i]..=BAYSIDE_ENTRANCE.1[i]).contains(&p[i]))
+}
+
+/// Whether the story has opened the building, by the locks of its front doors.
+/// None there to look at: not open, so the line stays.
+fn story_opened(locks: &[bool]) -> bool {
+    !locks.is_empty() && locks.iter().all(|locked| !locked)
+}
 
 /// Whether he can walk into `key` through its own door.
 pub(crate) fn opens(key: u32) -> bool {
-    whole_house(key) && (key != BAYSIDE || OPENED.load(std::sync::atomic::Ordering::Relaxed))
+    whole_house(key) && (key != BAYSIDE || STORY_OPEN.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 pub(crate) const PENTHOUSE: u32 = 0x01c6_75fb;
@@ -164,6 +178,7 @@ fn matches_panel(key: u32, model: u64, at: [f32; 3]) -> bool {
     match key {
         PENTHOUSE => SLIDERS.contains(&model) && (-26.0..=13.0).contains(&at[0]) && (-926.0..=-901.0).contains(&at[1]) && (182.5..=186.5).contains(&at[2]),
         BELVILLE | STAR_POINT => PANELS.iter().any(|&(k, m, p, _)| key == k && model == m && (0..3).all(|i| (at[i] - p[i]).abs() <= 0.20)),
+        BAYSIDE if at_the_entrance(at) => true,
         BAYSIDE | KEYS_TRAILER | KEY_LENTO_HOUSE | KEY_LENTO_BEACH | ACID_LAB => house_at(at, 0.0, 0.0) == Some(key),
         _ => false,
     }
@@ -329,6 +344,8 @@ pub(crate) struct Access {
     seen: Vec<Door>,
     opening: Vec<Approach>,
     surveyed: bool,
+    /// The front doors' locks were written to the log on this visit.
+    told: bool,
 }
 
 impl Access {
@@ -367,7 +384,7 @@ impl Access {
             }
             return;
         };
-        if !restore && !self.surveyed && whole_house(key) && house_at(pos, 1.5, 1.5) == Some(key) {
+        if !restore && !self.surveyed && whole_house(key) && (house_at(pos, 1.5, 1.5) == Some(key) || key == BAYSIDE && at_the_entrance(pos)) {
             self.surveyed = true;
             survey(image, key, pos);
         }
@@ -387,7 +404,22 @@ impl Access {
                 CODE.store(false, std::sync::atomic::Ordering::Relaxed);
             }
         }
+        if key == BAYSIDE && !restore {
+            let locks: Vec<bool> = doors.iter().filter(|d| hangs_at(image, d.handle).is_some_and(|h| at_the_entrance(h.1)))
+                .filter_map(|d| d.status()).map(|s| s.flags & 1 != 0).collect();
+            // (Too far off for the doors to be there: as it was.)
+            if !locks.is_empty() {
+                let open = story_opened(&locks);
+                if STORY_OPEN.swap(open, std::sync::atomic::Ordering::Relaxed) != open || !self.told {
+                    tracing::info!("shop doors: Apt. 201's front doors locked {locks:?}: opened by the story {open}");
+                }
+                self.told = true;
+            }
+        }
         for door in doors {
+            if key == BAYSIDE && hangs_at(image, door.handle).is_some_and(|h| at_the_entrance(h.1)) {
+                continue;
+            }
             let first = !self.seen.contains(&door);
             if first {
                 self.seen.push(door);
@@ -500,9 +532,6 @@ impl Access {
             } else if after.is_none_or(|f| f & 1 != 0) {
                 self.refused.push(door);
             } else if !self.changed.contains(&door) {
-                if key == BAYSIDE && !restore {
-                    OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
                 self.changed.push(door);
             }
             // At most one request on a tick. Never call a native per record.
@@ -530,6 +559,11 @@ mod tests {
         // The floor below and the one above keep their locks.
         assert!(!matches_panel(BAYSIDE, 1, [-474.0, 1231.0, 3.4]) && !matches_panel(BAYSIDE, 1, [-474.0, 1231.0, 10.9]));
         assert_eq!(nearby([-440.0, 1231.9, 4.3]), None);
+        // The line at the street until the story has unlocked every front door.
+        assert!(!story_opened(&[]) && !story_opened(&[true, false]) && story_opened(&[false, false]));
+        // The building's front doors are looked at, and near him as he stands at them.
+        assert!(matches_panel(BAYSIDE, 1, [-467.0, 1231.0, 3.6]) && !matches_panel(KEYS_TRAILER, 1, [-467.0, 1231.0, 3.6]));
+        assert_eq!(nearby([-464.4, 1230.7, 3.4]), Some(BAYSIDE));
     }
 
     #[test]

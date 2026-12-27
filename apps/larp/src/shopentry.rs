@@ -305,7 +305,25 @@ const ISLAND_DEEDS: [u32; 6] = [
     crate::shopisland::SECURITY, crate::shopisland::GYM,
 ];
 
+/// The trailer's deed. The title's item under its key is really Apt. 201's
+/// property (shopestate.rs), which the story and a lease give too, so owning
+/// that says nothing about the trailer (since dev185).
+const TRAILER_BIT: u32 = 1 << 16;
+/// The save was looked at once for a trailer bought as that item, before.
+static TRAILER_SEEN: AtomicBool = AtomicBool::new(false);
+
+/// `bought`: he holds the item, and neither the story's nor the lease's hand
+/// is known in it. Kept with the save (tag `trailer`).
+pub(crate) fn trailer_from_before(bought: bool) {
+    if TRAILER_SEEN.swap(true, Ordering::AcqRel) || !bought {
+        return;
+    }
+    DEEDS.fetch_or(TRAILER_BIT, Ordering::AcqRel);
+    tracing::info!("shop entry: the trailer was bought before: kept as a deed of the mod's");
+}
+
 fn deed_bit(key: u32) -> Option<u32> {
+    if key == KEYS_TRAILER { return Some(TRAILER_BIT); }
     if let Some(i) = ISLAND_DEEDS.iter().position(|k| *k == key) { return Some(1 << (31 - i)); }
     DEED_KEYS.iter().position(|k| *k == key).map(|i| 1 << i)
 }
@@ -321,7 +339,7 @@ pub(crate) fn needs_ready_room(key: u32) -> bool {
 }
 
 fn deed_lines(bits: u32) -> Vec<String> {
-    DEED_KEYS.iter().chain(ISLAND_DEEDS.iter()).copied()
+    DEED_KEYS.iter().chain(&[KEYS_TRAILER]).chain(ISLAND_DEEDS.iter()).copied()
         .filter(|&key| deed_bit(key).is_some_and(|bit| bits & bit != 0))
         .map(|key| format!("h {key:08x}")).collect()
 }
@@ -330,6 +348,9 @@ pub(crate) fn save_deed() -> Vec<String> {
     let mut lines = deed_lines(DEEDS.load(Ordering::Acquire));
     if GIVEN_BACK.load(Ordering::Acquire) {
         lines.push(format!("back {:08x}", doors::BAYSIDE));
+    }
+    if TRAILER_SEEN.load(Ordering::Acquire) {
+        lines.push("trailer seen".into());
     }
     lines
 }
@@ -341,48 +362,6 @@ static GIVEN_BACK: AtomicBool = AtomicBool::new(false);
 
 fn was_given_back(lines: &[String]) -> bool {
     crate::modsave::tagged(lines, "back").any(|w| w.first().and_then(|k| u32::from_str_radix(k, 16).ok()) == Some(doors::BAYSIDE))
-}
-
-/// (scans without it, requests sent)
-static GIVING: Mutex<(u32, u32)> = Mutex::new((0, 0));
-
-/// Takes the free apartment out of his things, while he is not in or near
-/// it (its door locks with it). At each look at what he owns.
-///
-/// # Safety
-/// As `call`, on the script thread, with a save read.
-unsafe fn give_back(image: usize, inventory: u32, held: i64, away: bool) {
-    /// The remove request's kind "removed".
-    const REMOVED: u32 = 0x2580_f5bb;
-    let mut g = GIVING.lock().unwrap_or_else(|e| e.into_inner());
-    if held <= 0 {
-        g.0 += 1;
-        // Gone by our request, or never his (seen for a while).
-        if g.1 > 0 || g.0 >= 8 {
-            GIVEN_BACK.store(true, Ordering::Release);
-            if g.1 > 0 {
-                tracing::info!("shop entry: Bayside Apartment given back");
-                larp_hle::settings::shop::status("Bayside Apartment is for rent or for sale now. Look under Homes.");
-            }
-        }
-        return;
-    }
-    g.0 = 0;
-    if !away || g.1 >= 4 {
-        return;
-    }
-    g.1 += 1;
-    let mut found = Vec::new();
-    // SAFETY: by contract; the item is read in this very tick.
-    unsafe {
-        if let Some(top) = crate::shopmoney::top_item(image, inventory) {
-            crate::shop::items_with(image, inventory, top, 6, doors::BAYSIDE, &mut found);
-        }
-        tracing::info!("shop entry: Bayside Apartment to be given back: held {held}, found {}, try {}", found.len(), g.1);
-        for it in found {
-            call(image + crate::shop::REMOVE_REQUEST, &[u64::from(inventory), crate::shop::remove_struct(it.id, it.guid, it.count.max(1), REMOVED) as u64]);
-        }
-    }
 }
 
 /// The penthouse's deed out of his things, as he asked; not while a car
@@ -415,6 +394,12 @@ unsafe fn give_up_penthouse(image: usize, inventory: u32) {
     larp_hle::settings::shop::status("You gave the penthouse back. You can buy or rent it under Homes.");
 }
 
+/// Nothing to look for: looked at before, or the mod has never had this save
+/// (what he holds then is the story's).
+fn trailer_settled(lines: &[String]) -> bool {
+    lines.is_empty() || crate::modsave::tagged(lines, "trailer").next().is_some()
+}
+
 fn read_deeds(lines: &[String]) -> u32 {
     let bits = crate::modsave::tagged(lines, "h")
         .filter(|fields| fields.len() == 1)
@@ -428,7 +413,7 @@ pub(crate) fn restore_deed(lines: &[String]) {
     WALKED_IN.store(false, Ordering::Release);
     DEEDS.store(read_deeds(lines), Ordering::Release);
     GIVEN_BACK.store(was_given_back(lines), Ordering::Release);
-    *GIVING.lock().unwrap_or_else(|e| e.into_inner()) = (0, 0);
+    TRAILER_SEEN.store(trailer_settled(lines), Ordering::Release);
     NEW_DEED.store(true, Ordering::Release);
 }
 
@@ -975,17 +960,12 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
         if now >= s.owned_at {
             s.owned_at = now + 4000;
             let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
-            let held = call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(KEYS_TRAILER), 0])[0] as i64 > 0;
-            story::refresh(image, held, now);
+            story::refresh(image, DEEDS.load(Ordering::Acquire) & TRAILER_BIT != 0, now);
             let tower_off = flat(pos, [-8.0, -950.0, 0.0, 0.0]) > 90.0;
             let deed = call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(PENTHOUSE), 0])[0] as i64 > 0;
             crate::shoplease::tick(image, [flat(pos, [-470.0, 1232.0, 0.0, 0.0]) > 40.0, tower_off], deed);
             if deed && tower_off && crate::shoplease::gives_up() {
                 give_up_penthouse(image, inventory);
-            }
-            if crate::modsave::ready() && inventory & 0xf000_0000 == 0xc000_0000 && !GIVEN_BACK.load(Ordering::Acquire) {
-                let held = call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(doors::BAYSIDE), 0])[0] as i64;
-                give_back(image, inventory, held, flat(pos, [-470.0, 1232.0, 0.0, 0.0]) > 40.0);
             }
             for (i, w) in WAYS.iter().enumerate() {
                 let owned = if !switched_on(w.key) {
@@ -993,12 +973,17 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                 } else if is_deed(w.key) {
                     owned(w.key)
                 } else {
-                    call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(w.key), 0])[0] as i64 > 0 || crate::business::owns(w.key) || crate::shoplease::lives(w.key)
+                    // (The apartment's old key here is really a garage's, Diablo Roofing.)
+                    w.key != doors::BAYSIDE && call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(w.key), 0])[0] as i64 > 0 || crate::business::owns(w.key) || crate::shoplease::lives(w.key)
                 };
                 if owned != s.owned[i] {
                     tracing::info!("shop entry: {} ({:08x}) owned {owned}", w.name, w.key);
                 }
                 s.owned[i] = owned;
+            }
+            if crate::modsave::ready() && inventory & 0xf000_0000 == 0xc000_0000 {
+                let lives = switched_on(doors::BAYSIDE) && crate::shoplease::lives(doors::BAYSIDE);
+                crate::shopestate::tick(image, inventory, lives, flat(pos, [-470.0, 1232.0, 0.0, 0.0]));
             }
             // The mod's own homes get a map blip at their door while owned
             // (the title marks the garages itself).
@@ -1418,14 +1403,14 @@ mod switch_tests {
     use super::*;
 
     #[test]
-    fn every_home_has_a_switch_of_its_own_and_only_the_finished_one_starts_on() {
+    fn every_home_has_a_switch_of_its_own_and_only_the_finished_ones_start_on() {
         let table = crate::shopconfig::TABLE;
         let mut seen = Vec::new();
         for key in WAYS.iter().filter(|w| is_home(w)).map(|w| w.key).chain([crate::shopisland::KEY]) {
             let k = switch_of(key).expect("a home without a switch");
             assert!(!seen.contains(&(k as usize)));
             seen.push(k as usize);
-            assert_eq!(table[k as usize].default, f32::from(key == KEYS_TRAILER) as f64);
+            assert_eq!(table[k as usize].default, f32::from(matches!(key, KEYS_TRAILER | BAYSIDE | PENTHOUSE)) as f64);
         }
         assert_eq!(seen.len(), table.iter().filter(|t| t.section == "home_switches" && t.key.ends_with("_on")).count());
         for w in WAYS.iter().filter(|w| !is_home(w)) {
@@ -1567,6 +1552,19 @@ mod belville_tests {
                 assert_ne!(home.inside(), other.inside());
             }
         }
+    }
+
+    /// Its key is Apt. 201's property in the title's list: a lease or the story gives that.
+    #[test]
+    fn the_trailer_is_a_deed_and_one_bought_before_is_kept() {
+        assert!(is_deed(KEYS_TRAILER) && !needs_ready_room(KEYS_TRAILER));
+        assert_eq!(deed_lines(TRAILER_BIT), ["h 3bbf01dd"]);
+        assert_eq!(read_deeds(&["h 3bbf01dd".into()]), TRAILER_BIT);
+        assert_eq!(deed_bit(KEYS_TRAILER).unwrap() & (DEED_KEYS.iter().chain(&ISLAND_DEEDS).filter_map(|k| deed_bit(*k)).fold(0, |a, b| a | b)), 0);
+        // A save new to the mod, one looked at, one from before.
+        assert!(trailer_settled(&[]) && trailer_settled(&["trailer seen".into()]) && !trailer_settled(&["back 242f09fb".into()]));
+        let rows = crate::shop::property_rows();
+        assert_eq!(rows.iter().filter(|e| e.key == KEYS_TRAILER).count(), 1);
     }
 
     #[test]

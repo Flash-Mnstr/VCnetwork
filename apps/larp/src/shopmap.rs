@@ -76,7 +76,7 @@ const OBJECTIVE_STYLE: u32 = crate::shop::joaat(b"blip_style_objective");
 const RESERVE: usize = 32;
 // All homes, partnerships, operations, buyers, the airfield and a marked
 // bay can be present together. Keep the title's own reserve unchanged.
-fn limit() -> usize { 44 + shopisland::listed() as usize + 13 }
+fn limit() -> usize { 44 + shopisland::listed() as usize + 14 }
 const BATCH: usize = 6;
 
 // One vehicle awaiting collection: a new request replaces its icon.
@@ -92,7 +92,7 @@ fn friend_markers() -> Vec<Marker> {
 }
 
 fn pickup(key: u32) -> bool {
-    key == COLLECTION || key & 0xffff_ff00 == FRIEND
+    key == COLLECTION || key & 0xffff_ff00 == FRIEND || crate::shoprooms::hits::is_marker(key)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,8 +211,10 @@ unsafe fn visibility(image: usize, handle: u32, old: Option<u32>, new: Option<u3
 
 // shopentry already took its inventory snapshot. Never take its state
 // lock here, as the doorway code also calls set_homes under that lock.
-fn home_markers(owned: &[Want]) -> Vec<Marker> {
-    crate::shopentry::WAYS.iter().filter(|way| crate::shopentry::switched_on(way.key)).filter_map(|way| {
+// `game_marks`: the game has its own icon at Bayside Apartment. Then there is
+// none of ours at all, neither "(Owned)" nor "(For sale)".
+fn home_markers(owned: &[Want], game_marks: bool) -> Vec<Marker> {
+    crate::shopentry::WAYS.iter().filter(|way| crate::shopentry::switched_on(way.key) && !(game_marks && way.key == crate::shopentry::BAYSIDE)).filter_map(|way| {
         let name = crate::shophud::home_name(way.key)?;
         let [x, y, z, _] = way.door();
         let held = owned.iter().find(|h| h.key == way.key);
@@ -562,7 +564,7 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             s.wanted_at = now + 2000;
             let mut wanted = Vec::new();
             if s.homes_generation == Some(generation) {
-                wanted.extend(home_markers(&s.homes));
+                wanted.extend(home_markers(&s.homes, crate::shopestate::on_the_map()));
             }
             wanted.extend(island_marker(crate::shopentry::owned));
             wanted.push(airfield_marker(crate::shoprooms::hangar::owned()));
@@ -582,6 +584,7 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             s.pickup_at = now + 300;
             let mut pins = pickup_markers(crate::shoprooms::dock::marker().or_else(crate::shoprooms::depot::marker).or_else(crate::shopvalet::pickup_marker));
             pins.extend(friend_markers());
+            pins.extend(crate::shoprooms::hits::marker());
             update_pickups(s, pins);
         }
         if now >= s.checked && !s.have.is_empty() {
@@ -651,9 +654,9 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
         let missing = |m: &&Marker| !s.have.iter().any(|live| live.marker.pin.key == m.pin.key);
         let mut pending = s.wanted.iter().filter(missing).take(BATCH).peekable();
         if pending.peek().is_none() {
-            // A moving or cancelled service may have the same key and no
-            // pending creation. Give its live host a chance on the next hook.
-            if s.have.iter().any(|l| pickup(l.marker.pin.key) && Some(l.thread) == s.host
+            // One to move, change or take off, with none to be made: only the
+            // script that made it can. Give it a chance on the next hook.
+            if s.have.iter().any(|l| Some(l.thread) == s.host
                 && l.thread != thread && !s.wanted.contains(&l.marker)) {
                 return 0;
             }
@@ -762,7 +765,7 @@ mod tests {
 
     #[test]
     fn homes_follow_the_door_table_including_the_vacation_home() {
-        let homes = home_markers(&[]);
+        let homes = home_markers(&[], false);
         let count = crate::shopentry::WAYS.iter().filter(|way| crate::shopentry::is_home(way)).count();
         assert_eq!(homes.len(), count);
         assert!(homes.iter().all(|m| m.status == Status::ForSale && m.pin.sprite == HOME_SPRITE));
@@ -770,19 +773,32 @@ mod tests {
         assert_eq!(vacation.name, "RASPUTIN's vacation home");
         let [x, y, z, _] = crate::shopentry::door_of(vacation.pin.key).unwrap();
         assert_eq!(vacation.pin.at, [x, y, z - 0.5]);
-        let updated = home_markers(&[vacation.pin, homes[0].pin]);
+        let updated = home_markers(&[vacation.pin, homes[0].pin], false);
         assert!(updated.iter().any(|m| m.same_pin(vacation) && m.status == Status::Owned && m.name == vacation.name));
         assert!(updated[0].same_pin(&homes[0]));
         assert!(updated[0].name.ends_with("(Owned)"));
         assert!(homes[0].name.ends_with("(For sale)"));
     }
 
+    /// Dev183 left out the owned icon only, and the "(For sale)" one came in its place.
+    #[test]
+    fn no_pin_of_ours_where_the_game_marks_bayside_itself() {
+        let bayside = crate::shopentry::BAYSIDE;
+        let all = home_markers(&[], false);
+        let pin = all.iter().find(|m| m.pin.key == bayside).unwrap().pin;
+        for owned in [&[][..], &[pin][..]] {
+            let ours = |marks| home_markers(owned, marks).iter().filter(|m| m.pin.key == bayside).count();
+            assert_eq!((ours(false), ours(true)), (1, 0));
+            assert_eq!(home_markers(owned, true).len(), all.len() - 1);
+        }
+    }
+
     #[test]
     fn a_home_turned_off_has_no_pin() {
         let off = crate::shopentry::STAR_POINT;
-        let all = home_markers(&[]).len();
+        let all = home_markers(&[], false).len();
         crate::shopentry::TEST_OFF.with(|x| *x.borrow_mut() = vec![off, shopisland::KEY]);
-        let left = home_markers(&[]);
+        let left = home_markers(&[], false);
         assert_eq!(left.len(), all - 1);
         assert!(!left.iter().any(|m| m.pin.key == off));
         assert!(island_marker(|_| true).is_none());
@@ -791,23 +807,23 @@ mod tests {
 
     #[test]
     fn condo_marker_stays_at_the_lobby_after_purchase() {
-        let listings = home_markers(&[]);
+        let listings = home_markers(&[], false);
         let condo = listings.iter().find(|m| m.pin.key == crate::shopentry::VICE_SEVEN_CONDO).unwrap();
         let [x, y, z] = condo.pin.at;
         assert_eq!([x, y], [-1050.49, -1049.05]);
         assert!((z - 1.56).abs() < 0.001);
-        assert!(home_markers(&[condo.pin]).iter().any(|m| m.same_pin(condo) && m.status == Status::Owned));
+        assert!(home_markers(&[condo.pin], false).iter().any(|m| m.same_pin(condo) && m.status == Status::Owned));
     }
 
     #[test]
     fn new_deeds_have_distinct_map_pins_and_only_appear_nearby_once_owned() {
         use crate::shopentry::{EAST_GRACE, MOTOR_LODGE, SKY_LOFT, STAR_POINT, CUBA_UPSTAIRS};
-        let homes = home_markers(&[]);
+        let homes = home_markers(&[], false);
         for key in [MOTOR_LODGE, EAST_GRACE, SKY_LOFT, STAR_POINT, CUBA_UPSTAIRS] {
             assert_eq!(homes.iter().filter(|m| m.pin.key == key).count(), 1);
             let listing = homes.iter().find(|m| m.pin.key == key).unwrap();
             assert_eq!(listing.visibility(), Some(crate::shop::joaat(b"blip_modifier_pause_map_only")));
-            let updated = home_markers(&[listing.pin]);
+            let updated = home_markers(&[listing.pin], false);
             let owned = updated.iter().find(|m| m.pin.key == key).unwrap();
             assert!(owned.same_pin(listing));
             assert_eq!(owned.visibility(), Some(crate::shop::joaat(b"blip_modifier_short_range")));
@@ -817,7 +833,7 @@ mod tests {
 
     #[test]
     fn all_sites_fit_alongside_buyers_and_a_marked_bay() {
-        let mut markers = home_markers(&[]);
+        let mut markers = home_markers(&[], false);
         markers.extend(island_marker(|_| false));
         let home_count = markers.len();
         let businesses = crate::business::business_markers(&vec![false; crate::business::BUSINESSES.len()]);
@@ -854,7 +870,7 @@ mod tests {
 
     #[test]
     fn full_map_listings_use_the_stock_property_style_in_the_native_call() {
-        let mut sites = home_markers(&[]);
+        let mut sites = home_markers(&[], false);
         assert_eq!(sites.len(), 15);
         sites.extend(island_marker(|_| false));
         let home_count = sites.len();

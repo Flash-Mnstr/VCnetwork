@@ -92,6 +92,8 @@ pub(crate) const OP_SPRITE: u32 = 0x944e_8c34;
 const SELL_SPRITE: u32 = crate::shop::joaat(b"blip_tips_cash");
 /// The operations' own icon (the owner's choice of 2026-12-23).
 const DRUGS_SPRITE: u32 = crate::shop::joaat(b"blip_tips_drugs");
+/// The acid lab's own (the owner's pick, 2026-12-26).
+const ACID_SPRITE: u32 = crate::shop::joaat(b"blip_mission_acid");
 const FRONT_LABEL: u32 = 0x42cc_fd62;
 
 // ---------------------------------------------------------------------------
@@ -1138,7 +1140,7 @@ fn only_operations_that_work_are_sold() {
     assert!(rows().iter().all(|r| r.key == SUMMARY || r.key == BUYER_ROW || listed((r.key >> 4 & 0xfff) as usize)));
     assert_eq!(rows().len(), 2 + 5 * ACTIONS.len() + 3);
     assert_eq!(empire_markers(true, false, |_| false).len(), 5 + SELL_POINTS.len());
-    assert!(empire_markers(true, false, |_| true).iter().filter(|m| !is_buyer(m.pin.key)).all(|m| m.pin.sprite == crate::shop::joaat(b"blip_tips_drugs")));
+    assert!(empire_markers(true, false, |_| true).iter().filter(|m| !is_buyer(m.pin.key)).all(|m| m.pin.sprite == if is_acid_lab(m.pin.key) { crate::shop::joaat(b"blip_mission_acid") } else { crate::shop::joaat(b"blip_tips_drugs") }));
     assert_eq!(empire_markers(true, false, |_| true)[0].pin.at, pile_at(0));
     // One with a gang only where it was seen to work.
     assert!((0..GANGS).filter(|&i| listed(i)).eq([0]));
@@ -1346,7 +1348,7 @@ pub(crate) fn empire_markers(open: bool, carrying: bool, owned: impl Fn(usize) -
     use crate::shopmap::{Marker, Status, Want};
     let mut v: Vec<_> = OPS.iter().enumerate().filter(|(i, _)| listed(*i)).map(|(i, op)| {
         // (Where the goods lie, not the spot beside them.)
-        let pin = Want { key: key(i, 0), at: pile_at(i), sprite: DRUGS_SPRITE, label: FRONT_LABEL };
+        let pin = Want { key: key(i, 0), at: pile_at(i), sprite: if i == ACID { ACID_SPRITE } else { DRUGS_SPRITE }, label: FRONT_LABEL };
         let status = if i == ACID && TROUBLE.load(Ordering::Relaxed) { Status::Destination } else if owned(i) { Status::Owned } else if open { Status::ForSale } else { Status::Locked };
         Marker::new(pin, op.name, status)
     }).collect();
@@ -1480,9 +1482,9 @@ const PILES: [Pile; OPS.len()] = [
     // and let the operation's Hold Y prompt load its own item into the bag.
     Pile { pickup: None, show: "prop_am_weed_bag_01a", offset: [-3.5, 0.0] },
     Pile { pickup: None, show: "prop_am_brick_01a", offset: [3.5, 0.0] },
-    // On the floor right before the stove (the owner's word, 2026-12-23; they
-    // lay outside the camper before).
-    Pile { pickup: Some("prop_am_com_drugs_meth_bagged_01a"), show: "prop_am_drugs_bag_crystals_01a", offset: [0.0, 0.25] },
+    // On the camper's floor a step back from the stove (they lay outside at first). Right before it, the first row
+    // was under the oven, out of reach (the owner's log, 2026-12-27: those five were left over).
+    Pile { pickup: Some("prop_am_com_drugs_meth_bagged_01a"), show: "prop_am_drugs_bag_crystals_01a", offset: [0.55, 0.25] },
     // Where the owner stood on the lab's open floor (-2949.33 -6367.40, off his picture of the map, 2026-12-24).
     // The first ones lay under the long counter, unseen.
     Pile { pickup: Some("prop_am_com_drugs_acid_bagged_01a"), show: "prop_am_com_drugs_acid_bagged_01a", offset: [1.33, -1.87] },
@@ -1509,8 +1511,9 @@ fn slot_at(i: usize, k: u8) -> [f32; 3] {
     let c = pile_at(i);
     if let Some(floor) = lab(i).map(|l| l.floor).or((i == ACID).then_some(ACID_FLOOR)) {
         // Five across, along the stove, the rows coming toward the door.
-        let (row, col) = (f32::from(k / 5), f32::from(k % 5));
-        return [c[0] - 0.3 + row * 0.19, c[1] - 0.4 + col * 0.2, floor];
+        // From the ninth row on they lie between the first ones: the door's step is there.
+        let (row, col, between) = (f32::from(k / 5 % 8), f32::from(k % 5), if k >= 40 { 0.095 } else { 0.0 });
+        return [c[0] - 0.3 + row * 0.19 + between, c[1] - 0.4 + col * 0.2, floor];
     }
     let (row, col) = (f32::from(k / 6), f32::from(k % 6));
     [c[0] - 0.6 + row * 0.24, c[1] - 0.6 + col * 0.24, c[2]]
@@ -3476,10 +3479,12 @@ mod tests {
         for toilet in [[-3839.98f32, -4957.87f32], [-3840.72, -4958.07], [-3840.71, -4957.95]] {
             assert!((o[0] - toilet[0]).hypot(o[1] - toilet[1]) > STOVE_NEAR + 0.8);
         }
-        assert!((p[0] - o[0]).hypot(p[1] - o[1]) < 0.5);
-        for k in 0..37 {
+        assert!((p[0] - o[0]).hypot(p[1] - o[1]) < 0.7);
+        // None under the oven (x -3840.51 and beyond), none on the door's step.
+        for k in 0..PILE_MOST as u8 {
             let s = slot_at(LAB, k);
-            assert!((-3840.8..-3839.2).contains(&s[0]) && (-4955.5..-4954.4).contains(&s[1]) && s[2] == LAB_FLOOR, "{k}: {s:?}");
+            assert!((0..k).all(|j| slot_at(LAB, j) != s));
+            assert!((-3840.2..-3838.75).contains(&s[0]) && (-4955.5..-4954.4).contains(&s[1]) && s[2] == LAB_FLOOR, "{k}: {s:?}");
         }
         assert!(pile_layout(LAB, &[(0, true)])[0].nosnap && !pile_layout(0, &[(0, true)])[0].nosnap);
     }

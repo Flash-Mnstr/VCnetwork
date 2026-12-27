@@ -157,11 +157,13 @@ fn owners_lines() -> Vec<String> {
     lines.extend(crate::shoprooms::depot::save_lines());
     lines.extend(crate::shoprooms::grouper::save_lines());
     lines.extend(crate::shoprooms::alley::save_lines());
+    lines.extend(crate::shoprooms::hits::save_lines());
     lines.extend(crate::shopchips::save_lines());
     lines.extend(crate::shopsale::save_lines());
     lines.extend(crate::shopshillow::save_lines());
     lines.extend(crate::shopbank::save_lines());
     lines.extend(crate::shoplease::save_lines());
+    lines.extend(crate::shopestate::save_lines());
     lines.extend(crate::shopweather::save_lines());
     lines
 }
@@ -331,10 +333,12 @@ fn parse(text: &str) -> Parsed {
 
 /// Whether a state is of a later date than the world: another playthrough's.
 /// Files from before the date was written tell it by a business's own date,
-/// which is never after the game's.
+/// which is never after the game's. A date ten years before the world's is
+/// another playthrough's too: some saves count from 1970, and no one plays that
+/// long (2026-12-25: a deleted save's stock came into a new game of 2019).
 fn later_than(p: &Parsed, clock: i64) -> bool {
     let paid = tagged(&p.lines, "b").filter_map(|w| w.get(2)?.parse::<i64>().ok()).max();
-    clock > 0 && p.clock.or(paid).is_some_and(|written| written > clock.saturating_add(DAY))
+    clock > 0 && p.clock.or(paid).is_some_and(|written| written > clock.saturating_add(DAY) || written > 0 && written < clock - 3650 * DAY)
 }
 
 /// `later_than` for the file of a save.
@@ -515,6 +519,7 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     crate::shopempire::restore(&lines);
     crate::shopstash::restore(&lines);
     crate::shopentry::restore_deed(&lines);
+    crate::shopestate::restore(&lines);
     crate::shoplease::restore(&lines);
     crate::shopweather::restore(&lines);
     crate::shoprooms::fixture_restore(&lines);
@@ -529,6 +534,7 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     crate::shoprooms::depot::restore(if valid { &lines } else { &[] });
     crate::shoprooms::grouper::restore(if valid { &lines } else { &[] });
     crate::shoprooms::alley::restore(if valid { &lines } else { &[] });
+    crate::shoprooms::hits::restore(if valid { &lines } else { &[] });
     crate::shopchips::restore(if valid { &lines } else { &[] });
     crate::shopsale::restore(if valid { &lines } else { &[] });
     crate::shopshillow::restore(if valid { &lines } else { &[] });
@@ -557,11 +563,12 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     // Compare sets of owner records. The account sample is kept separately.
     // ("s amount 0", written by builds before 4756bef, is what no stash line
     // restores: left out on both sides.)
-    let tags = ["b ", "e ", "s ", "h ", "f ", "g ", "u ", "y ", "c ", "t ", "l ", "a ", "chips ", "sold ", "shillow ", "bank ", "dock ", "chat "];
+    let tags = ["b ", "e ", "s ", "h ", "f ", "g ", "u ", "y ", "c ", "t ", "l ", "a ", "chips ", "sold ", "shillow ", "bank ", "dock ", "chat ", "back ", "pete ", "alley ", "hit ", "lease ", "estate ", "depot "];
     let read: Vec<String> = lines.iter()
         .filter(|l| tags.iter().any(|t| l.starts_with(t)))
         .map(|l| strip(l)).filter(|l| l != "s amount 0").collect();
-    let held: Vec<String> = owners_lines().iter().map(|l| strip(l)).collect();
+    // ("trailer seen" is new to a save from before dev185.)
+    let held: Vec<String> = owners_lines().iter().filter(|l| *l != "trailer seen").map(|l| strip(l)).collect();
     let same = read.iter().collect::<std::collections::BTreeSet<_>>() == held.iter().collect::<std::collections::BTreeSet<_>>();
     tracing::info!("mod state: applied; the owners hold {} lines, {} the lines taken: {}", held.len(), if same { "the same as" } else { "NOT the same as" }, held.join("; "));
     if valid && seen.is_some() {
@@ -832,6 +839,11 @@ mod tests {
         assert!(later_than(&homes, began) && !later_than(&homes, 1_772_000_000));
         // A save made a moment before the state, and a date not read yet.
         assert!(!later_than(&homes, 1_772_000_000 - 3_600) && !later_than(&homes, 0));
+        // A deleted save that counted from 1970, and a new game of 2019; that same
+        // save loaded again, and one last played with the mod a game year ago.
+        let old = parse("larp-mod-state 3\ncontainer SARC0015 version 998\ncash 4550\nclock 305297\nh 504d4801\n");
+        assert!(later_than(&old, 1_563_706_350) && !later_than(&old, 305_400));
+        assert!(!later_than(&homes, 1_772_000_000 + 365 * DAY));
         // Nothing to go by: as before.
         assert!(!later_than(&parse("larp-mod-state 3\ncash 5\nh 504d4801\n"), began));
     }

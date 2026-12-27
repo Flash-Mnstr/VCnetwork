@@ -78,20 +78,42 @@ pub(super) struct Actor {
 /// Called only on the title script thread after checking the player, save,
 /// owning inventory and the unique body item again.
 pub(super) unsafe fn prepare(image: usize, player: [u64; 2], body: u32) -> Option<Actor> {
-    if !crate::modaddr::resolving()
-        || player == [0; 2]
-        || [
-            POOL,
-            COMPONENT,
-            CATEGORY,
-            PRESET,
-            COLLECTIONS,
-            REMOVE,
-            STORY,
-        ]
-        .iter()
-        .any(|&addr| image + addr == 0)
-    {
+    if [COMPONENT, CATEGORY, PRESET, STORY].iter().any(|&addr| image + addr == 0) {
+        return None;
+    }
+    // SAFETY: by contract.
+    let Live { funcs, ped, handle, model, kind } = unsafe { live(image, player) }?;
+    tracing::info!("home wardrobe: visual actor {model:016x} type {kind:08x} body {body:08x}");
+    if !protagonist(model, body) {
+        return None;
+    }
+    let story = unsafe {
+        call(
+            image + STORY,
+            &[if body == JASON_BODY {
+                0x072b3ff4
+            } else {
+                0xd058819f
+            }],
+        )[0] as u32
+    };
+    tracing::info!("home wardrobe: story outfit {story:08x}");
+    Some(Actor { image, body, funcs, ped, handle })
+}
+
+/// A ped in the game's pool, and the checked functions that dress one.
+struct Live {
+    funcs: [usize; 10],
+    ped: usize,
+    handle: u32,
+    model: u64,
+    kind: u32,
+}
+
+/// # Safety
+/// On the title script thread, for a handle of this tick.
+unsafe fn live(image: usize, player: [u64; 2]) -> Option<Live> {
+    if !crate::modaddr::resolving() || player == [0; 2] || [POOL, COLLECTIONS, REMOVE].iter().any(|&addr| image + addr == 0) {
         return None;
     }
     let funcs = HELPERS.map(|(key, _)| image + key);
@@ -126,28 +148,92 @@ pub(super) unsafe fn prepare(image: usize, player: [u64; 2], body: u32) -> Optio
     let mi = pointer(ped + 0x20)?;
     let model = u64::from_le_bytes(word(&read(mi + 0x60, 8)?, 0)?);
     let kind = u32::from_le_bytes(word(&read(mi + 0x264, 4)?, 0)?);
-    tracing::info!("home wardrobe: visual actor {model:016x} type {kind:08x} body {body:08x}");
-    if !protagonist(model, body) {
-        return None;
+    Some(Live { funcs, ped, handle: (state & !MASK) | index, model, kind })
+}
+
+type New = unsafe extern "win64" fn(*mut u32, *mut u8, u8) -> u64;
+type Attach = unsafe extern "win64" fn(usize, u32) -> u8;
+type Free = unsafe extern "win64" fn(*const u32);
+type Submit = unsafe extern "win64" fn(u32, u8, *const Callback, *const Callback) -> u8;
+type Fill = unsafe extern "win64" fn(u32, usize, *const u32, u64, u64, u32) -> u64;
+
+/// What has to come off `now` and go on for `want`. The second word of a new
+/// piece is the one of the game's file only if it is what the pieces he has
+/// of `want` already say there; else 0, as the wardrobe has it.
+fn change(now: &[Pair], want: &[Pair]) -> (Vec<u32>, Vec<Pair>) {
+    let both: Vec<(u32, u32)> = want.iter().filter_map(|w| now.iter().find(|n| n[0] == w[0]).map(|n| (n[1], w[1]))).collect();
+    let same = !both.is_empty() && both.iter().all(|(a, b)| a == b);
+    let off = ids(now).into_iter().filter(|&id| id != 0 && !want.iter().any(|w| w[0] == id)).collect();
+    let on = want.iter().filter(|w| !now.iter().any(|n| n[0] == w[0])).map(|w| [w[0], if same { w[1] } else { 0 }]).collect();
+    (off, on)
+}
+
+/// How many of `want` are among `now`.
+fn has(now: &[Pair], want: &[Pair]) -> usize {
+    want.iter().filter(|w| now.iter().any(|n| n[0] == w[0])).count()
+}
+
+/// Dresses a ped of ours in other pieces of its own model's wardrobe, `head`
+/// among them. Asked for; it shows a moment later. False: nothing was changed.
+///
+/// # Safety
+/// On the title script thread; `ped` alive and made by the mod.
+pub(super) unsafe fn dress(image: usize, ped: [u64; 2], want: &[Pair], head: u32) -> bool {
+    // SAFETY: `live` checked the functions on this build; the look is a copy
+    // of the ped's own, and the title's once the request takes it.
+    unsafe {
+        let Some(l) = live(image, ped) else { return false };
+        let [_, new, attach, fill, submit, done, copy_done, abort, copy_abort, drop_ctx] = l.funcs;
+        let allocate: New = std::mem::transmute(new);
+        let copy: Attach = std::mem::transmute(attach);
+        let insert: Fill = std::mem::transmute(fill);
+        let request: Submit = std::mem::transmute(submit);
+        let free: Free = std::mem::transmute(abort);
+        let (mut look, mut created) = (u32::MAX, 0u8);
+        allocate(&mut look, &mut created, 2);
+        if look as u16 == u16::MAX {
+            return false;
+        }
+        let before = if copy(l.ped, look) == 0 { None } else { pieces(image, look) };
+        let Some(before) = before.filter(|b| !b.is_empty()) else {
+            free(&look);
+            return false;
+        };
+        let (off, on) = change(&before, want);
+        tracing::info!("looks: model {:016x} wears {before:08x?}; off {off:08x?} on {on:08x?}", l.model);
+        for old in off {
+            call(image + REMOVE, &[u64::from(look), u64::from(old)]);
+        }
+        for pair in &on {
+            insert(look, l.ped, pair.as_ptr(), 0, 0, 0);
+        }
+        let after = pieces(image, look).unwrap_or_default();
+        let n = has(&after, want);
+        tracing::info!("looks: {n} of {} pieces are in: {after:08x?}", want.len());
+        // (Without the head or much else: rather as the game made them.)
+        if !after.iter().any(|p| p[0] == head) || n * 10 < want.len() * 8 {
+            free(&look);
+            return false;
+        }
+        let data = [l.handle, look, 0, 0, 0];
+        let success = Callback { context: data.as_ptr(), invoke: done, copy: copy_done, destroy: drop_ctx };
+        let failure = Callback { context: &look, invoke: abort, copy: copy_abort, destroy: drop_ctx };
+        if request(look, 1, &success, &failure) == 0 {
+            free(&look);
+            return false;
+        }
+        true
     }
-    let story = unsafe {
-        call(
-            image + STORY,
-            &[if body == JASON_BODY {
-                0x072b3ff4
-            } else {
-                0xd058819f
-            }],
-        )[0] as u32
-    };
-    tracing::info!("home wardrobe: story outfit {story:08x}");
-    Some(Actor {
-        image,
-        body,
-        funcs,
-        ped,
-        handle: (state & !MASK) | index,
-    })
+}
+
+/// How many of `want` a ped has on, and whether `head` is among them.
+///
+/// # Safety
+/// As `worn_by`.
+pub(super) unsafe fn wears(image: usize, ped: [u64; 2], want: &[Pair], head: u32) -> Option<(usize, bool)> {
+    // SAFETY: by contract.
+    let now: Vec<Pair> = unsafe { worn_by(image, ped) }?.into_iter().map(|id| [id, 0]).collect();
+    Some((has(&now, want), now.iter().any(|p| p[0] == head)))
 }
 
 // Context copies are made by the title before the request returns. There
@@ -305,8 +391,6 @@ impl Actor {
             copy_abort,
             drop_ctx,
         ] = self.funcs;
-        type Submit = unsafe extern "win64" fn(u32, u8, *const Callback, *const Callback) -> u8;
-        type Fill = unsafe extern "win64" fn(u32, usize, *const u32, u64, u64, u32) -> u64;
         // SAFETY: prepare validated all function entries on this game
         // build. The temporary look starts from the player's current
         // outfit. The title owns the look only once submit succeeds.
@@ -422,6 +506,17 @@ mod tests {
         assert!(other_tops(LUCIA_BODY, chosen, &pieces).is_empty());
         assert!(other_tops(JASON_BODY, JASON_BODY, &pieces).is_empty());
         assert!(other_tops(JASON_BODY, old, &[old, 0]).is_empty());
+    }
+
+    #[test]
+    fn somebody_is_dressed_as_in_the_picture() {
+        let now = [[1, 7], [2, 7], [3, 7], [0, 0]];
+        // The words agree on what both have: taken from the file.
+        assert_eq!(change(&now, &[[1, 7], [5, 9]]), (vec![2, 3], vec![[5, 9]]));
+        // They do not, or there is nothing to go by: 0.
+        assert_eq!(change(&now, &[[1, 8], [5, 9]]).1, [[5, 0]]);
+        assert_eq!(change(&now, &[[5, 9]]), (vec![1, 2, 3], vec![[5, 0]]));
+        assert_eq!(has(&now, &[[1, 0], [5, 0], [3, 0]]), 2);
     }
 
     #[test]

@@ -175,6 +175,9 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
     if let Some(ticket) = s.job {
         let Some(o) = shopmoney::take(ticket) else { return };
         s.job = None;
+        // SAFETY: by contract. (What the game's own phone shows, for the log.)
+        let shows = unsafe { shopmoney::shown_bank(image) }.map(|[a, b]| a + b);
+        tracing::info!("bank: the game's own BuckMe amount after it: {}", shows.map_or("not known".into(), money));
         if matches!(o.ask, Ask::Charge(_)) {
             // What was taken is his, even if it is not all he asked for.
             let taken = (-o.delta()).max(0);
@@ -186,16 +189,23 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         let got = o.paid_in();
         s.book(-got, "Moved to BuckMe");
         s.look = None;
-        menu::status(if got > 0 { format!("{} moved to BuckMe.", money(got)) } else { "Not moved. BuckMe did not take it. Try again.".into() });
+        let asked = if let Ask::Income(n) = o.ask { i64::from(n) } else { got };
+        menu::status(match got {
+            0 => format!("Not moved. BuckMe did not take it: {}.", o.why()),
+            _ if got < asked => format!("{} moved to BuckMe. It has no room for the other {}.", money(got), money(asked - got)),
+            _ => format!("{} moved to BuckMe.", money(got)),
+        });
     }
     if let Some(n) = bank::take_ask() {
         s.asked = Some((n, Instant::now()));
     }
     if let Some((n, since)) = s.asked {
         // (Under 0: from BuckMe into the bank.)
-        let n = if n < 0 { n.max(-menu::money_now().unwrap_or(0).max(0)) } else { n.min(s.balance) };
+        let n = if n < 0 { n.max(-bank::can_deposit(menu::money_now().unwrap_or(0))) } else { n.min(s.balance) };
         if n == 0 {
             s.asked = None;
+            s.look = None;
+            menu::status("Not moved. There is nothing to move.");
         } else if shopmoney::idle() {
             s.asked = None;
             // SAFETY: by contract; a native with no argument, then one with the ped.

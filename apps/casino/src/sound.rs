@@ -32,9 +32,16 @@ pub enum Sound {
     Off,
     Hoof,
     Crowd,
+    /// Vice Millions: a coin lands, the last reels may bring the third, the
+    /// wheel opens, a peg of the wheel, winnings counted up.
+    Coin,
+    Hope,
+    Wheel,
+    Peg,
+    Count,
 }
 
-pub const ALL: [Sound; 17] = [Sound::Move, Sound::Pick, Sound::No, Sound::Chips, Sound::Tick, Sound::Stop, Sound::Card, Sound::Even, Sound::Win, Sound::Big, Sound::Jackpot, Sound::Lose, Sound::Unlock, Sound::Post, Sound::Off, Sound::Hoof, Sound::Crowd];
+pub const ALL: [Sound; 22] = [Sound::Move, Sound::Pick, Sound::No, Sound::Chips, Sound::Tick, Sound::Stop, Sound::Card, Sound::Even, Sound::Win, Sound::Big, Sound::Jackpot, Sound::Lose, Sound::Unlock, Sound::Post, Sound::Off, Sound::Hoof, Sound::Crowd, Sound::Coin, Sound::Hope, Sound::Wheel, Sound::Peg, Sound::Count];
 
 struct Wave(Vec<f32>);
 
@@ -196,6 +203,35 @@ fn make(s: Sound) -> Vec<f32> {
                 w.noise(at, 0.03, loud, 0.85);
                 w.slide(at, (150.0, 70.0), 0.055, loud);
             }
+        }
+        Sound::Coin => {
+            w = Wave::new(0.7);
+            w.noise(0.0, 0.04, 0.3, 0.6);
+            tune(&mut w, 0.0, 0.05, &[83, 88, 95], 0.5, 0.15);
+        }
+        Sound::Hope => {
+            // Rising while the reel still turns.
+            w = Wave::new(1.4);
+            for i in 0..14 {
+                w.bell(i as f32 * 0.09, note(64 + i), 0.16, 0.07 + i as f32 * 0.004, 0.7);
+            }
+        }
+        Sound::Wheel => {
+            w = Wave::new(1.9);
+            w.slide(0.0, (196.0, 784.0), 0.6, 0.13);
+            tune(&mut w, 0.15, 0.11, &[67, 72, 76, 79, 84, 88], 0.6, 0.15);
+            for n in [72, 79, 88] {
+                w.bell(0.85, note(n), 1.0, 0.1, 0.5);
+            }
+        }
+        Sound::Peg => {
+            w = Wave::new(0.05);
+            w.noise(0.0, 0.02, 0.3, 0.35);
+            w.bell(0.0, 1480.0, 0.04, 0.12, 0.3);
+        }
+        Sound::Count => {
+            w = Wave::new(0.09);
+            w.bell(0.0, 2093.0, 0.08, 0.08, 0.8);
         }
         Sound::Crowd => {
             // A stand full of people, up and away again.

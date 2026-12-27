@@ -230,6 +230,140 @@ fn colour_of(picture: &[u8], at: usize) -> [f32; 3] {
     [picture[k], picture[k + 1], picture[k + 2]].map(f32::from)
 }
 
+/// Vice Millions' screens, 256 colours to every 64 rows (`Canvas::screen`).
+pub const VM_BACK: &[u8] = include_bytes!("art/vm_back.bin");
+pub const VM_WHEEL: &[u8] = include_bytes!("art/vm_wheelback.bin");
+pub const VM_PARTY: &[u8] = include_bytes!("art/vm_party.bin");
+pub const VM_PAYS: &[u8] = include_bytes!("art/vm_pays.bin");
+/// Its wheel for the largest bet and for the others.
+const VM_DISC: [&[u8]; 2] = [include_bytes!("art/vm_disc0.bin"), include_bytes!("art/vm_disc1.bin")];
+const VM_DISC_SIDE: usize = 452;
+const VM_WORDS: &[u8] = include_bytes!("art/vm_words.bin");
+/// Mega, Grand, Major, Minor, Mini, Jackpot: how wide each is, 72 high.
+const VM_WORD_WIDE: [usize; 6] = [160, 190, 200, 190, 140, 250];
+/// Two rows (gold, cream) of cells 48 x 80, drawn at 60 with the foot at 63.
+const VM_DIGITS: &[u8] = include_bytes!("art/vm_digits.bin");
+const VM_CELL: [usize; 2] = [48, 80];
+const VM_GLYPHS: [(char, f32); 14] = [('$', 28.0), ('0', 30.0), ('1', 20.0), ('2', 30.0), ('3', 30.0), ('4', 30.0), ('5', 30.0), ('6', 30.0), ('7', 30.0), ('8', 30.0), ('9', 30.0), (',', 14.0), ('.', 14.0), ('K', 28.0)];
+
+/// Vice Millions' small pictures: the symbols in the order of pot.rs, the
+/// wheel's hub and a coin.
+pub fn vm_symbols() -> Vec<Sprite> {
+    squares(include_bytes!("art/vm_symbols.bin"), 88)
+}
+
+pub fn vm_hub() -> Vec<Sprite> {
+    squares(include_bytes!("art/vm_hub.bin"), 96)
+}
+
+pub fn vm_coin() -> Vec<Sprite> {
+    squares(include_bytes!("art/vm_coin.bin"), 48)
+}
+
+fn squares(all: &[u8], side: usize) -> Vec<Sprite> {
+    all.as_chunks::<4>().0.chunks_exact(side * side).map(|px| Sprite { side, px: px.to_vec() }).collect()
+}
+
+/// Everything here is in pixels of the picture, as Vice Millions was drawn.
+impl Canvas {
+    pub fn screen(&mut self, picture: &[u8]) {
+        let to = self.surface.bytes();
+        for (rows, part) in to.chunks_mut(WIDTH * 64 * 4).zip(picture.chunks_exact(768 + WIDTH * 64)) {
+            for (p, &i) in rows.as_chunks_mut::<4>().0.iter_mut().zip(&part[768..]) {
+                let k = usize::from(i) * 3;
+                (p[0], p[1], p[2]) = (part[k + 2], part[k + 1], part[k]);
+            }
+        }
+    }
+
+    /// The part (x, y, wide, high) of a picture `stride` wide, its corner at
+    /// (x, y) and `k` times as large, smooth.
+    fn piece(&mut self, px: &[[u8; 4]], stride: usize, [sx, sy, w, h]: [usize; 4], x: f32, y: f32, k: f32) {
+        let clip = self.clip;
+        let bytes = self.surface.bytes();
+        for py in (y as i32).max(clip.0)..((y + h as f32 * k).ceil() as i32).min(clip.1) {
+            for at in (x as i32).max(0)..((x + w as f32 * k).ceil() as i32).min(WIDTH as i32) {
+                let mut c = [0u32; 4];
+                for (a, b) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                    let (u, v) = ((at as f32 + a - x) / k, (py as f32 + b - y) / k);
+                    if u < 0.0 || v < 0.0 || u >= w as f32 || v >= h as f32 {
+                        continue;
+                    }
+                    let p = px[(sy + v as usize) * stride + sx + u as usize];
+                    let alpha = u32::from(p[3]);
+                    for i in 0..3 {
+                        c[i] += u32::from(p[i]) * alpha;
+                    }
+                    c[3] += alpha;
+                }
+                if c[3] > 0 {
+                    Self::blend(bytes, (py * WIDTH as i32 + at) as usize, (c[0] / c[3]) << 16 | (c[1] / c[3]) << 8 | c[2] / c[3], c[3] as f32 / 1020.0);
+                }
+            }
+        }
+    }
+
+    /// An amount in the machine's figures, its foot at `y`; `align` as for
+    /// `text`. Made smaller when wider than `max`.
+    pub fn figures(&mut self, x: f32, y: f32, size: f32, gold: bool, line: &str, max: f32, align: u8) {
+        let of = |ch: char| VM_GLYPHS.iter().position(|g| g.0 == ch);
+        let wide: f32 = line.chars().filter_map(of).map(|i| VM_GLYPHS[i].1).sum();
+        let k = (size / 60.0).min(max / wide.max(1.0));
+        let mut x = x - wide * k * match align { 1 => 0.5, 2 => 1.0, _ => 0.0 };
+        let px = VM_DIGITS.as_chunks::<4>().0;
+        for i in line.chars().filter_map(of) {
+            let middle = x + VM_GLYPHS[i].1 * k / 2.0;
+            let from = [i * VM_CELL[0], usize::from(!gold) * VM_CELL[1], VM_CELL[0], VM_CELL[1]];
+            self.piece(px, VM_CELL[0] * VM_GLYPHS.len(), from, middle - VM_CELL[0] as f32 * k / 2.0, y - 63.0 * k, k);
+            x += VM_GLYPHS[i].1 * k;
+        }
+    }
+
+    /// The name of a jackpot (its place in pot::PRIZES) and the word JACKPOT.
+    pub fn jackpot_words(&mut self, x: f32, y: f32, prize: usize, k: f32) {
+        let px = VM_WORDS.as_chunks::<4>().0;
+        let wide = (VM_WORD_WIDE[prize] + VM_WORD_WIDE[5]) as f32 * k;
+        let mut left = x - wide / 2.0;
+        for i in [prize, 5] {
+            let from: usize = VM_WORD_WIDE[..i].iter().sum::<usize>() * 72;
+            self.piece(&px[from..], VM_WORD_WIDE[i], [0, 0, VM_WORD_WIDE[i], 72], left, y, k);
+            left += VM_WORD_WIDE[i] as f32 * k;
+        }
+    }
+
+    pub fn pointer(&mut self, x: f32, y: f32) {
+        self.piece(include_bytes!("art/vm_pointer.bin").as_chunks::<4>().0, 56, [0, 0, 56, 60], x, y, 1.0);
+    }
+
+    /// The jackpot wheel round (x, y), turned clockwise by `turn` degrees.
+    pub fn jackpot_wheel(&mut self, x: f32, y: f32, turn: f32, full: bool) {
+        let disc = VM_DISC[usize::from(full)];
+        let r = VM_DISC_SIDE as f32 / 2.0;
+        let (s, c) = turn.to_radians().sin_cos();
+        let bytes = self.surface.bytes();
+        for py in (y - r) as i32..(y + r) as i32 + 1 {
+            for px in (x - r) as i32..(x + r) as i32 + 1 {
+                let (u, v) = (px as f32 + 0.5 - x, py as f32 + 0.5 - y);
+                let edge = (r - u.hypot(v) + 0.5).clamp(0.0, 1.0);
+                if edge <= 0.0 || py < 0 || py >= HEIGHT as i32 || px < 0 || px >= WIDTH as i32 {
+                    continue;
+                }
+                let at = |k: f32| (k + r - 0.5).clamp(0.0, VM_DISC_SIDE as f32 - 1.01);
+                let (fx, fy) = (at(u * c + v * s), at(v * c - u * s));
+                let (ix, iy, kx, ky) = (fx as usize, fy as usize, fx.fract(), fy.fract());
+                let mut sum = [0.0f32; 3];
+                for (dx, dy, k) in [(0, 0, (1.0 - kx) * (1.0 - ky)), (1, 0, kx * (1.0 - ky)), (0, 1, (1.0 - kx) * ky), (1, 1, kx * ky)] {
+                    let p = colour_of(disc, (iy + dy) * VM_DISC_SIDE + ix + dx);
+                    for i in 0..3 {
+                        sum[i] += p[i] * k;
+                    }
+                }
+                Self::blend(bytes, (py * WIDTH as i32 + px) as usize, (sum[0] as u32) << 16 | (sum[1] as u32) << 8 | sum[2] as u32, edge);
+            }
+        }
+    }
+}
+
 impl Canvas {
     /// A whole screen (or its upper part) as it was drawn.
     pub fn backdrop(&mut self, picture: &[u8]) {

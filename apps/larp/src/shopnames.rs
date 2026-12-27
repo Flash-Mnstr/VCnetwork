@@ -572,7 +572,7 @@ unsafe fn step(image: usize, s: &mut State) {
                     }
                 })
                 .collect();
-            tracing::info!("shop names detail: {:08x} ({}) {why}, types {types}: {}", w.key, w.own, list.join(", "));
+            tracing::debug!("shop names detail: {:08x} ({}) {why}, types {types}: {}", w.key, w.own, list.join(", "));
         }
         w.why = why;
         w.name = name;
@@ -599,11 +599,11 @@ unsafe fn step(image: usize, s: &mut State) {
     for w in &mut s.wants {
         if let Some((_, shown)) = renames.iter().find(|(k, _)| *k == w.key) {
             if !w.named_logged {
-                tracing::info!("shop names: {:08x} -> {shown}", w.key);
+                tracing::debug!("shop names: {:08x} -> {shown}", w.key);
                 w.named_logged = true;
             }
         } else if !w.kept_logged && (s.typed || s.passes >= 3 || last) {
-            tracing::info!("shop names: {:08x} -> {} (kept: {})", w.key, w.own, w.why);
+            tracing::debug!("shop names: {:08x} -> {} (kept: {})", w.key, w.own, w.why);
             w.kept_logged = true;
         }
     }

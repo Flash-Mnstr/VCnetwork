@@ -39,9 +39,11 @@ pub(crate) enum Source {
     Pete = 10,
     /// Silk Alley: the deal, and what is told of it (shopalley.rs).
     Alley = 11,
+    /// The Assassination Market: what came of a job (shophits.rs).
+    Hits = 12,
 }
 
-const SOURCES: [Source; 12] = [Source::Door, Source::Business, Source::Empire, Source::Home, Source::Stash, Source::Yacht, Source::Guards, Source::Bribes, Source::Lot, Source::IslandSafe, Source::Pete, Source::Alley];
+const SOURCES: [Source; 13] = [Source::Door, Source::Business, Source::Empire, Source::Home, Source::Stash, Source::Yacht, Source::Guards, Source::Bribes, Source::Lot, Source::IslandSafe, Source::Pete, Source::Alley, Source::Hits];
 
 /// An offer older than this is no longer shown (each source offers every
 /// 100-150 ms while it runs).

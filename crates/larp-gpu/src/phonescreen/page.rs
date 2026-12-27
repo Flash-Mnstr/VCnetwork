@@ -21,7 +21,10 @@ pub use quit::Quit;
 mod network;
 #[path = "alley.rs"]
 mod alley;
+#[path = "hits.rs"]
+mod hits;
 pub use alley::{Alley, Line as AlleyLine, Order as AlleyOrder};
+pub use hits::{File as HitFile, Hits, Line as HitLine, Step as HitStep};
 #[path = "help.rs"]
 mod help;
 pub use help::{Help, Lesson, Topic};
@@ -129,6 +132,8 @@ pub struct Page {
     pub empire: Option<empire::Empire>,
     /// Silk Alley (alley.rs).
     pub alley: Option<Alley>,
+    /// The Assassination Market (hits.rs).
+    pub hits: Option<Hits>,
     /// The Help app (help.rs).
     pub help: Option<Help>,
     /// The Crew app's texts (chat.rs).
@@ -791,6 +796,9 @@ impl Canvas {
         }
         if let Some(view) = &page.alley {
             return alley::paint(self, view);
+        }
+        if let Some(view) = &page.hits {
+            return hits::paint(self, view);
         }
         if let Some(view) = &page.help {
             return help::paint(self, view);
@@ -1800,6 +1808,29 @@ mod tests {
 /// kept for the next drawing (lists draw the same thumbnails again).
 fn scaled(path: &std::path::Path, w: u32, h: u32) -> Option<std::sync::Arc<super::png::Image>> {
     scaled_photo(path.to_owned(), w, h)
+}
+
+/// `img` made to fill a square of `side`: smaller by the mean of what a pixel
+/// covers, larger smoothly.
+fn smooth(img: &super::png::Image, side: u32) -> super::png::Image {
+    let (w, h) = (img.width as f32, img.height as f32);
+    let step = (w / side as f32, h / side as f32);
+    // (So many looks across a pixel that none of the picture is passed over.)
+    let n = (step.0.max(step.1).ceil() as u32).max(1);
+    let at = |x: f32, y: f32, k: usize| {
+        let (x, y) = ((x - 0.5).clamp(0.0, w - 1.0), (y - 0.5).clamp(0.0, h - 1.0));
+        let (x0, y0) = (x as u32, y as u32);
+        let (x1, y1) = ((x0 + 1).min(img.width - 1), (y0 + 1).min(img.height - 1));
+        let p = |x: u32, y: u32| f32::from(img.pixels[(y * img.width + x) as usize][k]);
+        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+        (p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx) * (1.0 - fy) + (p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx) * fy
+    };
+    let part = |i: u32, j: u32| i as f32 + (j as f32 + 0.5) / n as f32;
+    let pixels = (0..side * side).map(|i| std::array::from_fn(|k| {
+        let sum: f32 = (0..n * n).map(|j| at(part(i % side, j % n) * step.0, part(i / side, j / n) * step.1, k)).sum();
+        (sum / (n * n) as f32).round() as u8
+    })).collect();
+    super::png::Image { width: side, height: side, pixels }
 }
 
 type PhotoKey = (PathBuf, u32, u32);

@@ -24,7 +24,7 @@ fn main() {
     if build.get_compiler().is_like_msvc() {
         build.flag("/EHsc");
     }
-    build.compile("larp_d3d12ma");
+    let _ = build;
     // Keep MSVC's SEH in plain C, separate from the C++ shim's /EHsc.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
         && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")

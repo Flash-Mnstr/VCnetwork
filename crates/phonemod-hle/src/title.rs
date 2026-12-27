@@ -4,6 +4,8 @@
 //! mapped, no export called, no API).
 
 #[cfg(windows)]
+use windows_sys::Win32::System::Diagnostics::Debug::WriteProcessMemory;
+#[cfg(windows)]
 use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect, VirtualQuery, MEMORY_BASIC_INFORMATION, MEM_COMMIT};
 #[cfg(windows)]
 use windows_sys::Win32::System::ProcessStatus::{EnumProcessModules, GetModuleInformation, MODULEINFO};
@@ -174,7 +176,12 @@ pub fn bound(base: usize, slot: usize, secs: u64) -> Option<usize> {
     }
 }
 
-/// Puts `to` in the method table slot at `slot`; the old value.
+/// Puts `to` in the method table slot at `slot`; the old value. Other mods
+/// write to the same tables in the same moment (Chapter 1 and 4 Forever: the
+/// game-save table). One locked the page again between another's opening it
+/// and its write, and the game stopped at its start (2026-12-26). So the
+/// write goes through the system, which says no instead of stopping the
+/// game, it is tried again, and the page is left writable.
 ///
 /// # Safety
 /// `slot` is a method table entry whose callers take `to`'s signature.
@@ -183,16 +190,21 @@ pub unsafe fn swap_slot(slot: usize, to: usize) -> Option<usize> {
     if !readable(slot, 8) {
         return None;
     }
-    let mut old = 0u32;
-    // SAFETY: the table's page, made writable for the store only.
-    unsafe {
-        if VirtualProtect(slot as *const _, 8, PAGE_READWRITE, &mut old) == 0 {
-            return None;
+    for _ in 0..50 {
+        let mut old = 0u32;
+        // SAFETY: our own process; `slot` was found readable, `to` outlives the call.
+        unsafe {
+            if VirtualProtect(slot as *const _, 8, PAGE_READWRITE, &mut old) == 0 {
+                return None;
+            }
+            let was = (slot as *const usize).read_volatile();
+            if WriteProcessMemory(GetCurrentProcess(), slot as *const _, (&raw const to).cast(), 8, std::ptr::null_mut()) != 0 {
+                return Some(was);
+            }
         }
-        let was = std::sync::atomic::AtomicUsize::from_ptr(slot as *mut usize).swap(to, std::sync::atomic::Ordering::AcqRel);
-        VirtualProtect(slot as *const _, 8, old, &mut old);
-        Some(was)
+        std::thread::sleep(std::time::Duration::from_millis(2));
     }
+    None
 }
 
 /// Slots `store_slot` wrote as they were, and by changing the page.

@@ -150,6 +150,7 @@ name = "phonemod"
 version = "0.1.0"
 dependencies = [
  "bcpack",
+ "casino",
  "larp-core",
  "larp-i18n",
  "modsig",

@@ -327,6 +327,7 @@ pub(super) fn is_mod_actor(ped: [u64; 2]) -> bool {
         || super::grouper::is_mod_actor(ped)
         || super::alley::is_mod_actor(ped)
         || super::raid::is_mod_actor(ped)
+        || super::hits::is_mod_actor(ped)
 }
 
 /// A post's line was held: its service on the next maker tick.

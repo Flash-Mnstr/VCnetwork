@@ -6,13 +6,19 @@ A phone network for GTA VI story mode on PC, for the unofficial [VODKA](https://
 
 > **This is a modified version of [PandaMart v7](https://github.com/Leering/PandaMart) by Leering.** It is not the original. Please don't report its problems to the original authors.
 
-**Status:** in development. The code here is version 1.4.1, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Status:** in development. The code here is version 1.5.0, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 **Made and tested on VODKA.** Support for LarpMoreBetter is new in 1.4.1, so please report any problems. See [Install](#install).
 
 ## Chapter 1 Forever
 
 This source also holds **Chapter 1 Forever** 1.2 (`apps/chapter1forever`), a separate mod that opens later features on a Chapter 1 save. It needs [ViceHook](https://github.com/0x000NULL/vicehook) 0.31.0 or newer.
+
+## New in 1.5.0
+
+- The Assassination Market in Underworld: pick a target by photo and hunt them down.
+- Vice Millions, casino slots with three growing jackpots.
+- The casino is built in. `casino.dll` is no longer needed.
 
 ## New in 1.4.1
 
@@ -40,11 +46,12 @@ The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 - **Text people.** Mandy, Cal, Dunk, Vicki and DWNPLY talk back, come hang out and fight beside you.
 - **Run drugs** for Brian through the swamp at night, with cops and airboats after you.
+- **Take jobs in the Assassination Market:** pick a target by photo, find them and get paid.
 - **Own drug businesses:** buy the place, keep it supplied and sell the goods at the Key Lento garage.
 - **Control the weather**, including hurricanes that flood the streets.
 - **Buy, rent out and sell property** on Shillow.
 - **Buy cars, boats and aircraft**, bid on military vehicles, and call what you own from the Garage app.
-- **Gamble** in the casino: slots, roulette, cards and horses.
+- **Gamble** in the casino: slots with growing jackpots, roulette, cards and horses.
 - **Bank** at the Bank of Hialeah, where your earnings land and your purchases are paid from.
 
 | | |
@@ -70,7 +77,7 @@ The only thing you install is the `mods` folder. The `Credits and source` folder
 1. Close the game and back up your saves.
 2. If you have an older PandaMart or phonemod file in your `mods` folder, take it out.
 3. Copy the `mods` folder from the zip into the folder that has `vodka.exe` in it. Let Windows merge the folders if it asks.
-4. Open the VODKA launcher and turn on native mods. In the Mods tab, turn on `phonemod-v7.dll` and `casino.dll`.
+4. Open the VODKA launcher and turn on native mods. In the Mods tab, turn on `phonemod-v7.dll`.
 5. Start the game and load your story save.
 6. Open your phone and pick **VC Network**.
 
@@ -84,7 +91,7 @@ The only thing you install is the `mods` folder. The `Credits and source` folder
 
 ### Updating
 
-Copy the new files over the old ones. Skip `pandamart.ini` if you want to keep your own prices and settings.
+Delete `casino.dll` from `mods` (the casino is inside `phonemod-v7.dll` now), then copy the new files over the old ones. Skip `pandamart.ini` if you want to keep your own prices and settings.
 
 ### VC Network not showing up?
 
@@ -100,7 +107,7 @@ Prices and switches are in `mods/pandamart.ini`. Close the game before you edit 
 
 ### Uninstall
 
-Take `phonemod-v7.dll`, `casino.dll`, `pandamart.ini` and the `catalog` folder out of `mods`.
+Take `phonemod-v7.dll`, `pandamart.ini` and the `catalog` folder out of `mods`.
 
 ## Build
 
@@ -113,15 +120,14 @@ cd pengvin
 cargo test --workspace
 ```
 
-Build the two Windows DLLs, from the top folder:
+Build the Windows DLL, from the top folder:
 
 ```sh
 export RUSTC_BOOTSTRAP=1
 cargo build --release -Zbuild-std=std,panic_unwind --target x86_64-pc-windows-gnu -p phonemod
-cargo build --release -Zbuild-std=std,panic_unwind --target x86_64-pc-windows-gnu -p casino
 ```
 
-Copy them out of `target/x86_64-pc-windows-gnu/release/` as `phonemod-v7.dll` and `casino.dll`. The default settings file is `apps/larp/pandamart.ini`. The catalog photos are not in this repository.
+Copy `phonemod.dll` out of `target/x86_64-pc-windows-gnu/release/` as `phonemod-v7.dll`. The default settings file is `apps/larp/pandamart.ini`. The catalog photos are not in this repository.
 
 ## Where things are
 

@@ -194,6 +194,18 @@ fn set_status(shown: String, english: String) {
 /// Counts the status lines given (the phone app shows each new one).
 static STATUS_NUMBER: AtomicU64 = AtomicU64::new(0);
 
+/// The cursor went to another of the network's apps: the shop plays the
+/// phone's sound for it on the script thread (shopsound.rs).
+static MOVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn moved() {
+    MOVED.store(true, std::sync::atomic::Ordering::Release);
+}
+
+pub fn moved_taken() -> bool {
+    MOVED.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
 /// The status line and its number.
 pub(super) fn status_numbered() -> (u64, String, String) {
     let status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
@@ -776,6 +788,8 @@ pub mod selllist;
 
 #[path = "alleylist.rs"]
 pub mod alleylist;
+#[path = "hitlist.rs"]
+pub mod hitlist;
 #[path = "docklist.rs"]
 pub mod docklist;
 #[path = "chat.rs"]

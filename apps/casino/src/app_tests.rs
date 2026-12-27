@@ -26,6 +26,12 @@ impl House for Till {
         self.m.bet -= by.min(0);
         true
     }
+    fn feed(&mut self, bet: i64, _: u32) {
+        self.m.pots[0] += bet / 100;
+    }
+    fn take_pot(&mut self, pot: usize, _: u32) -> Option<i64> {
+        Some(std::mem::replace(&mut self.m.pots[pot], NEW[pot]))
+    }
     fn close(&mut self) {
         self.closed = true;
     }
@@ -44,9 +50,11 @@ impl Till {
     }
 }
 
+const NEW: [i64; 3] = [100_000, 40_000, 15_000];
+
 fn start(chips: i64) -> (App, Till, Instant) {
     let mut app = App::new(Rng::from_seed(5));
-    let mut till = Till { m: Money { ready: true, world: 1, cash: 50_000, chips, ..Money::default() }, closed: false, asked: None };
+    let mut till = Till { m: Money { ready: true, world: 1, cash: 50_000, chips, pots: NEW, ..Money::default() }, closed: false, asked: None };
     let now = Instant::now();
     app.opened();
     app.money(till.m, &mut till, now);
@@ -222,6 +230,82 @@ fn roulette_pays_by_the_number_and_takes_all_chips_once() {
     assert!(app.sounds.contains(&Sound::Stop) && app.sounds.iter().filter(|s| **s == Sound::Tick).count() > 20);
 }
 
+/// A stop of each reel that shows a coin in the middle, or none at all.
+fn coin_stops(which: [bool; 5]) -> [usize; 5] {
+    std::array::from_fn(|r| (0..crate::pot::STOPS).find(|s| if which[r] { crate::pot::REEL[r][*s] == crate::pot::Symbol::Coin } else { crate::pot::coin(r, *s).is_none() }).unwrap())
+}
+
+#[test]
+fn vice_millions_never_makes_or_loses_a_chip_but_by_the_rules() {
+    let (mut app, mut till, mut now) = start(10_000_000);
+    app.page = Page::Millions;
+    let mut wheels = 0;
+    for n in 0..900 {
+        app.pot.bet = n % 5;
+        let bet = crate::pot::BETS[n % 5];
+        let (before, pots) = (till.m.chips, till.m.pots);
+        app.press(A, &mut till, now);
+        assert_eq!(app.money.chips + app.owed - app.hidden, before - bet, "nothing gives the end away");
+        match n % 3 {
+            // Left while it turns: what it won is his.
+            0 => {
+                app.closed(&mut till);
+                app.opened();
+                app.page = Page::Millions;
+            }
+            1 => {
+                app.press(A, &mut till, now);
+                run(&mut app, &mut till, &mut now, 20_000);
+            }
+            _ => run(&mut app, &mut till, &mut now, 28_000),
+        }
+        wheels += usize::from(app.pot.jackpot_up());
+        now += Duration::from_secs(2);
+        app.press(B, &mut till, now);
+        app.page = Page::Millions;
+        app.money(till.m, &mut till, now);
+        assert!(till.m.chips >= before - bet);
+        assert!(bet == crate::pot::FULL_BET || till.m.pots == [pots[0] + bet / 100, pots[1], pots[2]]);
+        assert_eq!((app.hidden, app.owed, app.money.chips), (0, 0, till.m.chips));
+    }
+    assert!((3..30).contains(&wheels), "{wheels}");
+}
+
+#[test]
+fn the_mega_jackpot_is_won_once_at_the_full_bet_only() {
+    let (mut app, mut till, mut now) = start(10_000_000);
+    app.page = Page::Millions;
+    let stops = coin_stops([true, true, false, false, true]);
+    let lines = crate::pot::total(stops);
+    // The Mega slice (unit 0) on a small bet: Minor.
+    (till.m.pots[0], app.pot.bet) = (400_000, 3);
+    app.money(till.m, &mut till, now);
+    let before = till.m.chips;
+    app.turn_to(stops, 0, &mut till, now);
+    assert_eq!((till.m.chips - before, till.m.pots[0]), (5_000 + lines * 100, 400_010));
+    run(&mut app, &mut till, &mut now, 25_000);
+    app.press(A, &mut till, now);
+    // At the full bet: all of it, his own part too, and it starts anew.
+    app.press(UP, &mut till, now);
+    app.money(till.m, &mut till, now);
+    let before = till.m.chips;
+    app.sounds.clear();
+    app.turn_to(stops, 0, &mut till, now);
+    app.money(till.m, &mut till, now);
+    assert_eq!(app.money.chips + app.owed - app.hidden, before, "nothing gives it away");
+    run(&mut app, &mut till, &mut now, 7_000);
+    assert_eq!(app.money.chips - app.hidden, before + lines * 250, "nor before the wheel stands");
+    assert!(app.sounds.contains(&Sound::Wheel) && !app.sounds.contains(&Sound::Jackpot));
+    app.press(A, &mut till, now);
+    run(&mut app, &mut till, &mut now, 9_000);
+    assert_eq!((till.m.chips - before, till.m.pots[0]), (400_035 + lines * 250, 100_000));
+    assert!(app.sounds.contains(&Sound::Jackpot) && app.hidden == 0);
+    assert!(app.sounds.iter().filter(|s| **s == Sound::Peg).count() > 30);
+    // The page stands still in the end.
+    run(&mut app, &mut till, &mut now, 12_000);
+    assert!(!app.step(now));
+}
+
 #[test]
 fn a_sport_takes_one_bet_a_day_and_pays_by_the_odds() {
     let (mut app, mut till, mut now) = start(10_000_000);
@@ -282,7 +366,7 @@ fn a_win_waits_for_the_house() {
 #[test]
 fn the_high_roller_room_opens_by_what_was_bet() {
     let (mut app, mut till, mut now) = start(5_000_000);
-    app.at = 6;
+    app.at = ROOM;
     app.press(A, &mut till, now);
     assert_eq!((app.room, app.bet_now()), (0, 100));
     app.page = Page::Slots;
@@ -294,7 +378,7 @@ fn the_high_roller_room_opens_by_what_was_bet() {
         app.money(till.m, &mut till, now);
         assert_eq!(app.sounds.contains(&Sound::Unlock), spins == 25);
     }
-    (app.page, app.at) = (Page::Lobby, 6);
+    (app.page, app.at) = (Page::Lobby, ROOM);
     app.press(A, &mut till, now);
     assert_eq!((app.room, app.bet_now()), (1, 10_000));
     app.press(A, &mut till, now);
@@ -334,7 +418,7 @@ fn a_spin_is_heard_and_can_be_silenced() {
     assert_eq!(app.sounds.iter().filter(|s| **s == Sound::Stop).count(), 5);
     assert!(app.sounds.iter().filter(|s| **s == Sound::Tick).count() > 8);
     app.sounds.clear();
-    (app.page, app.at) = (Page::Lobby, 7);
+    (app.page, app.at) = (Page::Lobby, SOUND);
     app.press(A, &mut till, now);
     app.press(UP, &mut till, now);
     assert!(!app.sound_on && app.sounds.is_empty());
@@ -374,6 +458,40 @@ fn every_page_draws() {
     app.pays_up = true;
     save(&app, "5b-pays", now);
     app.pays_up = false;
+    app.page = Page::Millions;
+    (app.money.pots, app.pot.bet) = ([347_218, 83_450, 21_900], 4);
+    save(&app, "5g-millions", now);
+    app.press(DOWN, &mut till, now);
+    save(&app, "5h-millions-pays", now);
+    app.press(LEFT, &mut till, now);
+    save(&app, "5h-millions-pays-small", now);
+    app.press(DOWN, &mut till, now);
+    save(&app, "5g-millions-small", now);
+    app.press(RIGHT, &mut till, now);
+    till.m.chips = 900_000;
+    app.money.chips = 900_000;
+    app.turn_to(coin_stops([true, true, false, false, true]), 0, &mut till, now);
+    for (name, ms) in [("5i-millions-spin", 500), ("5i-millions-hope", 2200)] {
+        save(&app, name, now + Duration::from_millis(ms));
+    }
+    run(&mut app, &mut till, &mut now, 7_600);
+    save(&app, "5j-millions-wheel", now);
+    app.press(A, &mut till, now);
+    run(&mut app, &mut till, &mut now, 2_000);
+    save(&app, "5j-millions-wheel-turns", now);
+    run(&mut app, &mut till, &mut now, 5_600);
+    save(&app, "5j-millions-wheel-stands", now);
+    run(&mut app, &mut till, &mut now, 2_600);
+    save(&app, "5k-millions-jackpot-counts", now);
+    run(&mut app, &mut till, &mut now, 3_600);
+    save(&app, "5k-millions-jackpot", now);
+    app.press(A, &mut till, now);
+    let best = (0..200_000u64).map(|k| crate::pot::spin(&mut Rng::from_seed(k))).find(|s| crate::pot::wins(*s).len() == 2 && crate::pot::total(*s) >= 100).unwrap();
+    app.turn_to(best, 1, &mut till, now);
+    run(&mut app, &mut till, &mut now, 6_000);
+    save(&app, "5l-millions-won", now);
+    (app.money.pots[0], till.m.pots[0]) = (347_218, 347_218);
+    app.pot.leave();
     app.page = Page::Roulette;
     app.layout.clear();
     for (s, on) in [(17, 100), (37, 100), (42, 500), (0, 5_000), (30, 10_000)] {
@@ -438,7 +556,7 @@ fn every_page_draws() {
     app.step(now);
     app.said = None;
     app.money.bet = 142_500;
-    (app.page, app.at) = (Page::Lobby, 6);
+    (app.page, app.at) = (Page::Lobby, ROOM);
     save(&app, "a-lobby-locked", now);
     app.money.bet = 300_000;
     app.enter(1);
@@ -457,7 +575,7 @@ fn every_page_draws() {
     app.page = Page::Blackjack;
     save(&app, "d-blackjack-vip", now);
     app.enter(0);
-    (app.page, app.at) = (Page::Lobby, 3);
+    (app.page, app.at) = (Page::Lobby, HORSES);
     save(&app, "e-lobby-races", now);
     app.page = Page::Races;
     app.press(DOWN, &mut till, now);

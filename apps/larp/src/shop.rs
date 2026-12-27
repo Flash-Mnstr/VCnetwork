@@ -48,7 +48,7 @@ pub(crate) fn cells(n: usize) -> &'static mut [u64] {
 
 /// A script array as the natives read it: count at +8, stride at +0x10,
 /// elements from +0x28.
-fn array(count: u32, stride: u32, data: &[u8]) -> *const u64 {
+pub(crate) fn array(count: u32, stride: u32, data: &[u8]) -> *const u64 {
     let a = cells(5 + data.len().div_ceil(8) + 1);
     a[1] = u64::from(count) | u64::from(count) << 32;
     a[2] = u64::from(stride);
@@ -747,6 +747,8 @@ fn work(original: usize) {
             crate::shopmoney::tick(image);
             step(&"shopbag");
             crate::shopbag::tick(image);
+            step(&"shopsound");
+            crate::shopsound::tick(image, now);
             crate::shopfence::tick(image);
         }
         step(&"business");
@@ -800,6 +802,10 @@ fn work(original: usize) {
         step(&"shopalley");
         // SAFETY: as above.
         unsafe { crate::shoprooms::alley::tick(image, original) };
+        // The Assassination Market (shophits.rs).
+        step(&"shophits");
+        // SAFETY: as above.
+        unsafe { crate::shoprooms::hits::tick(image, original) };
         // The Weather app (shopweather.rs).
         step(&"shopweather");
         // SAFETY: as above.
@@ -1171,17 +1177,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         list.sort_by(|a, b| a.name.cmp(&b.name));
         // The cruise ship first, so first among the boats (shopcruise.rs).
         list.insert(0, crate::shoprooms::cruise::row());
-        // The 30 property items: the garages first, then the ones the mod
-        // makes into homes (shopentry.rs WAYS with a made room).
-        let home = |key: u32| crate::shopentry::WAYS.iter().any(|w| w.key == key && crate::shopentry::is_home(w));
-        let houses = HOUSES.iter().enumerate().map(|(n, key)| Entry { key: *key, name: format!("house_{:02}_{key:08x}", n + 1) });
-        let (homes, garages): (Vec<Entry>, Vec<Entry>) = houses.partition(|e| home(e.key));
-        list.extend(garages);
-        list.push(Entry { key: hangar::AIRFIELD, name: "Southpoint Airfield".into() });
-        // Only the homes turned on in pandamart.ini.
-        list.extend(homes.into_iter().filter(|e| crate::shopentry::in_settings(e.key)));
-        list.extend(crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_deed(w.key) && crate::shopentry::in_settings(w.key))
-            .map(|w| Entry { key: w.key, name: w.name.into() }));
+        list.extend(property_rows());
         if crate::shopisland::listed() {
             list.push(Entry { key: crate::shopisland::KEY, name: crate::shopisland::NAME.into() });
             list.extend(crate::shopisland::UPGRADES.iter().map(|&(key, name, _)| Entry { key, name: name.into() }));
@@ -1371,7 +1367,7 @@ static BUY_NEXT_MS: AtomicU64 = AtomicU64::new(0);
 ///
 /// # Safety
 /// As `call`.
-unsafe fn request_state(image: usize, inventory: u32, sent: u64) -> Option<i32> {
+pub(crate) unsafe fn request_state(image: usize, inventory: u32, sent: u64) -> Option<i32> {
     // SAFETY: the title's two lookups, which only read; on a script thread.
     unsafe {
         let inventories = *((image + Addr(0xa92_2bd8)) as *const usize);
@@ -2794,6 +2790,26 @@ static PROP_KEY: AtomicU64 = AtomicU64::new(0);
 static PROP_COST: AtomicU64 = AtomicU64::new(0);
 static PROP_PAYER: AtomicU64 = AtomicU64::new(0);
 static PROP_TRY: AtomicU64 = AtomicU64::new(0);
+/// Asks for the property `key`, unpaid, one of three ways. A story home may have
+/// no cost of its own, so the later ways name none.
+///
+/// # Safety
+/// As `call`.
+pub(crate) unsafe fn give_property(image: usize, inventory: u32, key: u32, how: u32) -> u64 {
+    let request = match how {
+        0 => add_struct_paid(key, 1, properties(), SLOT_PROPERTY, FREE_KEY, &[]),
+        1 => add_struct_paid(key, 1, properties(), SLOT_PROPERTY, 0, &[]),
+        _ => add_struct_default(key, 1, FREE_KEY),
+    };
+    // SAFETY: by contract.
+    unsafe {
+        if how < 2 && get_item(image, inventory, properties()).is_none() {
+            return 0;
+        }
+        call(image + ADD_REQUEST, &[u64::from(inventory), request as u64])[0] & 0xffff_ffff
+    }
+}
+
 const COSTS_COUNT: Addr = Addr(0x3e8_d040);
 const COST: Addr = Addr(0x3e8_cfd0);
 
@@ -2957,6 +2973,22 @@ fn property_probe(now: u64) {
             _ => {}
         }
     }
+}
+
+/// The rows of the 30 property items: the garages first, then the ones the mod
+/// makes into homes (shopentry.rs WAYS with a made room), and the mod's own.
+pub(crate) fn property_rows() -> Vec<menu::Entry> {
+    use menu::Entry;
+    let home = |key: u32| crate::shopentry::WAYS.iter().any(|w| w.key == key && crate::shopentry::is_home(w));
+    let houses = HOUSES.iter().enumerate().map(|(n, key)| Entry { key: *key, name: format!("house_{:02}_{key:08x}", n + 1) });
+    let (homes, mut list): (Vec<Entry>, Vec<Entry>) = houses.partition(|e| home(e.key));
+    list.push(Entry { key: hangar::AIRFIELD, name: "Southpoint Airfield".into() });
+    // Only the homes turned on in pandamart.ini. (The trailer is in both lists: one row.)
+    list.extend(homes.into_iter().filter(|e| crate::shopentry::in_settings(e.key)));
+    let own: Vec<Entry> = crate::shopentry::WAYS.iter().filter(|w| crate::shopentry::is_deed(w.key) && crate::shopentry::in_settings(w.key))
+        .filter(|w| !list.iter().any(|e| e.key == w.key)).map(|w| Entry { key: w.key, name: w.name.into() }).collect();
+    list.extend(own);
+    list
 }
 
 /// The 30 properties of the title's item database (category 0xa7bce98f;

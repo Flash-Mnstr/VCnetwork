@@ -36,7 +36,22 @@ pub(crate) fn day() -> u32 {
     DAY.load(Ordering::Relaxed)
 }
 
+/// Vice Millions' jackpots that grow (the casino's pot.rs): Mega, Grand,
+/// Major. What each starts at, and where it stops growing.
+pub(crate) const POT_NEW: [i64; 3] = [100_000, 40_000, 15_000];
+pub(crate) const POT_FULL: [i64; 3] = [1_000_000, 120_000, 35_000];
+/// Of each $10,000 bet there, and by the state's other players in an hour of
+/// the game.
+const POT_BET: [i64; 3] = [100, 60, 40];
+const POT_HOUR: [i64; 3] = [780, 240, 90];
+/// Hours counted at once: a night slept through, not a week skipped.
+const HOURS: i64 = 12;
+
 struct State {
+    /// Vice Millions' jackpots, in cents: small bets count too.
+    pots: [i64; 3],
+    /// The game's time (seconds) up to which others have played.
+    played: i64,
     /// Counts the loads: a bet from before one is not taken after it.
     world: u32,
     chips: i64,
@@ -52,7 +67,7 @@ struct State {
     wait: Option<Instant>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { world: 0, chips: 0, bet: 0, asked: None, job: None, ended: 0, result: 0, closed: None, wait: None });
+static STATE: Mutex<State> = Mutex::new(State { pots: [POT_NEW[0] * 100, POT_NEW[1] * 100, POT_NEW[2] * 100], played: 0, world: 0, chips: 0, bet: 0, asked: None, job: None, ended: 0, result: 0, closed: None, wait: None });
 
 fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -69,12 +84,13 @@ pub(crate) struct Seen {
     pub(crate) ended: u32,
     pub(crate) result: u32,
     pub(crate) bet: i64,
+    pub(crate) pots: [i64; 3],
 }
 
 pub(crate) fn seen() -> Seen {
     let cash = menu::money_now();
     let s = state();
-    Seen { ready: crate::modsave::ready() && cash.is_some(), world: s.world, cash: cash.unwrap_or(0), chips: s.chips, busy: s.asked.is_some() || s.job.is_some(), ended: s.ended, result: s.result, bet: s.bet }
+    Seen { ready: crate::modsave::ready() && cash.is_some(), world: s.world, cash: cash.unwrap_or(0), chips: s.chips, busy: s.asked.is_some() || s.job.is_some(), ended: s.ended, result: s.result, bet: s.bet, pots: s.pots.map(|p| p / 100) }
 }
 
 impl State {
@@ -124,6 +140,36 @@ impl State {
         }
     }
 
+    fn grow(&mut self, cents: [i64; 3]) {
+        for i in 0..3 {
+            self.pots[i] = (self.pots[i] + cents[i].max(0)).min(POT_FULL[i] * 100);
+        }
+    }
+
+    /// A bet of his at Vice Millions.
+    fn feed(&mut self, bet: i64, world: u32) {
+        if world == self.world && bet > 0 {
+            self.grow(POT_BET.map(|p| bet * p / 100));
+        }
+    }
+
+    /// The others play while the game's time goes on.
+    fn others(&mut self, epoch: i64) {
+        let gone = epoch - self.played;
+        if self.played <= 0 || gone < 0 {
+            self.played = epoch.max(0);
+        } else if gone >= 60 {
+            self.grow(POT_HOUR.map(|p| p * 100 * gone.min(HOURS * 3600) / 3600));
+            self.played = epoch;
+        }
+    }
+
+    /// He won it: what was in it, and it starts anew.
+    fn take_pot(&mut self, pot: usize, world: u32) -> Option<i64> {
+        let at = self.pots.get_mut(pot).filter(|_| world == self.world)?;
+        Some(std::mem::replace(at, POT_NEW[pot] * 100) / 100)
+    }
+
     fn finish(&mut self, result: u32) {
         self.ended = self.ended.wrapping_add(1);
         self.result = result;
@@ -148,28 +194,46 @@ pub(crate) fn change(by: i64, world: u32) -> bool {
     crate::modsave::ready() && state().change(by, world)
 }
 
+pub(crate) fn feed(bet: i64, world: u32) {
+    state().feed(bet, world);
+}
+
+pub(crate) fn take_pot(pot: usize, world: u32) -> Option<i64> {
+    if crate::modsave::ready() { state().take_pot(pot, world) } else { None }
+}
+
 pub(crate) fn save_lines() -> Vec<String> {
     let s = state();
-    if s.chips > 0 || s.bet > 0 { vec![format!("chips {} bet {}", s.chips, s.bet)] } else { Vec::new() }
+    let [mega, grand, major] = s.pots;
+    vec![format!("chips {} bet {}", s.chips, s.bet), format!("jackpots mega {mega} grand {grand} major {major}")]
+}
+
+fn pots_of(lines: &[String]) -> [i64; 3] {
+    let line = crate::modsave::tagged(lines, "jackpots").next().unwrap_or_default();
+    let all = ["mega", "grand", "major"].map(|n| crate::modsave::field::<i64>(&line, n).unwrap_or(0));
+    std::array::from_fn(|i| all[i].clamp(POT_NEW[i] * 100, POT_FULL[i] * 100))
 }
 
 pub(crate) fn restore(lines: &[String]) {
     let line = crate::modsave::tagged(lines, "chips").next().unwrap_or_default();
     let chips = line.get(1).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0).clamp(0, MOST);
     let bet = crate::modsave::field::<i64>(&line, "bet").unwrap_or(0).max(0);
+    let pots = pots_of(lines);
     let mut s = state();
-    *s = State { world: s.world.wrapping_add(1), chips, bet, asked: None, job: None, ended: s.ended, result: 0, closed: None, wait: None };
+    *s = State { pots, played: 0, world: s.world.wrapping_add(1), chips, bet, asked: None, job: None, ended: s.ended, result: 0, closed: None, wait: None };
 }
 
 /// # Safety
 /// On the script thread, `original` the handler that gives the player's ped.
 pub(crate) unsafe fn tick(image: usize, original: usize) {
     // SAFETY: by contract.
-    DAY.store(unsafe { crate::shopclock::epoch(image) }.div_euclid(86_400) as u32, Ordering::Relaxed);
+    let epoch = unsafe { crate::shopclock::epoch(image) };
+    DAY.store(epoch.div_euclid(86_400) as u32, Ordering::Relaxed);
     if !crate::modsave::ready() {
         return;
     }
     let mut s = state();
+    s.others(epoch);
     if let Some((ticket, want)) = s.job {
         let Some(o) = shopmoney::take(ticket) else { return };
         s.job = None;
@@ -223,7 +287,7 @@ mod tests {
     use super::*;
 
     fn with(chips: i64) -> State {
-        State { world: 4, chips, bet: 0, asked: None, job: None, ended: 0, result: 0, closed: None, wait: None }
+        State { pots: POT_NEW.map(|p| p * 100), played: 0, world: 4, chips, bet: 0, asked: None, job: None, ended: 0, result: 0, closed: None, wait: None }
     }
 
     #[test]
@@ -265,5 +329,32 @@ mod tests {
         assert!(!s.ask(Want::Out(0)) && !s.ask(Want::Out(5)) && !s.ask(Want::Buy(0)));
         s.chips = MOST;
         assert!(!s.ask(Want::Buy(10)) && s.ask(all_of(MOST)));
+    }
+
+    #[test]
+    fn jackpots_grow_are_won_once_and_kept() {
+        let mut s = with(0);
+        s.feed(2_500, 4);
+        s.feed(100, 3);
+        assert_eq!(s.pots, [10_002_500, 4_001_500, 1_501_000]);
+        // The clock: nothing at the first look, back in time or a week at once.
+        s.others(1_000_000);
+        s.others(1_000_030);
+        s.others(900_000);
+        assert_eq!(s.pots[0], 10_002_500);
+        s.others(903_600);
+        assert_eq!(s.pots, [10_080_500, 4_025_500, 1_510_000]);
+        s.others(903_600 + 7 * 86_400);
+        assert_eq!(s.pots[0], 10_080_500 + 12 * 78_000);
+        assert_eq!((s.take_pot(0, 3), s.take_pot(3, 4)), (None, None));
+        assert_eq!((s.take_pot(0, 4), s.take_pot(0, 4)), (Some(110_165), Some(100_000)));
+        for _ in 0..90_000 {
+            s.feed(2_500, 4);
+        }
+        assert_eq!(s.pots.map(|p| p / 100), POT_FULL);
+        let kept = |l: &str| pots_of(&[l.to_owned()]);
+        assert_eq!(kept("jackpots mega 34721850 grand 5000000 major 1600000"), [34_721_850, 5_000_000, 1_600_000]);
+        assert_eq!(kept("jackpots mega 999999999999 grand -5 major x"), [100_000_000, 4_000_000, 1_500_000]);
+        assert_eq!(kept("chips 5 bet 6"), POT_NEW.map(|p| p * 100));
     }
 }

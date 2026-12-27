@@ -48,7 +48,7 @@ pub(super) fn act(a: &mut App, act: u32) -> bool {
         return false;
     }
     let view = bank::view();
-    let line = match a.bank.input(&view, shop::money_now().unwrap_or(0), act) {
+    let line = match a.bank.input(&view, bank::can_deposit(shop::money_now().unwrap_or(0)), act) {
         Some(n) => {
             bank::ask(n);
             tracing::info!("phone shop: asked to move {n} from the bank");
@@ -81,7 +81,7 @@ pub(super) fn page(a: &mut App, cash: Option<String>, notice: Option<String>) ->
             cash: cash.unwrap_or_default(),
             acts: [(tr("Move all to BuckMe"), dollars(v.balance)), (tr("Move some"), turn.clone()), (tr("Deposit"), turn)],
             chosen: b.at,
-            off: [none, none, v.busy || shop::money_now().unwrap_or(0) <= 0],
+            off: [none, none, v.busy || bank::can_deposit(shop::money_now().unwrap_or(0)) <= 0],
             log: v.log.iter().map(|l| (tr(&l.what), match l.ago { ..=0 => tr("Today"), 1 => tr("Yesterday"), n => tr_args("{0} days ago", &[&n.to_string()]) }, format!("{}{}", if l.amount < 0 { "-" } else { "+" }, dollars(l.amount)), l.amount >= 0)).collect(),
             hints: [tr("A  Move the money"), tr("B  Back")],
             notice,
@@ -106,6 +106,7 @@ fn all_or_some_is_moved_and_never_more_than_there_is() {
     b.input(&v, 900, DOWN);
     assert_eq!((b.at, b.input(&v, 900, CONFIRM), b.input(&v, 9_000, CONFIRM)), (2, Some(-900), Some(-5_000)));
     assert_eq!((b.input(&v, 0, CONFIRM), b.input(&View::default(), 9_000, CONFIRM)), (None, Some(-5_000)));
+    assert_eq!([bank::can_deposit(8), bank::can_deposit(0), bank::can_deposit(510_070)], [0, 0, 510_060]);
     b.input(&v, 900, BACK);
     assert!(!b.open);
 }

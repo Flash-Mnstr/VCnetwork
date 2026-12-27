@@ -155,6 +155,9 @@ pub(crate) mod grouper;
 /// Silk Alley: drugs from the cartel, sold in person (shopalley.rs).
 #[path = "shopalley.rs"]
 pub(crate) mod alley;
+/// The Assassination Market: people there is a price on (shophits.rs).
+#[path = "shophits.rs"]
+pub(crate) mod hits;
 
 /// The men who rob the acid lab (shopraid.rs).
 #[path = "shopraid.rs"]
@@ -4809,6 +4812,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                     grouper::maker_tick(image, maker, me, now);
                     alley::maker_tick(image, maker, me, now);
                     raid::maker_tick(image, maker, me, now);
+                    hits::maker_tick(image, maker, me, now);
                 }
             }
             let asked: Vec<Extra> = std::mem::take(&mut *TEST_PROPS.lock().unwrap_or_else(|e| e.into_inner()));
@@ -5130,7 +5134,7 @@ unsafe fn rooms(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut Rooms, now: u
                 // Again every 2 s for 60 s: a shell that was not ready when he
                 // came (run 155: streaming stalled, the door's 8 s ran out and
                 // the flat came in 30 s later) is stripped as it streams in.
-                s.strip_at = (1..=30).map(|k| now + k * 2000).collect();
+                s.strip_at = (1..=5).map(|k| now + k * 2000).chain((3..=12).map(|k| now + k * 5000)).collect();
                 s.ready_at = ready.then_some(now);
                 if !s.table[i].sets.is_empty() {
                     let interior = call(image + GET_INTERIOR_AT_COORDS, &[at[0], at[1]])[0] as u32;

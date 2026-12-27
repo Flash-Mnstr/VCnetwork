@@ -189,7 +189,7 @@ impl App {
         }
         if act & B != 0 {
             self.layout.clear();
-            (self.page, self.at) = (Page::Lobby, 2);
+            (self.page, self.at) = (Page::Lobby, super::WHEEL);
             return;
         }
         if act & A == 0 {

@@ -49,6 +49,12 @@ pub fn watched() -> bool {
     WATCHED.load(Ordering::Acquire) && super::phone_page_open()
 }
 
+/// How much of BuckMe can go into the bank: each of its boxes keeps a dollar
+/// or two, and a payment for those would come out of his pocket instead.
+pub fn can_deposit(buckme: i64) -> i64 {
+    (buckme - 10).max(0)
+}
+
 /// Move this much to BuckMe; under 0, from BuckMe into the bank.
 pub fn ask(amount: i64) {
     *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(amount);

@@ -11,6 +11,8 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+# The casino on the phone (casinohost.rs).
+casino = { path = "../casino" }
 larp-core.workspace = true
 larp-i18n.workspace = true
 modsig = { path = "../../crates/modsig" }

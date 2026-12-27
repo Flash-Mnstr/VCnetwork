@@ -198,6 +198,13 @@ const WAKE: Addr = Addr(0x4bd_3f60);
 const IS_RAGDOLL: Addr = Addr(0x4bd_1410);
 /// IS_PED_FLEEING (ped 2).
 const FLEEING: Addr = Addr(0x4bd_05e0);
+/// _SET_ROBBERY_IGNORES_PED (ped 2, on): a store robbery leaves this person
+/// out. _IS_PED_INTIMIDATED (ped 2): on the knees with fear, a task of its own
+/// that IS_PED_FLEEING does not name. _EASE_PED_OUT_OF_INTIMIDATED_TASK (ped 2,
+/// flag) ends it [C: vise names; D: cells].
+const ROBBERY_IGNORES: Addr = Addr(0x4bd_b560);
+const INTIMIDATED: Addr = Addr(0x4bd_0d20);
+const EASE_INTIMIDATED: Addr = Addr(0x44b_dda0);
 const INVINCIBLE: Addr = Addr(0x3c1_4370);
 /// GET_SAFE_COORD_FOR_PED (place 2, on ground, out place, flags) -> bool;
 /// GET_GAMEPLAY_CAM_ROT.
@@ -275,6 +282,8 @@ const PCF_NO_WANTED: u64 = 7;
 const PCF_NEVER_LEAVES_GROUP: u64 = 222;
 /// 59 DisableExplosionReactions.
 const PCF_NO_BLAST_REACTION: u64 = 59;
+/// 801 DisableSurrender: he does not give himself up to the law.
+const PCF_NO_SURRENDER: u64 = 801;
 /// LAW::_SUPPRESS_WITNESSES_FOR_PED and _SUPPRESS_WITNESS_REPORTS_FOR_PED
 /// (ped 2, on) [vise's table: medium and low confidence]: a guard's shots and
 /// kills not seen or reported as crimes (the owner's play, 19:02: 2 stars 18 s
@@ -512,6 +521,11 @@ impl Nerve {
             return Steady::Release;
         }
         Steady::Nothing
+    }
+
+    /// Whether this stop goes to the log: the first few, then one in twenty.
+    fn told(&self) -> bool {
+        self.times <= 5 || self.times % 20 == 0
     }
 }
 
@@ -1353,6 +1367,54 @@ pub(super) unsafe fn make_ally(image: usize, ped: [u64; 2]) {
     unsafe { call(image + SET_REL, &[ped[0], ped[1], u64::from(REL_PLAYER_ALLY)]); }
 }
 
+/// A person of the street told to fight: armed by the game's own companions'
+/// tag, does not give up, is no robbery's customer. Without these one of them
+/// held nothing and ran, whatever the combat attributes said (the owner's log,
+/// 2026-12-26).
+///
+/// # Safety
+/// As `call`, on the maker thread; he exists.
+pub(super) unsafe fn hardened(image: usize, p: [u64; 2]) {
+    // SAFETY: by contract, throughout.
+    unsafe {
+        for tag in [TAG_ON_MISSION, TAG_FORCE_ARMED] {
+            call(image + BEHAVIOR_TAG, &[p[0], p[1], u64::from(tag)]);
+        }
+        call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NO_SURRENDER, 1]);
+        no_robbery_victim(image, p);
+        if image + INFINITE_AMMO != 0 {
+            call(image + INFINITE_AMMO, &[p[0], p[1], 1]);
+        }
+    }
+}
+
+/// In a fight with empty hands: the best gun he has is put in them; if he has
+/// none, he is given one first. What he held, and his best one.
+///
+/// # Safety
+/// As `hardened`.
+pub(super) unsafe fn draws(image: usize, p: [u64; 2]) -> (u32, u32) {
+    // SAFETY: by contract, throughout.
+    unsafe {
+        let best = || call(image + BEST_WEAPON, &[p[0], p[1], 0, 1])[0] as u32;
+        let held = call(image + HELD_WEAPON, &[p[0], p[1]])[0] as u32;
+        let bare = crate::shop::joaat(b"weapon_unarmed");
+        if held != 0 && held != bare {
+            return (held, held);
+        }
+        if [0, bare].contains(&best()) {
+            for loadout in [HOSTILE_LOADOUT, PISTOL] {
+                call(image + GIVE_LOADOUT, &[p[0], p[1], u64::from(loadout), u64::from(LOADOUT_STAGE)]);
+            }
+        }
+        let gun = best();
+        if ![0, bare].contains(&gun) {
+            call(image + SET_WEAPON, &[p[0], p[1], u64::from(gun), 1, 0, 0, 0, 4]);
+        }
+        (held, gun)
+    }
+}
+
 /// What the guard holds, for the log: hash, armed, the weapon's kind.
 ///
 /// # Safety
@@ -1374,6 +1436,18 @@ unsafe fn weapon_text(image: usize, ped: [u64; 2]) -> (u32, String) {
             "other (an SMG has no check of its own)"
         };
         (w, format!("held {w:08x} ({kind}), armed {armed}"))
+    }
+}
+
+/// The player's robberies leave this one out: he is with the robber, not one
+/// of the customers.
+///
+/// # Safety
+/// As `call`, on the maker thread.
+unsafe fn no_robbery_victim(image: usize, p: [u64; 2]) {
+    if image + ROBBERY_IGNORES != 0 {
+        // SAFETY: by contract.
+        unsafe { call(image + ROBBERY_IGNORES, &[p[0], p[1], 1]) };
     }
 }
 
@@ -1409,6 +1483,8 @@ unsafe fn configure(image: usize, me: [u64; 2], s: &mut State, i: usize, now: u6
         call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NO_WANTED, 1]);
         call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NEVER_LEAVES_GROUP, 1]);
         call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NO_BLAST_REACTION, 1]);
+        call(image + CONFIG_FLAG, &[p[0], p[1], PCF_NO_SURRENDER, 1]);
+        no_robbery_victim(image, p);
         if switch("LARP_GUARDS_WITNESS").as_deref() != Some("0") {
             call(image + SUPPRESS_WITNESSES, &[p[0], p[1], 1]);
             call(image + SUPPRESS_REPORTS, &[p[0], p[1], 1]);
@@ -1987,13 +2063,17 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
             bm.group_check_at = 0;
             call(image + CLEAR_TASKS, &[p[0], p[1], 1, 0]);
         }
-        // He does not run from trouble.
+        // He does not run from trouble, nor kneel with fear in a robbery.
         if image + FLEEING != 0 {
             let flees = yes(call(image + FLEEING, &[p[0], p[1]]));
-            match s.bodies[i].nerve.step(flees, now) {
+            let kneels = image + INTIMIDATED != 0 && yes(call(image + INTIMIDATED, &[p[0], p[1]]));
+            match s.bodies[i].nerve.step(flees || kneels, now) {
                 Steady::Stop => {
                     let rides = vehicle_of(image, p).is_some();
                     call(image + BLOCK_EVENTS, &[p[0], p[1], 1]);
+                    if kneels && image + EASE_INTIMIDATED != 0 {
+                        call(image + EASE_INTIMIDATED, &[p[0], p[1], 1]);
+                    }
                     // (Out of a car his tasks are his seat's: left alone.)
                     if !rides {
                         call(image + CLEAR_TASKS, &[p[0], p[1], 1, 0]);
@@ -2002,7 +2082,11 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
                         }
                     }
                     let n = s.bodies[i].nerve;
-                    tracing::info!("guards: guard {} ({}) ran from trouble, {d:.0} m off, in a car {rides}: stopped, calm for {} s", i + 1, TIERS[b.tier].name, (n.calm_until - now) / 1000);
+                    // (One that will not stop is not told twice a second.)
+                    if n.told() {
+                        let what = if kneels { "was scared in a robbery" } else { "ran from trouble" };
+                        tracing::info!("guards: guard {} ({}) {what}, {d:.0} m off, in a car {rides}: stopped, calm for {} s", i + 1, TIERS[b.tier].name, (n.calm_until - now) / 1000);
+                    }
                 }
                 Steady::Release => {
                     call(image + BLOCK_EVENTS, &[p[0], p[1], 0]);
@@ -2113,6 +2197,7 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
         // In the group (checked each second; joined again if out).
         if now >= b.group_check_at {
             s.bodies[i].group_check_at = now + 1000;
+            no_robbery_victim(image, p);
             let member = !s.has("nogroup") && {
                 let g = player_group(image, me, s);
                 yes(call(image + IS_MEMBER, &[p[0], p[1], g[0], g[1], 0]))
@@ -2773,6 +2858,13 @@ mod tests {
         assert_eq!(n.step(false, 29_300), Steady::Release);
         // Much later it counts anew.
         assert_eq!((n.step(true, 100_000), n.calm_until), (Steady::Stop, 108_000));
+    }
+
+    #[test]
+    fn a_friend_who_will_not_get_up_does_not_fill_the_log() {
+        let mut n = Nerve::NEW;
+        let told = (1..=100).filter(|k| n.step(true, k * 500) == Steady::Stop && n.told()).count();
+        assert_eq!(told, 10);
     }
 
 }

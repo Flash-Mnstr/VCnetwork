@@ -77,7 +77,7 @@ const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
         "Open My Business in there to see what you own.",
         "Buy upgrades there to earn more.",
     ], "A game day is almost 3 real hours. You don't have to go collect anything.")]),
-    (AppIcon::Underworld, "Underworld", "Drugs, Silk Alley and the law firm", &[
+    (AppIcon::Underworld, "Underworld", "Drugs, contracts and the law firm", &[
         ("Drug businesses", &[
             "Own a normal business first.",
             "Buy a drug business.",
@@ -120,6 +120,12 @@ const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
             "Get out of the car and hold Y next to them.",
             "The money goes to your bank.",
         ], "Some buyers are cops. Some will rob you. Read the message before you go."),
+        ("Assassination Market", &[
+            "Open it in Underworld and pick a target.",
+            "Go to the mark on your map.",
+            "Take them out. Any way works.",
+            "The money goes to your bank.",
+        ], "3 jobs of a tier unlock the next. Tier 3 and Tier 4 targets have bodyguards."),
         ("The law firm", &[
             "Open Grifter & Grifts.",
             "Clear wanted level takes your stars away.",
@@ -159,8 +165,9 @@ const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
     (AppIcon::Casino, "Casino", "Slots, roulette, blackjack, horses", &[("", &[
         "Go to the Cashier and buy chips with your cash.",
         "Pick a game and bet.",
+        "Vice Millions: bet $2,500 for the big jackpots.",
         "Go back to the Cashier to cash out.",
-    ], "The Casino is its own file, casino.dll. No icon means it's not turned on.")]),
+    ], "Three jackpot coins open the wheel.")]),
 ];
 
 pub(super) fn open(a: &mut App) {

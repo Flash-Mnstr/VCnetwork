@@ -135,14 +135,14 @@ fn some(i: usize, n: u32) -> String {
     }
 }
 
-struct Spot {
-    area: &'static str,
+pub(super) struct Spot {
+    pub(super) area: &'static str,
     /// The ground's height near there, 1 m up (where a player stood).
-    z: f32,
-    at: &'static [[f32; 2]],
+    pub(super) z: f32,
+    pub(super) at: &'static [[f32; 2]],
 }
 
-static SPOTS: [Spot; 36] = [
+pub(super) static SPOTS: [Spot; 36] = [
     Spot { area: "Belville", z: 11.16, at: &[[-1387.6, 2854.6], [-1373.8, 2860.1], [-1367.3, 2867.6], [-1365.6, 2877.8], [-1402.3, 2860.1], [-1363.6, 2857.3], [-1365.8, 2886.8]] }, // Peewees - Belville
     Spot { area: "Salton", z: 3.29, at: &[[-1274.1, -403.6], [-1289.6, -369.0], [-1287.1, -422.3], [-1270.3, -411.8], [-1281.3, -365.0], [-1292.8, -360.6], [-1310.8, -368.6]] }, // Liquor Store
     Spot { area: "Bayside", z: 3.0, at: &[[-364.3, 1569.9], [-378.3, 1544.7], [-342.8, 1564.9], [-352.3, 1549.2], [-382.8, 1536.7], [-338.0, 1573.2], [-360.0, 1577.9]] }, // Electric Boulevard
@@ -612,7 +612,7 @@ fn bonus(far: f32) -> u32 {
 
 /// How far that is, as the map's own marks say it. In steps a walk does not
 /// change all the time (each change draws the page anew).
-fn away(metres: f32) -> String {
+pub(super) fn away(metres: f32) -> String {
     let feet = metres * 3.28084;
     if feet < 1_000.0 { format!("{} ft", (feet / 50.0).round().max(1.0) as u32 * 50) } else { format!("{:.1} mi", feet / 5_280.0) }
 }
@@ -955,12 +955,12 @@ unsafe fn settle(image: usize, me: Entity, s: &mut State, o: Order, now: u64) {
     crate::shopmap::refresh();
 }
 
-/// Ground a man can stand on at `p`, near height `z`: its height. Solid and
-/// flat, room about him, no roof of a building he would be in, and no road.
+/// A floor a man can stand on at `p`, near height `z`: its height. Solid and
+/// flat, with room about him.
 ///
 /// # Safety
 /// As `call`; rays against the map only.
-unsafe fn good(image: usize, p: [f32; 2], z: f32, road: bool) -> Option<f32> {
+pub(super) unsafe fn stands(image: usize, p: [f32; 2], z: f32) -> Option<f32> {
     // SAFETY: by contract, throughout.
     unsafe {
         let down = |x: f32, y: f32| ray(image, [x, y, z + 3.0], [x, y, z - 5.0], 1).map(|h| h.1[2]);
@@ -977,9 +977,18 @@ unsafe fn good(image: usize, p: [f32; 2], z: f32, road: bool) -> Option<f32> {
                 }
             }
         }
-        if ray(image, [p[0], p[1], g + 0.3], [p[0], p[1], g + 2.4], 1).is_some() {
-            return None;
-        }
+        ray(image, [p[0], p[1], g + 0.3], [p[0], p[1], g + 2.4], 1).is_none().then_some(g)
+    }
+}
+
+/// Ground outside like that: no building he would be in, and no road.
+///
+/// # Safety
+/// As `call`; rays against the map only.
+pub(super) unsafe fn good(image: usize, p: [f32; 2], z: f32, road: bool) -> Option<f32> {
+    // SAFETY: by contract, throughout.
+    unsafe {
+        let g = stands(image, p, z)?;
         let q = place([p[0], p[1], g + 0.5]);
         if call(image + GET_INTERIOR_AT_COORDS, &[q[0], q[1]])[0] as u32 != 0 {
             return None;

@@ -1812,7 +1812,7 @@ pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static
         if !lent(image) {
             return Err("Payments are not ready yet. Try again in a moment.".into());
         }
-        let all = stacks(image, inventory);
+        let mut all = stacks(image, inventory);
         let before = total(&all);
         let mut p = purse(image, inventory, &all);
         // Check an over-limit wallet before any partial native payment.
@@ -1833,9 +1833,22 @@ pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static
             remember_outcome(id, Outcome { ask, state: Some(5), code: 0, before, after });
             return Ok(id);
         }
+        // With no limit on BuckMe's first box, the title itself books all of
+        // it there: its phone and notices follow. A count changed in memory
+        // (below) is his money too, but the title showed the old amount.
+        let first = if limit::confirmed(image) { first_box(&p) } else { None };
+        if let Some(b) = first {
+            if let Some((c, over)) = over_the_most(&p, b)
+                && move_value(image, inventory, &b, i64::from(limit::RAISED), &[c], over) > 0 {
+                all = stacks(image, inventory);
+                p = purse(image, inventory, &all);
+            }
+            p.into.sort_by_key(|item| item.guid != b.guid && item.parent != b.parent);
+        }
+        let native = first.is_some() && matches!(ask, Ask::Income(_));
         let mut deferred = None;
         // The sleep nudge has to use a native request to trigger its save.
-        if who != "a save after sleeping" && let Some(c) = buckme::account(&p) {
+        if who != "a save after sleeping" && !native && let Some(c) = buckme::account(&p) {
             if let Some(delta) = buckme::change(c.count, ask) {
                 match ask {
                     Ask::Income(0) | Ask::Charge(0) => {}
@@ -2097,8 +2110,13 @@ pub(crate) unsafe fn tick(image: usize) {
                 if rest > 0 && (job.who.contains("refund") || fail.is_some()) {
                     // SAFETY: by contract.
                     returned = unsafe { put_back(image, job.inventory, rest, job.id) };
+                } else if rest > 0 {
+                    // No account took it by request: BuckMe's own stack, as
+                    // it was done before.
+                    // SAFETY: by contract.
+                    returned = unsafe { into_buckme(image, job.inventory, rest, job.id) };
                 }
-                Next::Over(state, code)
+                if returned == rest && rest > 0 { Next::Over(Some(5), 0) } else { Next::Over(state, code) }
             }
         }
         Work::Refund { state, code } => {
@@ -2141,6 +2159,42 @@ pub(crate) unsafe fn tick(image: usize) {
     remember_outcome(job.id, o);
 }
 
+/// BuckMe's first box (the one without a limit now), when it is his alone
+/// and one stack.
+fn first_box(p: &Purse) -> Option<Item> {
+    if !p.confirmed {
+        return None;
+    }
+    let mut found = p.mine.iter().filter(|c| c.id == CASH && Some(c.guid) != p.wallet && p.ids.contains(&(c.parent, limit::BOX)));
+    let c = *found.next()?;
+    (found.next().is_none() && c.count > 0 && !p.crowded(&c)).then_some(c)
+}
+
+/// The account of BuckMe's that is at the title's own most or over it, and
+/// how much of it goes to the first box: over it, the title takes nothing
+/// from it nor puts anything there.
+fn over_the_most(p: &Purse, first: Item) -> Option<(Item, i64)> {
+    const ROOM: i64 = 1_000;
+    let c = buckme::account(p).filter(|c| c.count >= buckme::NATIVE && c.guid != first.guid)?;
+    let over = c.count - (buckme::NATIVE - ROOM);
+    (first.count + over < i64::from(limit::RAISED)).then_some((c, over))
+}
+
+/// The rest of an income written into BuckMe's stack; what was.
+///
+/// # Safety
+/// As `call`.
+unsafe fn into_buckme(image: usize, inventory: u32, rest: i64, id: u64) -> i64 {
+    // SAFETY: by contract, throughout.
+    unsafe {
+        let all = stacks(image, inventory);
+        let Some(c) = buckme::account(&purse(image, inventory, &all)) else { return 0 };
+        let fits = c.count + rest <= i64::from(limit::RAISED);
+        tracing::warn!("money: #{id}: the title took {} less than asked; into BuckMe's own stack: {fits}", money(rest));
+        if fits && buckme::apply(image, inventory, c, rest) { rest } else { 0 }
+    }
+}
+
 fn remember_outcome(id: u64, outcome: Outcome) {
     let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
     if done.len() >= 16 {
@@ -2173,6 +2227,32 @@ pub(crate) unsafe fn phone_money(image: usize, inventory: u32) -> (i64, i64) {
 #[cfg(test)]
 mod payment_tests {
     use super::*;
+
+    #[test]
+    fn money_over_the_titles_most_goes_to_the_first_box() {
+        // The owner's accounts of 2026-12-26: moved to BuckMe, the title
+        // went on showing what was there before.
+        let mut p = purse_for(vec![cash(1, 354_921), cash(3, 3_510_230), cash(4, 85_000)]);
+        p.ids = vec![([1; 4], limit::BOX), ([3; 4], buckme::ID), ([4; 4], PRIMARY)];
+        let b = first_box(&p).unwrap();
+        assert_eq!(b.count, 354_921);
+        let (c, over) = over_the_most(&p, b).unwrap();
+        assert_eq!((c.guid[3], over), (3, 3_111_230));
+        assert_eq!(buckme::change(c.count - over, Ask::Charge(1_000_000)), None);
+        // Under it: nothing to move. Exactly at it, as the owner's was: some.
+        p.mine[1].count = 399_999;
+        assert!(over_the_most(&p, b).is_none());
+        p.mine[1].count = 400_000;
+        assert_eq!(over_the_most(&p, b).unwrap().1, 1_000);
+        // More than the first box can hold, two stacks, or not surely his: no.
+        p.mine[0].count = 999_999_000;
+        assert!(over_the_most(&p, first_box(&p).unwrap()).is_none());
+        p.mine.push(Item { guid: [9; 4], ..p.mine[0] });
+        assert!(first_box(&p).is_none());
+        p.mine.pop();
+        p.confirmed = false;
+        assert!(first_box(&p).is_none());
+    }
 
     fn cash(n: u32, count: i64) -> Item {
         Item { id: CASH, guid: [0x8000_0000, 0, 1, n], parent: [n; 4], count, slot: 1 }

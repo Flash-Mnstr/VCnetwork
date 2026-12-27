@@ -125,20 +125,25 @@ extern "C" fn script() {
     }
 }
 
-fn overdue(completed: bool, since_start: Duration, in_world: Option<Duration>) -> bool {
-    !completed && (since_start >= Duration::from_secs(180)
+/// Counted from the first save loaded, not from the start: the host has no
+/// script to run on at the title's menu, however long the player stays there.
+fn overdue(completed: bool, since_load: Option<Duration>, in_world: Option<Duration>) -> bool {
+    !completed && (since_load.is_some_and(|t| t >= Duration::from_secs(180))
         || in_world.is_some_and(|t| t >= Duration::from_secs(15)))
 }
 
 fn monitor_start() -> std::io::Result<()> {
     // The host's registration function has no return value. Do not treat
     // registration as proof of life, or wait on the script thread itself.
-    let start = Instant::now();
     std::thread::Builder::new().name("PandaMart startup".into()).spawn(move || {
+        let mut loaded: Option<Instant> = None;
         loop {
+            if loaded.is_none() && larp_hle::modules::xgamesave::last_load().0 > 0 {
+                loaded = Some(Instant::now());
+            }
             let completed = FIRST_UPDATE.load(Ordering::Acquire);
             if completed { return; }
-            if overdue(completed, start.elapsed(), larp_gpu::frametimes::world_began_at().map(|t| t.elapsed())) {
+            if overdue(completed, loaded.map(|t| t.elapsed()), larp_gpu::frametimes::world_began_at().map(|t| t.elapsed())) {
                 if !FIRST_UPDATE.load(Ordering::Acquire) {
                     tracing::warn!("ViceHook: timed out waiting for the first PandaMart update");
                     warn_if_loaded();
@@ -250,11 +255,13 @@ mod tests {
     #[test]
     fn registration_alone_cannot_silence_startup_failure() {
         let t = Duration::from_secs;
-        assert!(!overdue(false, t(40), None));
-        assert!(!overdue(false, t(100), Some(t(14))));
-        assert!(overdue(false, t(100), Some(t(15))));
-        assert!(overdue(false, t(180), None));
-        assert!(!overdue(true, t(200), Some(t(50))));
+        assert!(!overdue(false, Some(t(40)), None));
+        assert!(!overdue(false, Some(t(100)), Some(t(14))));
+        assert!(overdue(false, Some(t(100)), Some(t(15))));
+        assert!(overdue(false, Some(t(180)), None));
+        // Still at the menu.
+        assert!(!overdue(false, None, None));
+        assert!(!overdue(true, Some(t(200)), Some(t(50))));
     }
 
     #[test]

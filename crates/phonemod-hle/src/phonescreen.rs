@@ -45,25 +45,19 @@ static RESETS: [AtomicUsize; 8] = [const { AtomicUsize::new(0) }; 8];
 // even before the queue sees that copy.
 const BARRIERS: [Barrier; 8] = [barrier::<0>, barrier::<1>, barrier::<2>, barrier::<3>, barrier::<4>, barrier::<5>, barrier::<6>, barrier::<7>];
 const RESETTERS: [Reset; 8] = [reset::<0>, reset::<1>, reset::<2>, reset::<3>, reset::<4>, reset::<5>, reset::<6>, reset::<7>];
-static REOPENED: AtomicU64 = AtomicU64::new(0);
 static ECL_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static ECL_CALLS: AtomicU64 = AtomicU64::new(0);
 static WANTED: AtomicBool = AtomicBool::new(false);
 static COPIES: AtomicU64 = AtomicU64::new(0);
-/// While the page is wanted: Barrier calls seen, texture barriers leaving the
-/// target layout (run 403 copied nothing).
-static CALLS: AtomicU64 = AtomicU64::new(0);
-static LEAVING: AtomicU64 = AtomicU64::new(0);
+// (Nothing is counted in the barriers or the lists' Reset: the game's recording
+// threads all come through, and a shared count makes them wait for each other.)
 
 /// One line for the log: what the wrap saw while the page was wanted.
 pub fn seen() -> String {
     let tables: Vec<String> = TABLES.iter().map(|t| t.load(Ordering::Relaxed)).filter(|&t| t != 0).map(|t| format!("{t:#x}")).collect();
     format!(
-        "{} barrier calls and {} texture barriers out of the target layout while the page was wanted; {} ExecuteCommandLists calls; {} lists reopened on a different table ({} slots written as they were, {} by changing the page); tables wrapped {tables:?}",
-        CALLS.load(Ordering::Relaxed),
-        LEAVING.load(Ordering::Relaxed),
+        "{} ExecuteCommandLists calls ({} slots written as they were, {} by changing the page); tables wrapped {tables:?}",
         ECL_CALLS.load(Ordering::Relaxed),
-        REOPENED.load(Ordering::Relaxed),
         crate::title::PLAIN.load(Ordering::Relaxed),
         crate::title::CHANGED.load(Ordering::Relaxed)
     )
@@ -139,7 +133,6 @@ unsafe extern "system" fn reset<const I: usize>(this: *mut core::ffi::c_void, al
         // SAFETY: the caller retains this list across Reset.
         let open = unsafe { *(this as *const usize) };
         if open != table {
-            REOPENED.fetch_add(1, Ordering::Relaxed);
             // Each pooled list can own a separate recording table. The
             // runtime may refill it even at a previously seen address.
             // Share the callback by original Barrier method, not by table.
@@ -258,12 +251,9 @@ pub fn install() -> Result<(), String> {
 type Barrier = unsafe extern "system" fn(*mut core::ffi::c_void, u32, *const D3D12_BARRIER_GROUP);
 
 unsafe extern "system" fn barrier<const I: usize>(this: *mut core::ffi::c_void, count: u32, groups: *const D3D12_BARRIER_GROUP) {
-    // (No count here: all the recording threads come through, tens of thousands
-    // of times a second, and a shared count makes them wait for each other.)
     // SAFETY: the method we replaced in this list's table.
     let original: Barrier = unsafe { std::mem::transmute(ORIGINALS[I].load(Ordering::Acquire)) };
     if !groups.is_null() && app::found() && app::has_frame() {
-        CALLS.fetch_add(1, Ordering::Relaxed);
         // SAFETY: the caller's groups, as the runtime reads them.
         let groups = unsafe { std::slice::from_raw_parts(groups, count as usize) };
         for g in groups.iter().filter(|g| g.Type == D3D12_BARRIER_TYPE_TEXTURE && g.NumBarriers > 0) {
@@ -279,7 +269,6 @@ unsafe extern "system" fn barrier<const I: usize>(this: *mut core::ffi::c_void, 
                 // a home screen up to date: phone-mod-app run 228).
                 let from = b.LayoutBefore;
                 if (from == D3D12_BARRIER_LAYOUT_RENDER_TARGET || from == D3D12_BARRIER_LAYOUT_COPY_DEST) && b.LayoutAfter != from {
-                    LEAVING.fetch_add(1, Ordering::Relaxed);
                     // (Only on a direct list: the render-target layout and
                     // the copy's barriers are not valid on others.)
                     let direct = unsafe { ID3D12CommandList::from_raw_borrowed(&this) }.is_some_and(|l| unsafe { l.GetType() } == D3D12_COMMAND_LIST_TYPE_DIRECT);
