@@ -31,7 +31,27 @@ type State = unsafe extern "system" fn(*mut c_void, *mut GamepadState) -> bool;
 
 /// Wraps the title's input once the loader has bound its GameInput import.
 pub fn install(title_base: usize) -> Result<(), String> {
-    let slot = title::import_slot_or(title_base, "gameinput.dll", "GameInputCreate", Some(1)).ok_or("the title imports no GameInputCreate")?;
+    if let Some(slot) = title::import_slot_or(title_base, "gameinput.dll", "GameInputCreate", Some(1)) {
+        return wrap(title_base, slot);
+    }
+    let (dll, slot) = title::import_slot_any(title_base, "GameInputCreate").ok_or("the title imports no GameInputCreate")?;
+    tracing::info!("input: GameInputCreate comes from the port's {dll}");
+    // (That one answers only once the port has started its own part.)
+    std::thread::spawn(move || {
+        let mut last = String::new();
+        for _ in 0..600 {
+            match wrap(title_base, slot) {
+                Ok(()) => return,
+                Err(e) => last = e,
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        tracing::warn!("input: {last}; the shop page cannot be opened from the pad");
+    });
+    Ok(())
+}
+
+fn wrap(title_base: usize, slot: usize) -> Result<(), String> {
     let create = title::bound(title_base, slot, 600).ok_or("GameInputCreate was not bound within 10 minutes")?;
     // SAFETY: the loader's GameInputCreate, as the title calls it.
     let create: unsafe extern "system" fn(*mut *mut c_void) -> i32 = unsafe { std::mem::transmute(create) };

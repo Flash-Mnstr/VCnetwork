@@ -111,13 +111,6 @@ const SPOTS: &[(u32, Kind, [f32; 3], &str)] = &[
     // Bayside Apartment: its bed and bath (the story's hidden bed and bath
     // objects mark them).
     (0x242f_09fb, Kind::Shower, [-477.07, 1234.99, 7.10], ""),
-    // The cruise ship's owner's terrace on the sun deck (design\cruise-ship.txt
-    // second pass): the minibar and the hot tub.
-    (0x4352_5553, Kind::Fridge, [411.97, -316.22, 39.76], "ship:suite"),
-    (0x4352_5553, Kind::Shower, [409.20, -321.53, 39.76], "ship:suite"),
-    // (The sun deck gym's Work out is gone: since the gym pin answer, runs
-    // 834-835, the game's own treadmill, kettlebell and bench press run on its
-    // pieces, with the game's own fitness gains.)
 ];
 
 const NEAR: f32 = 1.6;
@@ -576,9 +569,7 @@ unsafe fn step(image: usize, handler: usize, now: u64) {
                 tracing::info!("home test: health set to {} of {max}", max / 2);
             }
         }
-        // (The cruise ship's suite is his home while he is in it: its bed,
-        // minibar and bath, shopcruise.rs.)
-        let home = crate::shopentry::inside_home().or_else(crate::shoprooms::cruise::suite_home);
+        let home = crate::shopentry::inside_home();
         quit::tick(now);
         save_nudge(image, [me[0], me[1]], now);
         wait_step(image, [me[0], me[1]], now);

@@ -81,15 +81,11 @@ Armed people who follow you and fight anyone who attacks you. Up to three at a t
 Buying {0}.	正在购买{0}。
 Paid. Buying {0}.	已付款，正在购买{0}。
 Paying {0} for {1}.	支付{0}买下{1}。
-Paying {0} for the {1}.	支付{0}买下{1}。
 Paying {0} for the {1} at {2}.	在{2}支付{0}买下{1}。
 Paying {0} for the {1} in {2}.	在{2}支付{0}买下{1}。
 Paying {0} for the {1} on your {2}.	在你的{2}上支付{0}买下{1}。
-Paying {0} for the cruise ship.	支付{0}买下这艘游轮。
-The cruise ship is now yours, for {0}. She waits south of Fisher Island. Press Go aboard on this page to go to her.	这艘游轮归你了，{0}。它停在费舍尔岛以南。在本页按“登船”即可过去。
 The {0} not bought. {1}	{0}没有买成。{1}
 The {0} not bought. {1}.	{0}没有买成。{1}
-Bought the {0} for {1}.	{0}已买下，{1}。
 Bought the {0} for {1} for {2}. {3}	在{2}以{1}买下{0}。{3}
 Added the {0} for free.	免费加装了{0}。
 {0} is now yours, for {1}.	{0}归你了，{1}。
@@ -127,21 +123,14 @@ Shower	洗澡
 Tidy up	换身衣服
 Work out	锻炼
 Eat	吃饭
-Have a coffee	喝杯咖啡
 Have a drink	喝一杯
 Have a meal	吃一顿
 Get ready	准备一下
-Go ashore	上岸
 Go below	下舱
-Go to your terrace	去露台
 Take the helm	掌舵
 Board the helicopter	上直升机
 Park this vehicle here	把车停这里
 Ride to your waypoint	骑到标记点
-Up to your ship's deck	上甲板
-A private terrace on the sun deck: a king-size bed and a sofa under parasols, two sunbeds, a minibar and a hot tub.	阳光甲板上的一处私人露台：遮阳伞下一张大床和一张沙发，两张躺椅，一个迷你吧，还有一个热水浴缸。
-A treadmill, a bench press and kettlebells on the sun deck. Press Y at a piece for the game's own exercise.	阳光甲板上的跑步机、卧推凳和壶铃。站在器械旁按 Y，用游戏自带的锻炼。
-A bartender on the sun deck, a steward in the cabin corridor, a receptionist on deck 4 and a housekeeper on your terrace.	阳光甲板上的调酒师，舱内走廊的服务员，4 层甲板的前台，还有你露台上的管家。
 A doorman, armed with a pistol. He follows you on foot, rides in your car and fights anyone who attacks you, without being asked.	一名带手枪的门卫。他跟着你走，坐你的车，有人打你就还手，不用你开口。
 A security detail, armed with a submachine gun, with half again a doorman's health. He follows you, rides in your car and fights anyone who attacks you.	一名带冲锋枪的保镖，血量是门卫的一倍半。他跟着你，坐你的车，有人动手就还击。
 A private contractor, armed with a carbine rifle, with two and a half times a doorman's health. He follows you, rides in your car and fights anyone who attacks you.	一名带卡宾枪的雇佣兵，血量是门卫的两倍半。他跟着你，坐你的车，有人动手就还击。
@@ -203,29 +192,10 @@ To your marker: {0}.	到标记点：{0}。
 You are on the promenade.	你在步甲板上。
 You are on the deck 4 lobby.	你在 4 层甲板的前厅。
 You are on the cabin corridor.	你在船舱走廊里。
-You are {0}.	你在{0}。
-in the cabin corridor	船舱走廊
-on deck 4	4 层甲板
-on the helipad	直升机坪
-on the stairs deck	楼梯甲板
-on the sun deck	日光甲板
-Its lifts go up to the top deck.	它的电梯通到顶层甲板。
-The captain sets course: {0}.	船长定下航向：{0}。
-We have arrived: {0}.	我们到了：{0}。
 Your {0} is here.	你的{0}到了。
 Your {0} is at {1}.	你的{0}停在{1}。
 Not now: {0}.	现在不行：{0}。
-A harbour pilot takes her in.	引航员把它带进港。
-A harbour pilot takes her out.	引航员把它带出港。
-Press Y to stop and go back on deck.	按 Y 停下，回到甲板。
-The captain cannot go on this way. The ship has stopped.	船长没法再往前开了，船已经停下。
-The captain stopped the ship. Choose a destination again to sail without walking.	船长把船停下了。重新选个目的地，就能不用走直接开过去。
-The lift did not come. Try again.	电梯没来，再试一次。
 The lift is unavailable.	电梯现在用不了。
-You are on the Dalton Island jetties. Your cruise ship waits where you left her.	你在道尔顿岛的栈桥上。你的游轮停在你离开的地方。
-You are on the top deck of your cruise ship.	你在游轮的顶层甲板上。
-You are on the top deck of your cruise ship. Hold Y here to take the helm.	你在游轮的顶层甲板上。在这里按住 Y 接手掌舵。
-You left your cruise ship. She waits where you left her.	你离开了游轮，它停在你离开的地方。
 Hold Y   Lift to the promenade	按住 Y   电梯到步甲板
 Hold Y   Lift to the deck 4 lobby	按住 Y   电梯到 4 层前厅
 Hold Y   Lift to the cabin corridor	按住 Y   电梯到船舱走廊

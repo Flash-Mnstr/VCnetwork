@@ -49,12 +49,12 @@ impl Phone for Mod {
         shopchips::change(by, world)
     }
 
-    fn feed(&self, bet: i64, world: u32) {
-        shopchips::feed(bet, world);
+    fn feed(&self, room: usize, bet: i64, world: u32) {
+        shopchips::feed(room, bet, world);
     }
 
-    fn take_pot(&self, pot: usize, world: u32) -> Option<i64> {
-        shopchips::take_pot(pot, world)
+    fn take_pot(&self, room: usize, pot: usize, world: u32) -> Option<i64> {
+        shopchips::take_pot(room, pot, world)
     }
 
     fn log(&self, line: &str) {

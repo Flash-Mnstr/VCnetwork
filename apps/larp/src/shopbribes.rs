@@ -82,16 +82,6 @@ const END_LAW_RESPONSE: Addr = Addr(0x3e8_24f0);
 const ACTION_IGNORED: Addr = Addr(0x3e9_1860);
 /// Whether ACTION_IGNORED is on now (set off once when nothing holds).
 static IGNORED_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The cruise ship's owner is on the moored ship's decks (shopcruise.rs sets
-/// it each tick). The game gives one star for standing on parts of that ship
-/// (the pool deck, run 1032; the stairs deck's end, 840); he owns her, so a
-/// star that began aboard while he was not wanted is cleared. A level he
-/// brought aboard is left alone. (Run 1034 held the game's ignored-action
-/// native there: a level of 2 brought aboard was gone 2 s later; taken out.)
-static SHIP_HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// His wanted level when the hold began (-1 while it is off).
-static SHIP_START: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
-
 /// He takes a vehicle our driver has just brought (shopdepot.rs): no crime.
 /// Only if he was not wanted when it began; a level he had stays.
 static CAR_HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -101,10 +91,6 @@ pub(super) fn car_hold(on: bool) {
     CAR_HOLD.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// shopcruise.rs: he owns the cruise ship and is below decks (true), or not.
-pub(crate) fn ship_hold(on: bool) {
-    SHIP_HOLD.store(on, std::sync::atomic::Ordering::Relaxed);
-}
 pub(super) const IN_ANY_VEHICLE: Addr = Addr(0x4bf_5e90);
 /// The look-away's price and length (shopconfig's).
 pub(crate) fn look_price() -> u32 {
@@ -369,22 +355,6 @@ pub(crate) fn tick(image: usize, original: usize) {
                     s.stars = 0;
                 }
             }
-        }
-        // On his own cruise ship's decks: a star that began aboard while he
-        // was not wanted is cleared (the game's off-limits parts); a level he
-        // brought stays.
-        let ship = SHIP_HOLD.load(std::sync::atomic::Ordering::Relaxed);
-        let start = SHIP_START.load(std::sync::atomic::Ordering::Relaxed);
-        if ship && start < 0 {
-            SHIP_START.store(s.stars, std::sync::atomic::Ordering::Relaxed);
-            tracing::info!("bribes: on his cruise ship's decks (wanted level {})", s.stars);
-        } else if ship && start == 0 && s.stars > 0 {
-            clear(image, [me[0], me[1]]);
-            tracing::info!("bribes: a wanted level of {} that began on his cruise ship's decks cleared (score {})", s.stars, s.score);
-            s.stars = 0;
-        } else if !ship && start >= 0 {
-            SHIP_START.store(-1, std::sync::atomic::Ordering::Relaxed);
-            tracing::info!("bribes: off his cruise ship's decks (wanted level {})", s.stars);
         }
         // His actions bring no stars while the clear's time or the look-away
         // holds.

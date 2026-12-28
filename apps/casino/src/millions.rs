@@ -87,6 +87,8 @@ pub(super) struct Millions {
     stops: [usize; REELS],
     turn: Option<Turn>,
     wheel: Option<Wheel>,
+    /// In the High Roller room (1) or on the main floor (0).
+    room: usize,
     /// The jackpot whose page is up.
     won_pot: Option<Won>,
     /// What the last spin paid so far.
@@ -115,11 +117,17 @@ fn counted(all: i64, bet: i64, s: f32) -> i64 {
 
 impl Millions {
     pub(super) fn new() -> Millions {
-        Millions { bet: 1, stops: [3, 9, 14, 21, 6], turn: None, wheel: None, won_pot: None, won: None, board: None, shown_at: Instant::now(), heard: (REELS, 0), pays_up: false }
+        Millions { bet: 1, room: 0, stops: [3, 9, 14, 21, 6], turn: None, wheel: None, won_pot: None, won: None, board: None, shown_at: Instant::now(), heard: (REELS, 0), pays_up: false }
     }
 
     pub(super) fn leave(&mut self) {
         (self.turn, self.wheel, self.won_pot, self.won, self.board, self.pays_up) = (None, None, None, None, None, false);
+    }
+
+    /// The machine of a room, on its lowest bet but one (there, its lowest).
+    pub(super) fn enter(&mut self, room: usize) {
+        self.leave();
+        (self.room, self.bet) = (room, usize::from(room == 0));
     }
 
     #[cfg(test)]
@@ -128,7 +136,16 @@ impl Millions {
     }
 
     fn bet_now(&self) -> i64 {
-        pot::BETS[self.bet]
+        pot::BETS[self.room][self.bet]
+    }
+
+    fn full_bet(&self) -> i64 {
+        pot::full_bet(self.room)
+    }
+
+    /// The largest bet is on: the jackpots that grow can be won.
+    fn full(&self) -> bool {
+        self.bet_now() == self.full_bet()
     }
 
     /// Where a reel is, in stops: an even speed, then past its place and back.
@@ -173,7 +190,7 @@ impl App {
             return;
         }
         if act & (LEFT | RIGHT | UP) != 0 {
-            let last = pot::BETS.len() - 1;
+            let last = pot::BETS[self.pot.room].len() - 1;
             self.pot.bet = if act & UP != 0 { last } else if act & LEFT != 0 { self.pot.bet.saturating_sub(1) } else { (self.pot.bet + 1).min(last) };
             self.pot.won = None;
         } else if act & DOWN != 0 {
@@ -195,13 +212,13 @@ impl App {
     /// coins open it, and all of it is his now (only not shown yet).
     pub(super) fn turn_to(&mut self, stops: [usize; REELS], unit: usize, house: &mut dyn House, now: Instant) {
         let bet = self.pot.bet_now();
-        self.pot.board = Some(self.money.pots);
-        house.feed(bet, self.money.world);
+        self.pot.board = Some(self.money.pots[self.pot.room]);
+        house.feed(self.pot.room, bet, self.money.world);
         let lines = pot::total(stops) * bet / 10;
         let wheel = (pot::coins(stops) >= pot::COINS).then(|| {
-            let mut prize = pot::prize(unit, bet);
+            let mut prize = pot::prize(unit, self.pot.full());
             let pays = match prize.grows() {
-                Some(k) => house.take_pot(k, self.money.world).unwrap_or_else(|| {
+                Some(k) => house.take_pot(self.pot.room, k, self.money.world).unwrap_or_else(|| {
                     prize = Prize::Minor;
                     prize.fixed(bet)
                 }),
@@ -334,7 +351,7 @@ impl App {
         }
         c.screen(if m.wheel.is_some() { VM_WHEEL } else { VM_BACK });
         let bet = m.bet_now();
-        let pots = m.board.unwrap_or(self.money.pots);
+        let pots = m.board.unwrap_or(self.money.pots[m.room]);
         for (i, (x, y, size, room)) in BOARD.into_iter().enumerate() {
             let amount = if i < 3 { pots[i] } else { PRIZES[i].fixed(bet) };
             c.figures(x, y, size, i == 0, &dollars(amount), room, if i == 0 { 1 } else { 2 });
@@ -390,8 +407,8 @@ impl App {
         if let Some(i) = one {
             let (line, n, pay) = wins[i];
             self.note_of_millions(c, &format!("Line {}: {n} of a kind pays {}", line + 1, dollars(pay * m.bet_now() / 10)));
-        } else if m.turn.is_none() && won == 0 && m.bet_now() < pot::FULL_BET {
-            self.note_of_millions(c, &format!("Bet {} to play for Mega, Grand and Major", dollars(pot::FULL_BET)));
+        } else if m.turn.is_none() && won == 0 && !m.full() {
+            self.note_of_millions(c, &format!("Bet {} to play for Mega, Grand and Major", dollars(m.full_bet())));
         }
     }
 
@@ -416,7 +433,7 @@ impl App {
 
     fn draw_wheel_of_millions(&self, c: &mut Canvas, w: &Wheel, now: Instant) {
         const R: f32 = 226.0;
-        c.jackpot_wheel(HUB.0, HUB.1, w.turned(now), self.pot.bet_now() == pot::FULL_BET);
+        c.jackpot_wheel(HUB.0, HUB.1, w.turned(now), self.pot.full());
         let s = seconds(now, w.up);
         for k in 0..30usize {
             let a = (k as f32 * 12.0).to_radians();
@@ -473,7 +490,7 @@ impl App {
                 c.sprite(&self.art.vm[pot::PAYS[*i].0 as usize], u(66.0 + k as f32 * 52.0), u(y), u(48.0));
             }
             for (k, pay) in pot::PAYS[at[0]].1.into_iter().enumerate() {
-                c.figures(284.0 + k as f32 * 96.0, y + 8.0, 22.0, k == 2, &dollars(pay * bet / 10), 92.0, 2);
+                c.figures(284.0 + k as f32 * 96.0, y + 8.0, 22.0, k == 2, &dollars(pay * bet / 10), 84.0, 2);
             }
             y += 55.0;
         }
@@ -484,14 +501,14 @@ impl App {
         c.label(u(96.0), u(y - 6.0), 12.0, 0xffffff, "3 or more anywhere open the jackpot wheel,", 238.0, 0);
         c.label(u(96.0), u(y + 18.0), 12.0, 0xffffff, "about once in 59 spins.", 238.0, 0);
         y += 66.0;
-        let full = bet == pot::FULL_BET;
+        let full = self.pot.full();
         let odds: [&str; 5] = if full { ["1 in 60", "1 in 30", "1 in 10", "17 in 60", "34 in 60"] } else { ["-", "-", "-", "26 in 60", "34 in 60"] };
         for (i, (p, ink)) in PRIZES.into_iter().zip([0xffd23a, 0xff5a6e, 0xc07bff, 0x6cb8ff, 0x5fe08d]).enumerate() {
             c.label(u(44.0), u(y), 13.0, ink, &format!("{p:?}"), 80.0, 0);
             c.label(u(238.0), u(y), 12.0, PALE, odds[i], 90.0, 2);
             let line = match p.grows() {
-                Some(k) if full => dollars(self.money.pots[k]),
-                Some(_) => format!("bet {}", dollars(pot::FULL_BET)),
+                Some(k) if full => dollars(self.money.pots[self.pot.room][k]),
+                Some(_) => format!("bet {}", dollars(self.pot.full_bet())),
                 None => dollars(p.fixed(bet)),
             };
             c.label(u(470.0), u(y), 13.0, 0xffffff, &line, 130.0, 2);

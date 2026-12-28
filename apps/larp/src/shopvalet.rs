@@ -22,7 +22,10 @@ static VEHICLES: LazyLock<Vec<(u32, u64)>> = LazyLock::new(|| {
         .filter_map(|line| {
             let (key, name) = line.split_once('\t')?;
             let item = u32::from_str_radix(key.trim_start_matches("0x"), 16).ok()?;
-            Some((item, crate::shoprooms::mm3(&name.trim().to_ascii_lowercase())))
+            // (The inventory's "firetruk" is the model "firetruk2", the Pumper;
+            // the game has no model of the first name.)
+            let name = name.trim().to_ascii_lowercase();
+            Some((item, crate::shoprooms::mm3(if name == "firetruk" { "firetruk2" } else { &name })))
         })
         .collect()
 });

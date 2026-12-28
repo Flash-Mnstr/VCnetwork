@@ -521,6 +521,27 @@ pub(super) fn plate_of(r: &Record) -> [u8; 8] {
 /// _GET_VEHICLE_PETROL_CAPACITY_AND_LEVEL (vehicle 2, capacity*, level*).
 const PETROL: Addr = Addr(0x4a8_6fc0);
 
+/// How full its tank is, 0 to 1; None for one without a tank.
+///
+/// # Safety
+/// As `call`; `v` live.
+pub(in crate::shoprooms) unsafe fn tank(image: usize, v: [u64; 2]) -> Option<f32> {
+    let (mut cap, mut lvl) = (0u64, 0u64);
+    // SAFETY: by contract; the native writes one value into each slot.
+    unsafe { call(image + PETROL, &[v[0], v[1], &mut cap as *mut u64 as u64, &mut lvl as *mut u64 as u64]) };
+    let (c, l) = (f32::from_bits(cap as u32), f32::from_bits(lvl as u32));
+    (c > 0.0 && c.is_finite() && l.is_finite()).then(|| (l / c).clamp(0.0, 1.0))
+}
+
+/// Fills it up.
+///
+/// # Safety
+/// As `call`; `v` live.
+pub(in crate::shoprooms) unsafe fn fill(image: usize, v: [u64; 2]) {
+    // SAFETY: by contract.
+    unsafe { call(image + FUEL_SET, &[v[0], v[1], u64::from(1.0f32.to_bits())]) };
+}
+
 /// The fuel fraction now (level over capacity; 0 when unknown), read without
 /// adding a stored state to the title's list.
 ///

@@ -93,7 +93,7 @@ pub(super) fn page(a: &mut App, cash: Option<String>, notice: Option<String>, no
         let about = match &car.why {
             Some(why) => tr(why),
             None if car.bay == 0 => tr("This one is in no garage space right now. If the story gave it to you, keep it. A sale is for good."),
-            None if car.ours => tr("VC Network buys it back for half its price. It leaves your garage for good, with everything fitted to it."),
+            None if car.ours => tr("VC Network buys it back for less than it cost, 70% at most. It leaves your garage for good, with everything fitted to it."),
             None => tr("You didn't buy this one from VC Network, so it pays less. If a mission gave it to you, keep it. A sale is for good."),
         };
         let line = |l: &str, v: String| Row { value: Some(v), ..Row::of(RowKind::State, None, tr(l)) };

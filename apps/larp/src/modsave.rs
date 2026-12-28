@@ -147,7 +147,6 @@ fn owners_lines() -> Vec<String> {
     lines.extend(crate::shopentry::save_deed());
     lines.extend(crate::shoprooms::fixture_save_lines());
     lines.extend(crate::shoprooms::yacht::save_lines());
-    lines.extend(crate::shoprooms::cruise::save_lines());
     lines.extend(crate::shoprooms::guards::save_lines());
     lines.extend(crate::business::upgrades::save_lines());
     lines.extend(crate::shoprooms::fitness::save_lines());
@@ -525,7 +524,6 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     crate::shopweather::restore(&lines);
     crate::shoprooms::fixture_restore(&lines);
     crate::shoprooms::yacht::restore(&lines);
-    crate::shoprooms::cruise::restore(&lines);
     crate::shoprooms::guards::restore(&lines);
     let safes = crate::business::upgrades::restore(&lines);
     crate::shoprooms::fitness::restore(&lines);
@@ -552,9 +550,21 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
         crate::shopbank::put(safes, "Night safe refund");
         tracing::info!("mod state: night safes are no longer sold: ${safes} to the bank");
     }
+    // And the cruise ship with her packs.
+    if valid {
+        let paid = ship_paid(&lines, crate::shopconfig::ship_prices());
+        if paid > 0 && seen.as_ref().is_some_and(|s| s.mod_dir.join(NO_SHIP_REFUND).exists()) {
+            tracing::info!("mod state: the cruise ship is no longer sold; {NO_SHIP_REFUND} is there: nothing paid back");
+        } else if paid > 0 {
+            crate::shopbank::put(paid, "Cruise ship refund");
+            tracing::info!("mod state: the cruise ship is no longer sold: ${paid} to the bank");
+            larp_hle::settings::shop::status(format!("The cruise ship is no longer part of VC Network. {} is back in your bank.", crate::shopmoney::money(paid)));
+        }
+    }
     if valid {
         crate::shopempire::retest();
         crate::shopempire::refund_removed();
+        crate::shoprooms::dock::refund_removed();
     }
     // (A load ends the police's look-away: it is not saved.)
     crate::shoprooms::bribes::reset();
@@ -565,12 +575,12 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     // Compare sets of owner records. The account sample is kept separately.
     // ("s amount 0", written by builds before 4756bef, is what no stash line
     // restores: left out on both sides.)
-    let tags = ["b ", "e ", "s ", "h ", "f ", "g ", "u ", "y ", "c ", "t ", "l ", "a ", "chips ", "sold ", "shillow ", "bank ", "dock ", "chat ", "back ", "pete ", "alley ", "hit ", "lease ", "estate ", "depot "];
+    let tags = ["b ", "e ", "s ", "h ", "f ", "g ", "u ", "y ", "t ", "l ", "a ", "chips ", "sold ", "shillow ", "bank ", "dock ", "chat ", "back ", "pete ", "alley ", "hit ", "lease ", "estate ", "depot "];
     let read: Vec<String> = lines.iter()
         .filter(|l| tags.iter().any(|t| l.starts_with(t)))
         .map(|l| strip(l)).filter(|l| l != "s amount 0").collect();
     // ("trailer seen" is new to a save from before dev185.)
-    let held: Vec<String> = owners_lines().iter().filter(|l| *l != "trailer seen").map(|l| strip(l)).collect();
+    let held: Vec<String> = owners_lines().iter().filter(|l| *l != "trailer seen" && !l.starts_with("box ")).map(|l| strip(l)).collect();
     let same = read.iter().collect::<std::collections::BTreeSet<_>>() == held.iter().collect::<std::collections::BTreeSet<_>>();
     tracing::info!("mod state: applied; the owners hold {} lines, {} the lines taken: {}", held.len(), if same { "the same as" } else { "NOT the same as" }, held.join("; "));
     if valid && seen.is_some() {
@@ -785,6 +795,44 @@ unsafe fn sample(image: usize, inventory: u32, all: &[crate::shop::Item]) {
     }
 }
 
+/// With a file of this name beside the state files the ship is not paid back.
+const NO_SHIP_REFUND: &str = "no-ship-refund.txt";
+
+/// What a save's cruise ship (line `c`) and her packs (the fixture flags of
+/// 43525553) cost. Paid back once: neither line is written again.
+fn ship_paid(lines: &[String], prices: [u32; 7]) -> i64 {
+    if !tagged(lines, "c").any(|w| w.len() >= 3 && w.iter().take(3).all(|n| n.parse::<f32>().is_ok_and(f32::is_finite))) {
+        return 0;
+    }
+    // (Only what the line itself knew: a bit above that says nothing.)
+    let packs = tagged(lines, "f").find(|w| w.first() == Some(&"43525553")).map_or(0, |w| {
+        let hex = |i: usize| w.get(i).and_then(|v| u32::from_str_radix(v, 16).ok());
+        hex(1).unwrap_or(0) & hex(2).unwrap_or(0)
+    });
+    let bit = |g: &str| crate::shoprooms::FIXTURE_GROUPS.iter().position(|x| *x == g);
+    let had = ["ship:suite", "ship:gym", "ship:crew", "ship:security", "ship:party", "ship:stash"].into_iter().zip(&prices[1..])
+        .filter(|(g, _)| bit(g).is_some_and(|b| packs >> b & 1 != 0));
+    i64::from(prices[0]) + had.map(|(_, p)| i64::from(*p)).sum::<i64>()
+}
+
+#[test]
+fn the_cruise_ship_is_paid_back_with_the_packs_she_had() {
+    let prices = crate::shopconfig::parse("").ship_for_test();
+    let paid = |l: &[&str]| ship_paid(&l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(), prices);
+    let ship = "c 1500.00 -2600.00 90.0";
+    assert_eq!(paid(&[ship]), 15_000_000);
+    assert_eq!(paid(&[ship, "f 43525553 401 7fffff"]), 15_000_000);
+    // The terrace (bit 15) and the stash (22); another home's flags are not hers.
+    assert_eq!(paid(&[ship, "f 43525553 408401 7fffff", "f 03a8c82a ffffffff 7fffff"]), 16_750_000);
+    assert_eq!(paid(&[ship, "f 43525553 ffffffff 7fffff"]), 20_100_000);
+    // No ship, no money: what her packs left, a broken line, nothing.
+    assert_eq!(paid(&["f 43525553 ffffffff 7fffff"]) + paid(&["c x"]) + paid(&["chat 0 0 1"]) + paid(&[]), 0);
+    // A player's own prices from his old file.
+    let own = crate::shopconfig::parse("[cruise_ship]\ncruise_ship = 1\ncruise_stash = 5\n");
+    assert!(own.faults.is_empty());
+    assert_eq!(ship_paid(&[ship.to_owned(), "f 43525553 400401 7fffff".to_owned()], own.ship_for_test()), 6);
+}
+
 /// Whether the save has the car that 1.1 beta sold.
 fn had_trooper(lines: &[String]) -> bool {
     tagged(lines, "trooper").any(|w| w.first() == Some(&"owned"))
@@ -858,6 +906,20 @@ mod tests {
             assert!(of_another_game(dll, 700_000) && !of_another_game(dll, 899_000));
             let other = SaveSeen { name: "SARC0000".into(), ..dll.clone() };
             assert!(!of_another_game(&other, 700_000));
+        });
+    }
+
+    #[test]
+    fn a_save_with_the_cruise_ship_reads_and_writes_without_her() {
+        with_slots(|dll, _| {
+            let old = vec!["c 1500.00 -2600.00 90.0".to_owned(), "f 43525553 7f8001 7fffff".to_owned(), "f 03a8c82a ff800401 7fffff".to_owned()];
+            std::fs::write(file_of(dll), compose(dll, "-", &old, Some(100), &[])).unwrap();
+            let lines = read_state(dll, Some(100), None).unwrap().lines;
+            crate::shoprooms::fixture_restore(&lines);
+            let now = crate::shoprooms::fixture_save_lines();
+            crate::shoprooms::fixture_restore(&[]);
+            assert_eq!(now.len(), 1);
+            assert!(now[0].starts_with("f 03a8c82a "));
         });
     }
 

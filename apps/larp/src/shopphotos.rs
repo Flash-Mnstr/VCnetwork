@@ -140,7 +140,7 @@ const IS_MODEL_IN_CDIMAGE: Addr = Addr(0x446_99e0);
 /// Catalogue rows whose item name is not the model's (run 252: firetruk
 /// refused at once, status 7): the model names tried instead, first one
 /// the title has (scripthook-vi's model list [C]: "firetruk2" = Pumper).
-const ALIASES: [(&str, &[&str]); 2] = [("firetruk", &["firetruk2", "firetruk"]), ("submersible", &["submersible", "submersible2", "sub", "submarine"])];
+const ALIASES: [(&str, &[&str]); 1] = [("firetruk", &["firetruk2", "firetruk"])];
 const CREATE_CAMERA: Addr = Addr(0x3cc_fe80);
 const SET_CAM_ACTIVE: Addr = Addr(0x3cd_64a0);
 const RENDER_SCRIPT_CAMS: Addr = Addr(0x3cd_5ee0);

@@ -2,17 +2,30 @@
 
 ![VC Network](docs/images/cover.jpg)
 
-A phone network for GTA VI story mode on PC, for the unofficial [VODKA](https://github.com/skuza-oss/vodka) port. Open your phone, pick **VC Network**, and run half the city from it.
+A phone network for GTA VI story mode on PC, for the unofficial ports [VODKA](https://github.com/skuza-oss/vodka) and [LarpMoreBetter](https://github.com/larp-more-better/larp-more-better). Open your phone, pick **VC Network**, and run half the city from it.
 
 > **This is a modified version of [PandaMart v7](https://github.com/Leering/PandaMart) by Leering.** It is not the original. Please don't report its problems to the original authors.
 
-**Status:** in development. The code here is version 1.6.0, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Status:** in development. The code here is version 1.7.0, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
-**Made and tested on VODKA.** Support for LarpMoreBetter is new in 1.4.1, so please report any problems. See [Install](#install).
+**One download for both ports.** Made on VODKA. On LarpMoreBetter it is tested by players (0.9.1), so please report any problems. See [Install](#install).
 
 ## Chapter 1 Forever
 
 This source also holds **Chapter 1 Forever** 1.2 (`apps/chapter1forever`), a separate mod that opens later features on a Chapter 1 save. It needs [ViceHook](https://github.com/0x000NULL/vicehook) 0.31.0 or newer.
+
+## New in 1.7.0
+
+- Works with LarpMoreBetter 0.9: the app opens, businesses are on, and the controller works.
+- Armed targets fight back, and a bar shows when they notice your gun.
+- One Hold Y at the buyer sells every stash bag you carry.
+- Refuel your boat from the Garage app, better sell prices, and higher bets in the High Roller room.
+- The cruise ship is gone. Buyers get their money back.
+- The Pegassi Penthouse needs the mod "GTA: The World Is Yours" now.
+
+## New in 1.6.1
+
+- The Submersible is out of the Market, because the game has no model of it. Buyers get their money back.
 
 ## New in 1.6.0
 
@@ -73,7 +86,7 @@ This repository is the source code. To play, download the mod's zip.
 ### What you need
 
 - Your own copy of the game, build 1.0.2.1 (1794606036). Offline story mode only.
-- [VODKA](https://github.com/skuza-oss/vodka) or [LarpMoreBetter](https://github.com/larp-more-better/larp-more-better). LarpMoreBetter needs VC Network 1.4.1 or newer.
+- [VODKA](https://github.com/skuza-oss/vodka) or [LarpMoreBetter](https://github.com/larp-more-better/larp-more-better). LarpMoreBetter 0.9 needs VC Network 1.7.0 or newer.
 - You **don't** need VISE or ViceHook.
 
 The only thing you install is the `mods` folder. The `Credits and source` folder is just licences and source code. Nothing in the zip replaces your game or port files.
@@ -104,7 +117,7 @@ Delete `casino.dll` from `mods` (the casino is inside `phonemod-v7.dll` now), th
 - Make sure `phonemod-v7.dll` is right inside `mods`, not in `mods\mods`.
 - Keep only one phonemod file in there.
 - Check that your game build is 1.0.2.1.
-- On LarpMoreBetter you need VC Network 1.4.1 or newer.
+- On LarpMoreBetter 0.9 you need VC Network 1.7.0 or newer.
 - Still nothing? Send `phonemod.log` with your report and say which port you use. It's in your `mods` folder or your port's data folder.
 
 ### Settings

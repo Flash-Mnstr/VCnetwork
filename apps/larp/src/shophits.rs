@@ -73,6 +73,24 @@ const COMBAT_MOVEMENT: Addr = Addr(0x3cd_7cc0);
 /// lights and round the others. (The second is a guess from what the bits
 /// were in the last game. One it does not move gets out, see `STUCK_SCARED`.)
 const STYLE: u64 = 0x10_4087;
+/// Out of a standing scenario at once: such a one does not take TASK_COMBAT_PED
+/// (log of 2026-12-27 10:58: told eight times, never in combat).
+const SCENARIO_EXIT: Addr = Addr(0x446_2480);
+const CLEAR_NOW: Addr = Addr(0x44b_d5c0);
+const COMBAT_HATED: Addr = Addr(0x44c_4930);
+const CLEAR_LOS: Addr = Addr(0x3c0_d2c0);
+const FACING: Addr = Addr(0x4bd_03e0);
+/// The game's guards: the role a script gives (3: guards, 0: none), whom they
+/// keep an eye on, and how full the bar over them is (0 to 1).
+const SET_ROLE: Addr = Addr(0x4bd_a630);
+const GUARD_STATE: Addr = Addr(0x4bc_d780);
+const RECOGNISE: Addr = Addr(0x4bd_3b60);
+const AWARE: Addr = Addr(0x4bc_6bd0);
+const SUSPICION: Addr = Addr(0x450_20c0);
+const ANY_SUSPICIOUS: Addr = Addr(0x44f_c8b0);
+/// The meter in the middle of the game's HUD.
+const METER_VISIBLE: Addr = Addr(0x44c_d6e0);
+const METER_VALUE: Addr = Addr(0x44c_d690);
 const HURRY: u64 = 0x10_003c;
 const SPEED: f32 = 15.0;
 const FAST: f32 = 32.0;
@@ -318,6 +336,12 @@ const SEES_GUN: f32 = 35.0;
 const SEES_GUN_DRIVES: f32 = 50.0;
 /// One with a gun starts it when he comes this near with his in hand.
 const PICKS_FIGHT: f32 = 18.0;
+/// From how far they begin to notice one with a gun in hand, and from how
+/// near they do without a clear view.
+const NOTICES: f32 = 25.0;
+const FEELS: f32 = 4.0;
+/// They are made guards this near.
+const GUARD_AT: f32 = 70.0;
 /// Hands stay up while it points at them, this long at most.
 const HANDS_MS: u64 = 8_000;
 /// How often one is made anew to look like the picture, if they cannot be
@@ -497,6 +521,32 @@ struct Run {
     inside: bool,
     outside: bool,
     by: Option<u64>,
+    /// How far the attack orders got (`tell`); whether the game was told that
+    /// they are a guard; how sure they are of him.
+    tells: u8,
+    guard: bool,
+    bar: Bar,
+}
+
+/// How sure they are that he comes for them: full, and they attack.
+#[derive(Clone, Copy, Default)]
+struct Bar {
+    full: f32,
+    /// Looked at last, and written to the log last (when, what).
+    at: u64,
+    logged: u64,
+    was: (i32, i32),
+    /// The game's own over them has moved: ours is not shown then.
+    games: bool,
+}
+
+impl Bar {
+    /// `d` metres off, seen or not, `dt` seconds on: about three seconds at
+    /// the edge of a fight, one right before them.
+    fn step(&mut self, seen: bool, d: f32, dt: f32) {
+        let takes = 1.0 + 2.0 * ((d - FEELS) / (PICKS_FIGHT - FEELS)).max(0.0);
+        self.full = (self.full + if seen && d < NOTICES { dt / takes } else { -dt / 5.0 }).clamp(0.0, 1.0);
+    }
 }
 
 /// A bodyguard of the target.
@@ -507,6 +557,10 @@ struct Mate {
     /// In their car.
     rides: bool,
     told: u64,
+    tells: u8,
+    guard: bool,
+    /// Stands in a pose.
+    stood: bool,
     over: bool,
     /// In the log last: in combat, with what.
     shown: (bool, u32),
@@ -531,7 +585,19 @@ impl Run {
             id: o.id, stage: Stage::Away { near: None, look: 0 }, ped: [0; 2], car: [0; 2], at: home(o), made: 0, drives: false, to: [0.0; 3], spot: [0.0; 3], spot_at: 0, whole: 1, car_whole: 1,
             limp: None, scared: None, told: 0, lost: None, tries: 0, doing: Doing::default(),
             look: Look::Want, dressed: 0, crew: Vec::new(), crew_at: 0, crew_fails: 0, stale: Vec::new(), rolls: 0, aimed: 0, hands: None, seated: false, way: None, jams: 0,
-            looks: 0, rooms: 0, inside: false, outside: false, by: None,
+            looks: 0, rooms: 0, inside: false, outside: false, by: None, tells: 0, guard: false, bar: Bar::default(),
+        }
+    }
+
+    /// What the meter on the HUD shows of them, if anything.
+    fn meter(&self, now: u64) -> Option<f32> {
+        if !matches!(self.stage, Stage::There) || self.bar.games || self.bar.full <= 0.0 {
+            return None;
+        }
+        match self.scared {
+            None => Some(self.bar.full),
+            // (A moment full, then it is a fight.)
+            Some(t) => (now < t + 1_000).then_some(1.0),
         }
     }
 }
@@ -576,11 +642,13 @@ struct State {
     bad: Vec<usize>,
     said: Option<(String, u64)>,
     maker: u64,
+    /// What the HUD's meter shows because of us.
+    meter: Option<f32>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     kept: Kept { offers: Vec::new(), next: 0, last_id: 0, done: [0; 4], top: 0, used: [0; N], rest: [0; N], renew: false },
-    generation: 0, epoch: 0, next: 0, page: 0, dice: 0x2545_f491, pos: [0.0; 3], run: None, ends: Vec::new(), left: Vec::new(), bad: Vec::new(), said: None, maker: 0,
+    generation: 0, epoch: 0, next: 0, page: 0, dice: 0x2545_f491, pos: [0.0; 3], run: None, ends: Vec::new(), left: Vec::new(), bad: Vec::new(), said: None, maker: 0, meter: None,
 });
 
 fn state() -> MutexGuard<'static, State> {
@@ -888,9 +956,10 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
     if now < s.next || !modsave::ready() {
         return;
     }
-    s.next = now + 200;
+    s.next = now + if s.meter.is_some() { 100 } else { 200 };
     // SAFETY: by contract, throughout.
     unsafe {
+        meter(image, s, now);
         let epoch = crate::shopclock::epoch(image);
         if epoch <= 0 || crate::shopclock::standing() {
             return;
@@ -919,6 +988,27 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         s.page = now + 600;
         hitlist::publish(s.view());
     }
+}
+
+/// The game's own meter on the HUD, while someone notices him and the game
+/// shows nothing over them. Only touched for that: missions use it too.
+///
+/// # Safety
+/// On the hook's script thread.
+unsafe fn meter(image: usize, s: &mut State, now: u64) {
+    let want = s.run.as_ref().and_then(|r| r.meter(now));
+    if want == s.meter || image + METER_VISIBLE == 0 || image + METER_VALUE == 0 {
+        return;
+    }
+    // SAFETY: by contract.
+    unsafe {
+        call(image + METER_VALUE, &[u64::from(want.unwrap_or(0.0).to_bits())]);
+        if want.is_some() != s.meter.is_some() {
+            call(image + METER_VISIBLE, &[u64::from(want.is_some())]);
+            tracing::info!("hits: bar: the HUD's meter {}", if want.is_some() { "on" } else { "off" });
+        }
+    }
+    s.meter = want;
 }
 
 /// What each wears in their picture: the game's outfit, the head, and every
@@ -1175,6 +1265,7 @@ unsafe fn let_go(image: usize, mut r: Run, left: &mut Vec<Left>, now: u64) {
         if there(image, r.ped) && !r.drives {
             let [a, b] = r.ped;
             // (One who was after him gives up for good.)
+            off_guard(image, r.ped, &mut r.guard);
             call(image + BLOCK_EVENTS, &[a, b, u64::from(r.scared.is_some())]);
             call(image + CLEAR_TASKS, &[a, b, 1, 0]);
             call(image + WANDER, &[a, b, u64::from(10.0f32.to_bits()), 10]);
@@ -1406,6 +1497,7 @@ unsafe fn step(image: usize, maker: super::Maker, me: Entity, him: Pos, o: &Offe
                 (r.made, r.whole, r.stage, r.to) = (now, call(image + HEALTH, &e)[0] as i32, Stage::There, [0.0; 3]);
                 (r.spot, r.spot_at, r.scared, r.limp, r.lost, r.told) = (r.at, now, None, None, None, 0);
                 (r.aimed, r.hands, r.seated, r.way, r.jams, r.by) = (0, None, false, None, 0, None);
+                (r.tells, r.guard, r.bar) = (0, false, Bar::default());
                 if o.level() == TOP {
                     armour(image, e);
                     r.whole = call(image + HEALTH, &e)[0] as i32;
@@ -1580,12 +1672,13 @@ unsafe fn lives(image: usize, maker: super::Maker, me: Entity, him: Pos, o: &Off
             let shots = far < HEARS && yes(IS_SHOOTING, &[me[0], me[1]]);
             let runs = !r.drives && far < 80.0 && (yes(FLEEING, &[a, b]) || yes(INTIMIDATED, &[a, b]));
             // (Twice in a row: not one he only swings over.)
-            // One with a gun of their own does not wait for that.
-            let near = o.armed() && !r.drives && far < PICKS_FIGHT && yes(IS_ARMED, &[me[0], me[1], 6]) && call(image + HELD_WEAPON, &me)[0] as u32 != 0;
-            r.aimed = if near || gun_on(image, r, far) { r.aimed.saturating_add(1) } else { 0 };
+            r.aimed = if gun_on(image, r, far) { r.aimed.saturating_add(1) } else { 0 };
             let gun = r.aimed >= 2;
-            if health < r.whole || car || shots || runs || gun || hit {
-                tracing::info!("hits: {} knows, {far:.0} m from him (health {health} of {}, car hit {car}, shots {shots}, runs {runs}, gun {gun}, guard hit {hit})", p.file, r.whole);
+            // One with a gun of their own does not wait for that.
+            let sure = o.armed() && !r.drives && notices(image, me, r, far, now);
+            let at_him = o.armed() && !r.drives && far < GUARD_AT && yes(IN_COMBAT, &[a, b, me[0], me[1]]);
+            if health < r.whole || car || shots || runs || gun || hit || sure || at_him {
+                tracing::info!("hits: {} knows, {far:.0} m from him (health {health} of {}, car hit {car}, shots {shots}, runs {runs}, gun {gun}, guard hit {hit}, bar full {sure}, fights by itself {at_him})", p.file, r.whole);
                 r.scared = Some(now);
                 (r.told, r.to, r.spot, r.spot_at) = (0, [0.0; 3], r.at, now);
                 // Some freeze with their hands up, others run at once.
@@ -1635,7 +1728,7 @@ unsafe fn lives(image: usize, maker: super::Maker, me: Entity, him: Pos, o: &Off
             }
             drives(image, him, o, r, dice, now);
         } else if r.scared.is_some() && o.armed() {
-            fights(image, me, r, now);
+            fights(image, me, o.how == How::Stand, r, now);
         } else if r.scared.is_some() {
             runs(image, him, r, now);
         } else if o.how == How::Stand {
@@ -1836,7 +1929,7 @@ unsafe fn crew(image: usize, maker: super::Maker, me: Entity, o: &Offer, r: &mut
             let model = GUARD_MODELS.iter().cycle().skip((o.id as usize + r.crew.len()) % 3).take(3).map(|m| mm3(m)).find(|&m| call(image + IS_MODEL_IN_CDIMAGE, &[m])[0] & 0xff != 0);
             let side = if r.drives { 3.0 } else { 1.0 };
             match model.and_then(|m| staff::ask(image, maker, m, [r.at[0] + by[0] * side, r.at[1] + by[1] * side, r.at[2] + 0.3, 0.0])) {
-                Some((task, pin)) => r.crew.push(Mate { ped: [0; 2], making: Some((task, pin, now)), whole: 1, rides: false, told: 0, over: false, shown: (false, 1) }),
+                Some((task, pin)) => r.crew.push(Mate { ped: [0; 2], making: Some((task, pin, now)), whole: 1, rides: false, told: 0, tells: 0, guard: false, stood: false, over: false, shown: (false, 1) }),
                 None => r.crew_fails += 1,
             }
         }
@@ -1861,6 +1954,7 @@ unsafe fn crew(image: usize, maker: super::Maker, me: Entity, o: &Offer, r: &mut
                     call(image + COMBAT_ATTR, &[a, b, 75, 0]);
                     call(image + INTO_VEHICLE, &[a, b, r.car[0], r.car[1], k as u64]);
                 } else if o.how == How::Stand {
+                    m.stood = true;
                     call(image + staff::SCENARIO_IN_PLACE, &[a, b, POSE, 0, 1, 0, f(-1.0), 0]);
                 }
                 tracing::info!("hits: bodyguard {} of {most} is there, rides {}", k + 1, m.rides);
@@ -1915,6 +2009,7 @@ unsafe fn attacks(image: usize, me: Entity, m: &mut Mate, drives: bool, now: u64
             return;
         }
         m.told = now;
+        off_guard(image, m.ped, &mut m.guard);
         call(image + SET_REL, &[a, b, ENEMY]);
         call(image + REL_BETWEEN, &[5, ENEMY, ALLY]);
         let at_it = image + IN_COMBAT != 0 && call(image + IN_COMBAT, &[a, b, me[0], me[1]])[0] & 0xff != 0;
@@ -1922,11 +2017,15 @@ unsafe fn attacks(image: usize, me: Entity, m: &mut Mate, drives: bool, now: u64
             let (held, gun) = super::guards::draws(image, m.ped);
             if m.shown != (at_it, held) {
                 m.shown = (at_it, held);
-                tracing::info!("hits: a bodyguard fights: in combat {at_it}, held {held:08x}, best {gun:08x}");
+                tracing::info!("hits: a bodyguard fights: in combat {at_it}, held {held:08x}, best {gun:08x}, order {}", m.tells);
             }
         }
-        if !at_it {
+        if at_it {
+            m.tells = 1;
+        } else if m.rides {
             call(image + COMBAT_PED, &[a, b, me[0], me[1], 0, 0, u64::from(u32::MAX), 0]);
+        } else {
+            m.told = now - 1_500 + tell(image, me, m.ped, m.stood, &mut m.tells);
         }
     }
 }
@@ -1950,6 +2049,7 @@ unsafe fn disband(image: usize, me: Entity, r: &mut Run, fight: bool, now: u64) 
                     }
                     attacks(image, me, &mut m, false, now);
                 } else if !m.rides {
+                    off_guard(image, m.ped, &mut m.guard);
                     call(image + CLEAR_TASKS, &[a, b, 1, 0]);
                     call(image + WANDER, &[a, b, u64::from(10.0f32.to_bits()), 10]);
                 }
@@ -2010,11 +2110,156 @@ unsafe fn tough(image: usize, [a, b]: Entity) {
     }
 }
 
+/// What an attack order does next.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Order {
+    /// Out of whatever they are at; the fight comes a moment later.
+    Clear,
+    Fight,
+    /// The same by whom they hate, without a clear view.
+    Hated,
+}
+
+/// The next order for one who is not in combat: out of the pose first, then
+/// at him, then both once more in another way.
+fn order(stood: bool, tells: &mut u8) -> Order {
+    if *tells == 0 && !stood {
+        *tells = 1;
+    }
+    let (now, next) = match *tells {
+        0 => (Order::Clear, 1),
+        1 => (Order::Fight, 2),
+        2 => (Order::Clear, 3),
+        3 => (Order::Hated, 4),
+        _ => (Order::Clear, 1),
+    };
+    *tells = next;
+    now
+}
+
+/// One on foot, not in combat, is told once more. How many milliseconds that
+/// takes before the next look.
+///
+/// # Safety
+/// As `maker_tick`; they exist.
+unsafe fn tell(image: usize, me: Entity, [a, b]: Entity, stood: bool, tells: &mut u8) -> u64 {
+    let what = order(stood, tells);
+    // SAFETY: by contract, throughout.
+    unsafe {
+        let poses = call(image + staff::USING_SCENARIO, &[a, b, 0])[0] & 0xff != 0;
+        tracing::info!("hits: order {what:?}, in a pose {poses}");
+        match what {
+            Order::Clear => {
+                if image + SCENARIO_EXIT != 0 {
+                    call(image + SCENARIO_EXIT, &[a, b]);
+                }
+                if (stood || poses) && image + CLEAR_NOW != 0 {
+                    call(image + CLEAR_NOW, &[a, b, 0, 0]);
+                } else {
+                    call(image + CLEAR_TASKS, &[a, b, 1, 0]);
+                }
+                300
+            }
+            Order::Hated if image + COMBAT_HATED != 0 => {
+                call(image + COMBAT_HATED, &[a, b, u64::from(80.0f32.to_bits())]);
+                1_500
+            }
+            _ => {
+                call(image + COMBAT_PED, &[a, b, me[0], me[1], 0, 0, u64::from(u32::MAX), 0]);
+                1_500
+            }
+        }
+    }
+}
+
+/// Made a guard as the game's missions make theirs, so that the game itself
+/// shows how sure they are of him.
+///
+/// # Safety
+/// As `maker_tick`; they exist.
+unsafe fn on_guard(image: usize, me: Entity, [a, b]: Entity, guard: &mut bool) {
+    if *guard || image + SET_ROLE == 0 || image + RECOGNISE == 0 {
+        return;
+    }
+    *guard = true;
+    // SAFETY: by contract, throughout.
+    unsafe {
+        call(image + SET_ROLE, &[a, b, 3, 0]);
+        call(image + RECOGNISE, &[a, b, me[0], me[1]]);
+        // (Their own senses count; `tough` keeps them from running.)
+        call(image + BLOCK_EVENTS, &[a, b, 0]);
+        tracing::info!("hits: bar: on guard, state {}", if image + GUARD_STATE != 0 { call(image + GUARD_STATE, &[a, b])[0] as i32 } else { -1 });
+    }
+}
+
+/// No guard any more: ours to tell what to do.
+///
+/// # Safety
+/// As `maker_tick`; they exist.
+unsafe fn off_guard(image: usize, [a, b]: Entity, guard: &mut bool) {
+    if std::mem::take(guard) {
+        // SAFETY: by contract.
+        unsafe {
+            call(image + SET_ROLE, &[a, b, 0, 0]);
+            call(image + BLOCK_EVENTS, &[a, b, 1]);
+        }
+    }
+}
+
+/// How sure an armed one on foot and their bodyguards are of him: whether
+/// that is enough. The game's own measure counts as well as ours.
+///
+/// # Safety
+/// As `maker_tick`; the target exists.
+unsafe fn notices(image: usize, me: Entity, r: &mut Run, far: f32, now: u64) -> bool {
+    if now < r.bar.at + 200 {
+        return false;
+    }
+    let dt = (now - r.bar.at).min(400) as f32 / 1_000.0;
+    r.bar.at = now;
+    if far > GUARD_AT {
+        r.bar.full = 0.0;
+        return false;
+    }
+    // SAFETY: by contract, throughout.
+    unsafe {
+        let yes = |native: Addr, cells: &[u64]| image + native != 0 && call(image + native, cells)[0] & 0xff != 0;
+        on_guard(image, me, r.ped, &mut r.guard);
+        for m in r.crew.iter_mut().filter(|m| m.making.is_none() && !m.over && !m.rides && there(image, m.ped)) {
+            on_guard(image, me, m.ped, &mut m.guard);
+        }
+        let all: Vec<Entity> = [r.ped].into_iter().chain(r.crew.iter().filter(|m| m.guard && !m.over && there(image, m.ped)).map(|m| m.ped)).collect();
+        let level = |[a, b]: Entity| {
+            let v = if image + SUSPICION != 0 { f32::from_bits(call(image + SUSPICION, &[a, b])[0] as u32) } else { 0.0 };
+            if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
+        };
+        let games = all.iter().map(|&e| level(e)).fold(0.0, f32::max);
+        r.bar.games |= games > 0.0;
+        let gun = far < NOTICES && yes(IS_ARMED, &[me[0], me[1], 6]) && call(image + HELD_WEAPON, &me)[0] as u32 != 0;
+        let seen = gun && (far < FEELS || all.iter().any(|&[a, b]| yes(FACING, &[a, b, me[0], me[1], u64::from(100.0f32.to_bits())]) && yes(CLEAR_LOS, &[a, b, me[0], me[1], 1, 0])));
+        r.bar.step(seen, far, dt);
+        // (One line for every fifth of a bar, and one now and then beside them.)
+        let was = ((r.bar.full * 5.0) as i32, (games * 5.0) as i32);
+        if was != r.bar.was || far < NOTICES && now >= r.bar.logged + 5_000 {
+            (r.bar.was, r.bar.logged) = (was, now);
+            let [a, b] = r.ped;
+            tracing::info!(
+                "hits: bar: ours {:.2}, the game's {games:.2}, {far:.0} m, gun in hand {gun}, seen {seen}, aware {}, anyone suspicious {}, state {}",
+                r.bar.full,
+                yes(AWARE, &[a, b, me[0], me[1]]),
+                yes(ANY_SUSPICIOUS, &[0]),
+                if image + GUARD_STATE != 0 { call(image + GUARD_STATE, &[a, b])[0] as i32 } else { -1 }
+            );
+        }
+        r.bar.full >= 1.0 || games >= 1.0
+    }
+}
+
 /// One with a gun: as the robbers of shopraid.rs.
 ///
 /// # Safety
 /// As `maker_tick`; they exist.
-unsafe fn fights(image: usize, me: Entity, r: &mut Run, now: u64) {
+unsafe fn fights(image: usize, me: Entity, stood: bool, r: &mut Run, now: u64) {
     if r.told != 0 && now < r.told + 1_500 {
         return;
     }
@@ -2022,6 +2267,8 @@ unsafe fn fights(image: usize, me: Entity, r: &mut Run, now: u64) {
     // SAFETY: by contract, throughout.
     unsafe {
         if r.told == 0 {
+            off_guard(image, r.ped, &mut r.guard);
+            r.tells = 0;
             call(image + BLOCK_EVENTS, &[a, b, 1]);
             call(image + CLEAR_TASKS, &[a, b, 1, 0]);
             call(image + SET_REL, &[a, b, ENEMY]);
@@ -2034,16 +2281,12 @@ unsafe fn fights(image: usize, me: Entity, r: &mut Run, now: u64) {
             let (held, gun) = super::guards::draws(image, r.ped);
             tracing::info!("hits: fights: in combat {at_it}, held {held:08x}, best {gun:08x}, flees {}, {:.0?}", call(image + FLEEING, &[a, b])[0] & 0xff != 0, r.at);
             if at_it {
-                r.told = now;
+                (r.told, r.tells) = (now, 1);
                 return;
             }
-            if call(image + FLEEING, &[a, b])[0] & 0xff != 0 {
-                call(image + CLEAR_TASKS, &[a, b, 1, 0]);
-            }
         }
-        call(image + COMBAT_PED, &[a, b, me[0], me[1], 0, 0, u64::from(u32::MAX), 0]);
+        r.told = now - 1_500 + tell(image, me, r.ped, stood, &mut r.tells);
     }
-    r.told = now;
 }
 
 /// One without: the game has them run by itself; if it does not, they are
@@ -2092,7 +2335,7 @@ mod tests {
 
     fn fresh() -> State {
         State {
-            kept: Kept::default(), generation: 0, epoch: 1_000_000, next: 0, page: 0, dice: 77, pos: [0.0; 3], run: None, ends: Vec::new(), left: Vec::new(), bad: Vec::new(), said: None, maker: 0,
+            kept: Kept::default(), generation: 0, epoch: 1_000_000, next: 0, page: 0, dice: 77, pos: [0.0; 3], run: None, ends: Vec::new(), left: Vec::new(), bad: Vec::new(), said: None, maker: 0, meter: None,
         }
     }
 
@@ -2139,6 +2382,31 @@ mod tests {
         s.epoch = 5_000;
         s.clock(0);
         assert!(s.kept.rest.iter().all(|&r| r <= 5_000 + 2 * RESTS * 60) && s.kept.offers.iter().all(|x| x.until <= 5_000 + STAYS * 60));
+    }
+
+    #[test]
+    fn one_in_a_pose_is_taken_out_of_it_before_the_fight() {
+        let mut t = 0;
+        let all: Vec<Order> = (0..6).map(|_| order(true, &mut t)).collect();
+        assert_eq!(all, [Order::Clear, Order::Fight, Order::Clear, Order::Hated, Order::Clear, Order::Fight]);
+        // One who walks fights at once, as before.
+        assert_eq!(order(false, &mut 0), Order::Fight);
+    }
+
+    #[test]
+    fn the_bar_fills_while_they_see_him_and_empties_after() {
+        let secs = |d: f32| {
+            let mut b = Bar::default();
+            (1..100).find(|_| { b.step(true, d, 0.2); b.full >= 1.0 }).map_or(99.0, |n| n as f32 * 0.2)
+        };
+        assert!((0.8..1.5).contains(&secs(2.0)), "{}", secs(2.0));
+        assert!((2.6..3.5).contains(&secs(18.0)), "{}", secs(18.0));
+        assert_eq!(secs(NOTICES + 1.0), 99.0);
+        let mut b = Bar { full: 0.8, ..Bar::default() };
+        for _ in 0..25 {
+            b.step(false, 5.0, 0.2);
+        }
+        assert_eq!(b.full, 0.0);
     }
 
     #[test]

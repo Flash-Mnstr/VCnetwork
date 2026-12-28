@@ -104,8 +104,6 @@ use crate::shop::call;
 #[path = "shopdoors.rs"]
 pub(crate) mod doors;
 
-/// The stretch goals' feasibility tests (vehicles, peds, attaching; off
-/// unless LARP_STRETCH is set).
 #[path = "shopislandclear.rs"]
 pub(crate) mod islandclear;
 #[path = "shopislandcouriers.rs"]
@@ -120,17 +118,11 @@ mod islandvault;
 mod islandsecurity;
 #[path = "shopislandgym.rs"]
 pub(crate) mod islandgym;
-#[path = "shopstretch.rs"]
-mod stretch;
 #[path = "shoppalmer.rs"]
 mod palmer;
 /// Yachts: delivery to a berth, the crew aboard (shopyacht.rs).
 #[path = "shopyacht.rs"]
 pub(crate) mod yacht;
-/// The cruise ship: sold, rigged on a hidden boat, its deck and helm
-/// (shopcruise.rs).
-#[path = "shopcruise.rs"]
-pub(crate) mod cruise;
 /// Home staff: a housekeeper in an owned home (shopstaff.rs).
 #[path = "shopstaff.rs"]
 pub(crate) mod staff;
@@ -1342,7 +1334,7 @@ extern "win64" fn script_native(context: *mut Context, handler: usize) {
     if !SCRIPT_TRACE_ON.load(Ordering::Relaxed) {
         call(context);
         // SAFETY: on this game's script, after the original native.
-        unsafe { ship_poll(handler) };
+        unsafe { frame_poll(handler) };
         return;
     }
     let world = larp_hle::settings::shop::world_ms().unwrap_or(0);
@@ -1407,7 +1399,7 @@ fn script_stub(callback: usize) -> Vec<u8> {
     v
 }
 
-/// The voyages' stub on Linux: vzeroupper; sub rsp, 0x28; call r15;
+/// The frame reads' stub on Linux: vzeroupper; sub rsp, 0x28; call r15;
 /// mov rcx, r15; mov rax, script_polled; call rax; add rsp, 0x28; ret.
 /// The stub lies beside the title's code and calls the native itself: a call
 /// from this library would not count as the title's own (larp_loader::pengvin::Gate),
@@ -1423,7 +1415,7 @@ fn poll_stub(callback: usize) -> Vec<u8> {
 #[cfg(target_os = "linux")]
 extern "win64" fn script_polled(handler: usize) {
     // SAFETY: on this game's script, after the original native.
-    unsafe { ship_poll(handler) };
+    unsafe { frame_poll(handler) };
 }
 
 thread_local! {
@@ -1474,18 +1466,13 @@ unsafe fn observe_with(image: usize, stub: &[u8]) -> Result<(), String> {
     }
     // SAFETY: same adapter and call convention as the script observer.
     unsafe { larp_loader::call_stub(site, &SCRIPT_CALL_OLD, stub) }.map_err(|e| e.to_string())?;
-    let _ = SHIP_READS.set(ShipReads {
-        image,
-        regular: stretch::movement_reads(image),
-        stops: stretch::stop_reads(image),
-        voyage: stretch::voyage_reads(image),
-    });
+    let _ = FRAME_READS.set((image, entity_reads(image)));
     Ok(())
 }
 
 // The shared phone path already owns this observer when VISE is present.
 // Otherwise use the existing script callback, only on a supported build.
-pub(crate) fn observe_voyages(image: usize) {
+pub(crate) fn observe_frames(image: usize) {
     if SCRIPT_TRACE_ON.load(Ordering::Relaxed) || switch("LARP_SCRIPT_TRACE").is_some() { return; }
     // SAFETY: called during the shop's startup, before scripts run.
     #[cfg(target_os = "linux")]
@@ -1493,8 +1480,8 @@ pub(crate) fn observe_voyages(image: usize) {
     #[cfg(not(target_os = "linux"))]
     let placed = unsafe { observe_scripts(image, script_native as *const () as usize) };
     match placed {
-        Ok(()) => tracing::info!("cruise: extra script updates available"),
-        Err(e) => tracing::info!("cruise: using ordinary script updates ({e})"),
+        Ok(()) => tracing::info!("rooms: extra script updates available"),
+        Err(e) => tracing::info!("rooms: using ordinary script updates ({e})"),
     }
 }
 
@@ -1735,11 +1722,6 @@ pub(crate) fn vehicle_within(image: usize, at: [f32; 3], r: f32) -> Option<bool>
     if IN_ROOM.load(Ordering::Relaxed) {
         return Some(false);
     }
-    // (Nor on the docked cruise ship's decks: the helipad's helicopter made its
-    // lift line a plain one, run 793.)
-    if cruise::below() {
-        return Some(false);
-    }
     read_u64(image + VEHICLE_POOL_OWNER).and_then(|o| pool_from(VEHICLE_POOL_OWNER.0, o as usize))?;
     // (Not the yachts: he stands on one beside the bartender, and their line
     // must be the game's prompt: lead's check of run 667 frame 8824.)
@@ -1794,13 +1776,10 @@ pub(crate) fn near(image: usize, at: [f32; 3], radius: f32, why: &str) {
     if POOLS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
         census(image);
     }
-    near_pool(image, at, radius, why, false);
+    near_pool(image, at, radius, why);
 }
 
-// Test-only census. Sample the whole oriented hull at each streaming location.
-// An origin inside the margin might still belong to the pier or to a visitor.
-fn near_pool(image: usize, at: [f32; 3], radius: f32, why: &str, ship: bool) {
-    let mut omitted = 0usize;
+fn near_pool(image: usize, at: [f32; 3], radius: f32, why: &str) {
     let pools = POOLS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut counts: HashMap<(u8, u64), (u32, [f32; 3])> = HashMap::new();
     let mut lines = 0;
@@ -1822,20 +1801,9 @@ fn near_pool(image: usize, at: [f32; 3], radius: f32, why: &str, ship: bool) {
             let arch = u64_at(&b, 0x20) as usize;
             let key = read_u64(arch + 0x60).unwrap_or(0);
             let kind = b.get(0x30).copied().unwrap_or(0);
-            if ship {
-                let (dx, dy) = (pos[0] - at[0], pos[1] - at[1]);
-                if (-0.9659258 * dx + 0.258819 * dy).abs() > 165.0
-                    || (0.258819 * dx + 0.9659258 * dy).abs() > 28.0
-                    || !(-9.0..=70.0).contains(&pos[2])
-                {
-                    continue;
-                }
-            }
             let c = counts.entry((kind, key)).or_insert((0, pos));
             c.0 += 1;
-            if ship && lines >= 30_000 {
-                omitted += 1;
-            } else if ship || (lines < 3000 && !matches!(kind, 9 | 10 | 12 | 13)) {
+            if lines < 3000 && !matches!(kind, 9 | 10 | 12 | 13) {
                 lines += 1;
                 tracing::info!(
                     "rooms near ({why}): pool title+{:#x} #{i} type {kind} vt title+{:#x} model {key:#x} at ({:.2} {:.2} {:.2}) {:.1} m | +0x40 {}",
@@ -1852,9 +1820,7 @@ fn near_pool(image: usize, at: [f32; 3], radius: f32, why: &str, ship: bool) {
     }
     let mut list: Vec<_> = counts.into_iter().collect();
     list.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
-    if ship {
-        tracing::info!("ship census: {why} recorded {lines} omitted {omitted}");
-    } else if let Some(((_, key), _)) = list.iter().find(|((kind, key), _)| *kind == 4 && *key != 0) {
+    if let Some(((_, key), _)) = list.iter().find(|((kind, key), _)| *kind == 4 && *key != 0) {
         NEAR_MODEL.store(*key, Ordering::Relaxed);
     }
     tracing::info!(
@@ -1862,73 +1828,6 @@ fn near_pool(image: usize, at: [f32; 3], radius: f32, why: &str, ship: bool) {
         list.len(),
         list.iter().take(80).map(|((k, m), (n, p))| format!("{k}:{m:#x} x{n} ({:.1} {:.1} {:.1})", p[0], p[1], p[2])).collect::<Vec<_>>().join(", ")
     );
-}
-
-// Local dock survey, only enabled by the offline collision test. Rows are 0.5 m
-// apart in the same boat frame as the fixture inventory. Height is centimetres
-// relative to the selected surface. Hits above the target flag obstructions.
-unsafe fn ship_collision_scan(image: usize, world: u64) {
-    static ROW: AtomicU64 = AtomicU64::new(0);
-    // World second, label, forward limits in metres, reference height.
-    let passes = [
-        (21, "stern", -180, -78, 36.76),
-        (29, "sun", -175, -53, 39.76),
-        (38, "pool", -175, -110, 37.86),
-        (51, "mid", -86, 18, 36.76),
-        (59, "fore", 8, 105, 36.76),
-        (67, "theatre", -16, 86, 33.76),
-        (75, "upper", -60, 85, 39.76),
-        (91, "approach", 48, 142, 15.76),
-        (99, "pad", 73, 142, 18.32),
-        (111, "cabins", 20, 95, 9.53),
-        (123, "lobby", -156, -76, 9.53),
-        (130, "passage", -140, -63, 6.43),
-    ];
-    let mut done = ROW.load(Ordering::Relaxed);
-    let Some(&(at, area, first, last, z)) = passes.get((done >> 32) as usize) else { return };
-    if world < at * 1000 { return; }
-    let mut index = done as i32;
-    for _ in 0..4 {
-        let f = first as f32 + 0.5 * index as f32;
-        let mut row = String::with_capacity(321);
-        for col in -32..=74 {
-            let r = col as f32 * 0.5;
-            let x = 331.25 - 0.9659258 * (f + 34.) + 0.258819 * (r - 8.);
-            let y = -289.47 + 0.258819 * (f + 34.) + 0.9659258 * (r - 8.);
-            // Static map only. The second test crosses the cell at shin and
-            // chest level so a thin rail cannot disappear between two nodes.
-            let floor = unsafe { ray(image, [x, y, z + 1.90], [x, y, z - 0.65], 1) };
-            if let Some((_, hit)) = floor.filter(|(_, hit)| hit[2].is_finite()) {
-                let dz = (hit[2] - z) * 100.;
-                let mut clear = dz.abs() <= 38.;
-                if clear {
-                    for h in [hit[2] + 0.39, hit[2] + 1.14] {
-                        for (dx, dy) in [(0.41, 0.11), (-0.11, 0.41)] {
-                            if unsafe { ray(image, [x-dx, y-dy, h], [x+dx, y+dy, h], 1) }.is_some() {
-                                clear = false;
-                                break;
-                            }
-                        }
-                        if !clear { break; }
-                    }
-                }
-                let code = (dz.round() as i32 + 80).clamp(0, 300) + if clear { 0 } else { 512 };
-                use std::fmt::Write;
-                let _ = write!(row, "{code:03x}");
-            } else {
-                row.push_str("...");
-            }
-        }
-        tracing::info!("ship surface: {area} {f:.1} {z:.2} {row}");
-        index += 1;
-        done += 1;
-        if index > 2 * (last - first) {
-            tracing::info!("ship surface: finished {area} {index} rows world {world}");
-            done = ((done >> 32) + 1) << 32;
-            break;
-        }
-    }
-    ROW.store(done, Ordering::Relaxed);
 }
 
 /// The set hashes of an interior, quietly (for `auto`).
@@ -2388,6 +2287,8 @@ pub(crate) const FIXTURES_SOLD: bool = true;
 
 /// The groups (bit = place in the list; new groups only at the end, the
 /// saved flags keep their bits). "bed" is never switched off.
+// (The "ship:" ones were the cruise ship's: their bits stay taken, a save's
+// flags are by place in this list.)
 pub(crate) const FIXTURE_GROUPS: [&str; 23] = ["bed", "fridge", "shower", "workout:kettlebell", "workout:bench", "workout:treadmill", "snacks", "workout:kettlebell2", "tv", "wardrobe", "decor", "garage:storage", "garage:tools", "garage:bench", "staff", "ship:suite", "ship:gym", "ship:crew", "staff:cook", "staff:butler", "ship:security", "ship:party", "ship:stash"];
 
 /// Packs no home had before they were sold: off by default, also in a home
@@ -2614,6 +2515,14 @@ pub(crate) fn fixture_save_lines() -> Vec<String> {
     FIXTURE_FLAGS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(h, f)| format!("f {h:08x} {f:x} {known:x}")).collect()
 }
 
+/// Whether this save has a line of the home's flags: it was bought here once.
+pub(crate) fn furnished(home: u32) -> bool {
+    FIXTURE_FLAGS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|f| f.0 == home)
+}
+
+/// The cruise ship's key, sold until 2026-12-28: a line of hers is passed over.
+const CRUISE_SHIP: u32 = 0x4352_5553;
+
 /// The flags of a save read (no line: the default for every home).
 pub(crate) fn fixture_restore(lines: &[String]) {
     *GYM.lock().unwrap_or_else(|e| e.into_inner()) = Gym::default();
@@ -2622,6 +2531,9 @@ pub(crate) fn fixture_restore(lines: &[String]) {
         f.clear();
         for w in crate::modsave::tagged(lines, "f") {
             if let (Some(h), Some(v)) = (w.first().and_then(|h| u32::from_str_radix(h, 16).ok()), w.get(1).and_then(|v| u32::from_str_radix(v, 16).ok())) {
+                if h == CRUISE_SHIP {
+                    continue;
+                }
                 let known = w.get(2).and_then(|k| u32::from_str_radix(k, 16).ok()).unwrap_or_else(|| legacy_known(h, v));
                 f.push((h, fixture_merge(h, v, known)));
             }
@@ -2667,9 +2579,6 @@ fn sync_extras(image: usize, s: &mut Rooms, pos: [f32; 3], now: u64) {
         }
     }
     let mut active: Vec<u32> = home.into_iter().collect();
-    // The cruise ship's packs (gym, terrace) while he is in its rooms (run
-    // 692: the sun deck's room was made with none of its grouped props).
-    active.extend(cruise::extras_home());
     let near: Vec<u32> = SITES.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|x| ((x.1[0] - pos[0]).powi(2) + (x.1[1] - pos[1]).powi(2)).sqrt() < x.2).map(|x| x.0).collect();
     active.extend(near.iter().copied().filter(|k| Some(*k) != home));
     // An unsupported gym prop still exposes the game's interact prompt,
@@ -3136,49 +3045,33 @@ static OFF: AtomicBool = AtomicBool::new(false);
 static NEXT_MS: AtomicU64 = AtomicU64::new(0);
 
 // The title can skip PLAYER_PED_ID while still reading world entities.
-// Cover active voyages and island walks only. Never tick the shop or
-// create entities from this path. Both callers use the same frame ID.
-static SHIP_UNTIL: AtomicU64 = AtomicU64::new(0);
+// Cover island walks only. Never tick the shop or create entities from this
+// path. Both callers use the same frame ID.
+static FRAME_READS: std::sync::OnceLock<(usize, [usize; 8])> = std::sync::OnceLock::new();
 
-static STOP_READS_UNTIL: AtomicU64 = AtomicU64::new(0);
-struct ShipReads {
-    image: usize,
-    regular: [usize; 8],
-    stops: [usize; 7],
-    voyage: [usize; 12],
+pub(super) const GET_FRAME_COUNT: Addr = Addr(0x3e8_5700);
+
+/// The reads of an entity the title makes on nearly every frame.
+fn entity_reads(image: usize) -> [usize; 8] {
+    [GET_ENTITY_COORDS, DOES_ENTITY_EXIST, GET_ENTITY_HEADING, GET_ENTITY_MODEL,
+     Addr(0x3c0_a900), // GET_ENTITY_SPEED
+     GET_FRAME_COUNT,
+     Addr(0x3c0_e0a0), // IS_ENTITY_IN_WATER
+     GET_ENTITY_HEALTH].map(|read| image + read)
 }
-static SHIP_READS: std::sync::OnceLock<ShipReads> = std::sync::OnceLock::new();
 
 /// # Safety
 /// On the original game script thread, after its native handler returns.
-pub(crate) unsafe fn ship_poll(handler: usize) {
-    let until = SHIP_UNTIL.load(Ordering::Relaxed);
-    let courier = islandcouriers::active();
-    let extra = STOP_READS_UNTIL.load(Ordering::Relaxed);
-    if until == 0 && extra == 0 && !courier { return; }
-    let Some(reads) = SHIP_READS.get() else { return };
-    let image = reads.image;
-    if handler == 0 || OFF.load(Ordering::Relaxed) { return; }
-    let regular = reads.regular.contains(&handler);
-    // On a live voyage the engine can skip every ordinary entity read
-    // for a frame. Use the same passive callbacks as a planted passenger,
-    // even on native floors. rig_frame still accepts each frame ID once.
-    let voyage_only = !regular && !reads.stops.contains(&handler);
-    if voyage_only && (until == 0 || !reads.voyage.contains(&handler)) { return; }
-    let Some(start) = STARTED.get() else { return };
-    let now = start.elapsed().as_millis() as u64;
-    if extra != 0 && now > extra {
-        let _ = STOP_READS_UNTIL.compare_exchange(extra, 0, Ordering::Relaxed, Ordering::Relaxed);
+pub(crate) unsafe fn frame_poll(handler: usize) {
+    if !islandcouriers::active() {
+        return;
     }
-    if courier && regular {
-        unsafe { islandcouriers::frame(image, now) };
+    let (Some(&(image, reads)), Some(start)) = (FRAME_READS.get(), STARTED.get()) else { return };
+    if handler == 0 || OFF.load(Ordering::Relaxed) || !reads.contains(&handler) {
+        return;
     }
-    if now <= until || (!voyage_only && now <= extra) {
-        unsafe { stretch::rig_frame(image, now, true) };
-    } else if until != 0 {
-        // A new voyage may already have refreshed the deadline.
-        let _ = SHIP_UNTIL.compare_exchange(until, 0, Ordering::Relaxed, Ordering::Relaxed);
-    }
+    // SAFETY: by contract.
+    unsafe { islandcouriers::frame(image, start.elapsed().as_millis() as u64) };
 }
 
 /// On every call of the shop's PLAYER_PED_ID hook (a script thread, inside
@@ -3202,11 +3095,8 @@ pub(crate) fn tick(image: usize, handler: usize) {
             seen.insert(thread, (script, now, now));
         }
     }
-    // The cruise ship rig's ship follows its boat on every call (shopstretch.rs).
-    // SAFETY: on the hook's script thread inside a native call.
-    unsafe { stretch::rig_frame(image, now, false) };
     // The hands animate faster than the 100 ms room scan.
-    // SAFETY: the same live script callback as the ship rig.
+    // SAFETY: on the hook's script thread inside a native call.
     unsafe { gymmotion::frame(image, now) };
     unsafe { islandcouriers::frame(image, now) };
     // The lot test's walk (shoplottest.rs; nothing without LARP_LOT_TEST).
@@ -3382,15 +3272,6 @@ pub(crate) fn cancel_prepare(key: u32) {
     let mut prep = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
     if prep.is_some_and(|(i, _)| table().get(i).and_then(|r| r.home) == Some(key)) {
         *prep = None;
-    }
-}
-
-/// For shopcruise.rs: room `name` of the table is to be made now (the cruise
-/// ship's rooms share one home key, so they are asked for by name).
-pub(crate) fn prepare_room(name: &str) {
-    if let Some(i) = table().iter().position(|r| r.name == name) {
-        *PREPARE.lock().unwrap_or_else(|e| e.into_inner()) = Some((i, None));
-        tracing::info!("rooms: {name} to be made (cruise ship)");
     }
 }
 
@@ -4456,8 +4337,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                     tracing::info!("gym probe: navmesh regions all loaded {} (world {world})", call(image + ARE_ALL_NAVMESH_LOADED, &[])[0] & 0xff);
                 }
             }
-            // LARP_WALK_TO=<label>:<x>,<y>,<z>@<world s>|... (CRUISE-SHIP-REAL.md
-            // E4: do the docked ship's decks join on foot?): the player sent
+            // LARP_WALK_TO=<label>:<x>,<y>,<z>@<world s>|... (a test): the player sent
             // there by the game's path-finder (TASK_GO_TO_COORD_ANY_MEANS
             // 0x44c5ef0, running); his place logged every 2 s for 90 s, until
             // within 2 m ("reached") or 10 s in which he moved less than 0.5 m
@@ -4502,21 +4382,6 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                     let interior = call(image + GET_INTERIOR_FROM_ENTITY, &[me[0], me[1]])[0] as u32;
                     let hd = f32::from_bits(call(image + GET_ENTITY_HEADING, &[me[0], me[1]])[0] as u32);
                     tracing::info!("place: ({:.2} {:.2} {:.2}) heading {hd:.0}, interior {interior:#x} (world {world})", pos[0], pos[1], pos[2]);
-                }
-            }
-            if switch("LARP_CRUISE_SURFACES").as_deref() == Some("1") {
-                ship_collision_scan(image, world);
-            }
-            if switch("LARP_CRUISE_SCAN").as_deref() == Some("1") {
-                static SHIP_SCAN: AtomicU64 = AtomicU64::new(0);
-                let pass = SHIP_SCAN.load(Ordering::Relaxed);
-                if pass < 8 && world >= 22_000 + pass * 11_000 {
-                    SHIP_SCAN.store(pass + 1, Ordering::Relaxed);
-                    if POOLS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
-                        census(image);
-                    }
-                    tracing::info!("ship census: observer {pos:?} world {world}");
-                    near_pool(image, [317.96, -283.34, 30.0], 180.0, &format!("ship scan {}", pass + 1), true);
                 }
             }
             // LARP_RAY_ENTITY=<label>:<x>,<y>,<z from>,<z to>@<world s>|... (E1):
@@ -4791,7 +4656,6 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                 let _maker = crate::shopcost::span("maker: ALL");
                 alone(image, me, s, now, world);
                 shots(image, me, s, world);
-                stretch::tick(image, me, s, now, world);
                 s.island.tick(image, pos, now);
                 if crate::shopisland::listed() {
                     islandcouriers::tick(image, me, pos, s, now);
@@ -4806,12 +4670,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                 lottest::tick(image, me, s, now, world);
                 lottest::delivery::tick(image, me, now);
                 yacht::tick(image, me, s, now);
-                cruise::tick(image, me, s, now);
                 staff::tick(image, me, s, now);
                 fitness::tick(image, me, now);
                 crate::shophome::fades(image, now);
                 bed_camera(image, s);
-                cruise::tests(world);
                 if guards::enabled() {
                     let _t = crate::shopcost::span("maker: guards");
                     guards::maker_tick(image, me, s, now, world);
@@ -5851,12 +5713,11 @@ mod tests {
             if cols.first() != Some(&"prop") || !cols[1].starts_with("prop_am_weight_bell_") { continue; }
             assert!(gym_piece(mm3(cols[1])));
             let heavy = cols[1] == "prop_am_weight_bell_01d";
-            let group = if home == 0x4352_5553 { "ship:gym" }
-                else if heavy { "workout:kettlebell2" } else { "workout:kettlebell" };
+            let group = if heavy { "workout:kettlebell2" } else { "workout:kettlebell" };
             assert!(cols.windows(2).any(|x| x == ["group", group]));
             bells.push((home, heavy));
         }
-        for key in [0x5c9c_70e7, 0x16aa_abe0, 0x85e7_36e9, 0x242f_09fb, crate::shopentry::BELVILLE, crate::shopentry::EAST_GRACE, crate::shopentry::MOTOR_LODGE, crate::shopentry::SKY_LOFT, crate::shopentry::STAR_POINT, 0x4352_5553] {
+        for key in [0x5c9c_70e7, 0x16aa_abe0, 0x85e7_36e9, 0x242f_09fb, crate::shopentry::BELVILLE, crate::shopentry::EAST_GRACE, crate::shopentry::MOTOR_LODGE, crate::shopentry::SKY_LOFT, crate::shopentry::STAR_POINT] {
             assert!(bells.contains(&(key, false)) && bells.contains(&(key, true)));
         }
         for key in [0x3bbf_01dd, 0x2bfc_1c7d, 0x398a_64a7, 0xcb30_8c9e] {
@@ -5865,7 +5726,7 @@ mod tests {
         assert!(bells.contains(&(0xcb30_8c9e, true)));
         assert!(bells.contains(&(crate::shopentry::CUBA_UPSTAIRS, false)));
         assert!(!bells.contains(&(crate::shopentry::CUBA_UPSTAIRS, true)));
-        assert_eq!(bells.len(), 26);
+        assert_eq!(bells.len(), 24);
         let heavy = 1 << group_bit("workout:kettlebell2").unwrap();
         let lodge = crate::shopentry::MOTOR_LODGE;
         assert_eq!(fixture_merge(lodge, heavy, heavy) & heavy, heavy);
@@ -6003,8 +5864,8 @@ mod tests {
     #[test]
     fn built_in_table() {
         let rooms = parse(BUILT_IN);
-        assert_eq!(rooms.len(), 19);
-        assert_eq!(rooms.iter().filter(|r| r.home.is_some()).count(), 18);
+        assert_eq!(rooms.len(), 18);
+        assert_eq!(rooms.iter().filter(|r| r.home.is_some()).count(), 17);
         for key in crate::shopentry::DEED_KEYS {
             assert_eq!(rooms.iter().filter(|r| r.home == Some(key)).count(), 1);
             let groups = fixture_groups_of(key);
@@ -6018,8 +5879,6 @@ mod tests {
         let home = crate::shopentry::BELVILLE;
         assert_eq!(rooms.iter().filter(|r| r.home == Some(home)).count(), 1);
         assert_eq!(fixture_groups_of(home), ["workout:kettlebell", "workout:treadmill", "workout:kettlebell2", "wardrobe", "decor", "staff"]);
-        // The cruise ship's sun deck (design\cruise-ship.txt: gym and terrace).
-        assert_eq!(rooms.iter().filter(|r| r.home == Some(0x4352_5553)).count(), 1);
         // Domestic Timbers Garage: bound to its way for its groups, no landing
         // point of its own (the way's own, 1.5 m in from the roller door).
         let garage = rooms.iter().find(|r| r.home == Some(0xba1c_a319)).expect("the garage's room");
@@ -6038,11 +5897,9 @@ mod tests {
         // (The built-in table's groups: legacy_known looks at each home's.)
         let _ = parse(BUILT_IN);
         let staff = group_bit("staff").unwrap();
-        // The cruise ship's line from before the third field, all three packs
-        // bought: kept (its groups all came with its packs).
+        // The cruise ship's old groups keep their places: a save's bits go by them.
         let ship = [group_bit("ship:suite").unwrap(), group_bit("ship:gym").unwrap(), group_bit("ship:crew").unwrap()];
-        let cruise = fixture_merge(0x4352_5553, 0xffff_84ff, legacy_known(0x4352_5553, 0xffff_84ff));
-        assert!(ship.iter().all(|b| cruise >> b & 1 == 1));
+        assert_eq!(ship, [15, 16, 17]);
         // A line from the old default by a version that knew the garage packs
         // but not staff (bits 14-31 set): neither the cook nor the housekeeper
         // hired.
@@ -6098,7 +5955,7 @@ mod tests {
 /// from beside the title and not from this library, then the poll.
 #[cfg(all(test, target_os = "linux"))]
 #[test]
-fn a_native_under_the_voyages_stub_is_still_called_by_the_title() {
+fn a_native_under_the_frame_reads_stub_is_still_called_by_the_title() {
     use larp_loader::{native_hook, pengvin::is_title_code};
     static SEEN: Mutex<Vec<(&str, usize)>> = Mutex::new(Vec::new());
     extern "win64" fn native(context: *mut std::ffi::c_void, caller: usize) {

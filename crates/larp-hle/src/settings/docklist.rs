@@ -14,12 +14,27 @@ pub struct Boat {
     pub sale: u32,
 }
 
+/// The tank of the boat he is in, his or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tank {
+    /// Its item; 0: none the shop knows.
+    pub key: u32,
+    pub name: String,
+    pub percent: u32,
+    /// Gallons it holds, and those it lacks.
+    pub holds: u32,
+    pub missing: u32,
+    /// To fill it up; 0: free.
+    pub price: u32,
+}
+
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct View {
     pub ready: bool,
     /// The handling fee of each call.
     pub fee: u32,
     pub boats: Vec<Boat>,
+    pub tank: Option<Tank>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +44,8 @@ pub enum Press {
     Store(u32),
     /// The price the page showed.
     Sell(u32, u32),
+    /// Fill up the boat he is in.
+    Refuel,
 }
 
 static VIEW: Mutex<Option<Arc<View>>> = Mutex::new(None);

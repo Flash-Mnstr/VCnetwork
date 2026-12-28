@@ -1315,7 +1315,7 @@ mod tests {
         let Some(out) = std::env::var_os("LARP_PHONE_PAGE_OUT") else { return };
         let out = std::path::PathBuf::from(out);
         let pictures = std::env::var_os("LARP_SHOP_PICTURES").map(std::path::PathBuf::from).unwrap_or_default();
-        let about = "A ship for the client who finds islands confining. A 300 m cruise ship with a captain. Choose a place on this page and he sails her there, or drive her yourself from the helm. When she is stopped you can walk her top deck. A few steps from the helm, hold Y to go below: the cabins, deck 4, the sun deck, the pool deck and the helipad. She waits in open water south of Fisher Island.";
+        let about = "A yacht for the client who finds islands confining. Choose a place on this page and she is moored there for you, with her crew aboard and her decks set. When she is stopped you can walk her top deck. A long text, so that the page has to scroll past the fold on the phone's own screen, twice over.";
         let mut rows = vec![Row { detail: Some(about.into()), ..Row::of(RowKind::Note, None, "") }];
         rows.push(Row { value: Some("Yours".into()), ..Row::of(RowKind::State, None, "Status") });
         rows.push(Row::of(RowKind::Button, None, "Go aboard"));
@@ -1324,7 +1324,7 @@ mod tests {
         }
         rows.push(Row { value: Some("$400,000".into()), ..Row::of(RowKind::Button, None, "Buy owner's terrace") });
         let ship = Page {
-            title: "Cruise ship".into(),
+            title: "Yacht".into(),
             back: true,
             back_to: Some("Boats".into()),
             kicker: Some("Listing 2 of 8 \u{b7} Boats".into()),

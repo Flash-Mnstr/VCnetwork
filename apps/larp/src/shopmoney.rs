@@ -1757,8 +1757,8 @@ fn from_bank(ask: Ask, who: &str) -> Option<&'static str> {
         "a home's fixture" => "Home upgrade",
         "a bribe" => "Bribe",
         "a boat's handling" | "a boat's pickup" => "Boat delivery",
+        "a boat's fuel" => "Boat fuel",
         "a yacht's crew or deck" => "Yacht",
-        "the cruise ship" => "Cruise ship",
         "the parking lot" => "Parking lot",
         _ => "Purchase",
     })
@@ -2268,7 +2268,7 @@ mod payment_tests {
     #[test]
     fn purchases_come_out_of_the_bank_and_cash_moves_do_not() {
         for who in ["a shop purchase", "a business", "an upgrade", "the empire", "a property", "a home's fixture", "a bribe",
-            "a boat's handling", "a boat's pickup", "a yacht's crew or deck", "the cruise ship", "the parking lot"] {
+            "a boat's handling", "a boat's pickup", "a boat's fuel", "a yacht's crew or deck", "the parking lot"] {
             assert!(from_bank(Ask::Charge(5), who).is_some_and(|l| l != "Purchase"), "{who}");
         }
         for who in ["the bank", "casino chips", "a save after sleeping", "the stash (in)", "the stash (test)", "a test (LARP_MONEY_TEST)"] {

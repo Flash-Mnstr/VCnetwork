@@ -19,7 +19,7 @@ use crate::modaddr::Addr;
 use crate::modsave;
 use crate::shopmap::Collection;
 use crate::shopmoney::{self, Ask, money};
-use larp_hle::settings::shop::{self as menu, docklist::{self, Boat, Press, View}};
+use larp_hle::settings::shop::{self as menu, docklist::{self, Boat, Press, Tank, View}};
 use std::sync::{Mutex, MutexGuard};
 
 /// The Sea Enchantress has scuba gear on her rear deck.
@@ -45,6 +45,10 @@ const SET_ROTATION: Addr = Addr(0x3c1_4d00);
 const DOES_EXIST: Addr = Addr(0x3c0_7510);
 const MISSION_ENTITY: Addr = Addr(0x3c1_2f00);
 const PED_IN_SEAT: Addr = Addr(0x4a8_5110);
+const IN_ANY_VEHICLE: Addr = Addr(0x4bf_5e90);
+const VEHICLE_USING: Addr = Addr(0x4bf_5050);
+const ENTITY_MODEL: Addr = Addr(0x3c0_a460);
+const IS_BOAT: Addr = Addr(0x4a8_97e0);
 const BOAT_ANCHOR: Addr = Addr(0x4a8_e620);
 const DOORS_LOCKED: Addr = Addr(0x4a9_2fe0);
 const NEEDS_KEYS: Addr = Addr(0x4a9_3ea0);
@@ -185,9 +189,11 @@ struct State {
     page: u64,
     /// The one to be taken to storage, and its fee's ticket once asked for.
     pickup: Option<(u32, Option<u64>)>,
+    /// The boat being filled up, for how much, and the ticket.
+    refuel: Option<(Entity, u32, Option<u64>)>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { generation: 0, owned: Vec::new(), job: None, out: Vec::new(), away: Vec::new(), next: 0, page: 0, pickup: None });
+static STATE: Mutex<State> = Mutex::new(State { generation: 0, owned: Vec::new(), job: None, out: Vec::new(), away: Vec::new(), next: 0, page: 0, pickup: None, refuel: None });
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -202,6 +208,7 @@ impl State {
             self.out.clear();
             self.away.clear();
             self.pickup = None;
+            self.refuel = None;
         }
     }
 }
@@ -250,6 +257,37 @@ pub(crate) fn check(key: u32) -> Result<(), &'static str> {
     }
 }
 
+/// Sold before, though the title has no such model (the owner's log,
+/// 2026-12-27: "the game has no such boat"): item, name, the price asked for
+/// with real_life_prices on and off.
+const GONE: [(u32, &str, i64, i64); 1] = [(0xaa1f_d368, "Submersible", 3_000_000, 5_250_000)];
+
+/// Takes those out of what he owns; what he paid for them.
+fn take_gone(owned: &mut Vec<u32>, real_life: bool) -> Vec<(&'static str, i64)> {
+    let back = GONE.iter().filter(|g| owned.contains(&g.0)).map(|g| (g.1, if real_life { g.2 } else { g.3 })).collect();
+    owned.retain(|k| GONE.iter().all(|g| g.0 != *k));
+    back
+}
+
+/// Once per save: after `restore`, and after the bank's own.
+pub(crate) fn refund_removed() {
+    let back = take_gone(&mut state().owned, crate::shopconfig::get(crate::shopconfig::K::REAL_LIFE_PRICES) != 0.0);
+    for (name, paid) in back {
+        crate::shopbank::put(paid, &format!("{name} refund"));
+        tracing::info!("dock: {name} is no longer sold: {} to the bank", money(paid));
+        menu::status(format!("The {name} isn't in the game. {} is back in your bank.", money(paid)));
+    }
+}
+
+/// Whether the title has the model of `key`.
+///
+/// # Safety
+/// As `call`, on the script thread.
+pub(crate) unsafe fn in_game(image: usize, key: u32) -> bool {
+    // SAFETY: by contract.
+    crate::shopvalet::vehicle_model(key).is_some_and(|m| unsafe { call(image + IS_MODEL_IN_CDIMAGE, &[m]) }[0] & 0xff != 0)
+}
+
 /// Paid in full, or free.
 pub(crate) fn grant(key: u32, generation: u64) -> Result<(), &'static str> {
     if generation != modsave::generation() {
@@ -278,10 +316,10 @@ fn name(key: u32) -> String {
     menu::catalog().iter().find(|e| e.key == key).map_or_else(|| "Boat".into(), menu::shown)
 }
 
-/// A sale pays half its price here.
+/// What a sale pays.
 unsafe fn sale(image: usize, key: u32) -> u32 {
     // SAFETY: by contract of the callers: on the script thread.
-    unsafe { crate::shop::price_of(image, key) }.unwrap_or(0) / 2
+    crate::shop::garage_ui::resale(key, unsafe { crate::shop::price_of(image, key) }.unwrap_or(0))
 }
 
 /// The page, what he presses there, and the fee.
@@ -293,11 +331,17 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         docklist::take_ask();
         return;
     }
+    static LOOKED: std::sync::Once = std::sync::Once::new();
+    LOOKED.call_once(|| {
+        // SAFETY: by contract.
+        let none: Vec<&str> = menu::catalog().iter().filter(|e| crate::shopvalet::vehicle_model(e.key).is_some() && !unsafe { in_game(image, e.key) }).map(|e| e.name.as_str()).collect();
+        tracing::info!("dock: vehicles for sale that the game has no model of: {none:?}");
+    });
     let asked = docklist::take_ask();
     let now = crate::shop::now_ms();
     let mut s = state();
     s.sync(modsave::generation());
-    let due = s.pickup.is_some() || matches!(s.job.as_ref().map(|j| &j.phase), Some(Phase::Pay(_) | Phase::Paying { .. }));
+    let due = s.pickup.is_some() || s.refuel.is_some() || matches!(s.job.as_ref().map(|j| &j.phase), Some(Phase::Pay(_) | Phase::Paying { .. }));
     if asked.is_none() && !due && (!docklist::watched() || now < s.page) {
         return;
     }
@@ -341,11 +385,18 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
                     menu::status_args("{0} sold for {1}.", &[&name(key), &money(price.into())]);
                 }
             }
+            Some(Press::Refuel) => match tank_of(image, [me[0], me[1]]) {
+                _ if s.refuel.is_some() => menu::status("Your boat is being refueled."),
+                None => menu::status("Get in a boat first."),
+                Some((_, t)) if t.percent >= 99 => menu::status("The tank is full."),
+                Some((e, t)) => s.refuel = Some((e, t.price, None)),
+            },
             Some(_) => menu::status("That boat is not yours any more."),
             None => {}
         }
         fee_step(image, inventory, &mut s);
         pickup_step(image, inventory, &mut s);
+        refuel_step(image, inventory, &mut s);
         if docklist::watched() && now >= s.page || asked.is_some() {
             s.page = now + 500;
             let boats = menu::catalog().iter().filter(|e| water::boat_spec(e.key)).filter_map(|e| {
@@ -358,8 +409,117 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
                 })
             }).collect();
             drop(s);
-            docklist::publish(View { ready: true, fee: fee(), boats });
+            let tank = tank_of(image, [me[0], me[1]]).map(|t| t.1);
+            docklist::publish(View { ready: true, fee: fee(), boats, tank });
         }
+    }
+}
+
+/// Gallons the real boats hold that these are modelled on. Looked up: Cigarette
+/// 38 (224), Frauscher 1017 (137), Contender 39 ST (500), Sea-Doo (18.5 and,
+/// for the Spark, 7.9), Azimut Atlantis 45 (264), Sea Ray 350 (230), Horizon
+/// PC60 (1,000). The rest is what boats of that kind and length hold.
+const GALLONS: [(&str, f32); 26] = [
+    ("seashark", 18.5), ("sedna", 18.5), ("azure", 7.9),
+    ("airgator", 40.0), ("skivvy", 35.0), ("dinghy", 50.0), ("tao", 50.0), ("bombora", 80.0), ("squalo", 90.0), ("seaenchantress", 90.0),
+    ("speeder700gt", 137.0), ("hemming", 150.0), ("blade500", 240.0), ("clarion", 224.0), ("nepa", 240.0), ("shasa", 230.0), ("seacab", 200.0),
+    ("coastguard", 300.0), ("lurepredator", 300.0), ("fortune", 300.0), ("marquis", 90.0), ("torlan", 264.0), ("rhode", 500.0), ("calder", 1000.0),
+    ("dibnah", 4000.0), ("yakuruna", 4000.0),
+];
+/// One the shop does not sell.
+const OTHER_GALLONS: f32 = 60.0;
+const SHRIMPER: f32 = 3000.0;
+/// Dollars a gallon: about the average of the marinas in the Florida Keys in
+/// July 2026, petrol and diesel alike (waterwayguide.com).
+const A_GALLON: f32 = 5.6;
+
+fn gallons(model: u64) -> f32 {
+    if model == mm3("cretacean") { return SHRIMPER; }
+    GALLONS.iter().find(|g| mm3(g.0) == model).map_or(OTHER_GALLONS, |g| g.1)
+}
+
+fn fuel_price(missing: f32) -> u32 {
+    ((missing * A_GALLON).round() as u32).max(1)
+}
+
+/// The boat he is in and its tank; the title counts fuel for boats too, but
+/// has no pump for them.
+///
+/// # Safety
+/// As `call`, on the script thread.
+unsafe fn tank_of(image: usize, me: Entity) -> Option<(Entity, Tank)> {
+    // SAFETY: by contract, throughout.
+    unsafe {
+        if call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0])[0] & 0xff == 0 {
+            return None;
+        }
+        let v = call(image + VEHICLE_USING, &[me[0], me[1]]);
+        let e = [v[0], v[1]];
+        if e == [0, 0] {
+            return None;
+        }
+        let model = call(image + ENTITY_MODEL, &e)[0];
+        if call(image + IS_BOAT, &[model])[0] & 0xff == 0 {
+            return None;
+        }
+        let full = lottest::copy::tank(image, e)?;
+        let known = menu::catalog().iter().find(|c| crate::shopvalet::vehicle_model(c.key) == Some(model));
+        let key = known.map_or(0, |c| c.key);
+        let holds = gallons(model);
+        let missing = holds * (1.0 - full);
+        let price = if menu::free() { 0 } else { fuel_price(missing) };
+        Some((e, Tank { key, name: known.map_or_else(|| "your boat".into(), menu::shown), percent: (full * 100.0).floor() as u32, holds: holds.round() as u32, missing: missing.ceil() as u32, price }))
+    }
+}
+
+/// The fuel's money, then the fuel.
+///
+/// # Safety
+/// As `call`, on the script thread.
+unsafe fn refuel_step(image: usize, inventory: u32, s: &mut State) {
+    let Some((e, price, ticket)) = s.refuel else { return };
+    // SAFETY: by contract, throughout.
+    unsafe {
+        match ticket {
+            None if price == 0 => {}
+            None => {
+                if shopmoney::idle() {
+                    match shopmoney::start(image, inventory, Ask::Charge(price), "a boat's fuel") {
+                        Ok(t) => s.refuel = Some((e, price, Some(t))),
+                        Err(why) => {
+                            tracing::info!("dock: the fuel was not asked for: {why}");
+                            s.refuel = None;
+                            menu::status_args("No fuel. {0}", &[&why]);
+                        }
+                    }
+                }
+                return;
+            }
+            Some(t) => {
+                let Some(o) = shopmoney::take(t) else { return };
+                if !o.charged() {
+                    s.refuel = None;
+                    menu::status_args("No fuel: {0}. Nothing was taken.", &[&o.why()]);
+                    return;
+                }
+            }
+        }
+        s.refuel = None;
+        let before = if exists(image, e) { lottest::copy::tank(image, e) } else { None };
+        if let Some(before) = before {
+            lottest::copy::fill(image, e);
+            let after = lottest::copy::tank(image, e).unwrap_or(0.0);
+            tracing::info!("dock: refueled for {}: {before:.3} -> {after:.3}", money(price.into()));
+            if after > before {
+                menu::status_args("The tank is full. {0}.", &[&money(price.into())]);
+                return;
+            }
+        }
+        tracing::warn!("dock: not refueled, {} back", money(price.into()));
+        if price > 0 {
+            crate::shopsale::owe(price);
+        }
+        menu::status("Your boat could not be refueled. You get your money back.");
     }
 }
 
@@ -587,6 +747,9 @@ unsafe fn remove(image: usize, e: Entity) {
     }
 }
 
+const NO_BOAT: &str = "the game has no such boat";
+const NOT_LOADED: &str = "its model did not load";
+
 /// Ends the call. Once the fee was taken it is given back.
 fn give_up(job: &Job, why: &str) {
     let paid = matches!(job.phase, Phase::Paid(_) | Phase::Making { .. }) && fee() > 0 && !menu::free();
@@ -594,6 +757,8 @@ fn give_up(job: &Job, why: &str) {
     if paid {
         crate::shopsale::owe(fee());
         menu::status_args("Your boat could not be put in the water. You get your {0} back.", &[&money(fee().into())]);
+    } else if why == NO_BOAT || why == NOT_LOADED {
+        menu::status("The game can't make this boat right now. Nothing was taken.");
     } else {
         menu::status("There is no clear water for your boat near here. Nothing was taken.");
     }
@@ -786,7 +951,7 @@ unsafe fn advance(image: usize, native: usize, me: Entity, here: [f32; 2], now: 
         match &mut job.phase {
             Phase::Going { looked } => {
                 if call(image + IS_MODEL_IN_CDIMAGE, &[job.model])[0] & 0xff == 0 {
-                    return Err("the game has no such boat");
+                    return Err(NO_BOAT);
                 }
                 if job.fixed && spot.is_some_and(|s| flat(s.at, here) > NEAR) {
                     *looked = None;
@@ -795,7 +960,7 @@ unsafe fn advance(image: usize, native: usize, me: Entity, here: [f32; 2], now: 
                 let since = *looked.get_or_insert(now);
                 call(image + REQUEST_MODEL, &[job.model]);
                 if call(image + MODEL_LOADED, &[job.model])[0] & 0xff == 0 {
-                    return if now > since + 20_000 { Err("its model did not load") } else { Ok(false) };
+                    return if now > since + 20_000 { Err(NOT_LOADED) } else { Ok(false) };
                 }
                 // The hull as it is, now that the game has it.
                 if let Some((lo, hi)) = super::measured_box(image, job.model, 60.0).filter(|_| !job.fixed && job.probe.is_none()) {
@@ -898,6 +1063,23 @@ mod tests {
     const LONG: Hull = Hull { length: 16.0, width: 5.0, depth: 3.0, height: 12.0 };
 
     #[test]
+    fn fuel_costs_what_the_real_boat_would() {
+        let full = |m: &str| fuel_price(gallons(mm3(m)));
+        assert_eq!(["azure", "seashark", "tao", "clarion", "rhode", "calder", "cretacean", "pontoon"].map(full), [44, 104, 280, 1254, 2800, 5600, 16800, 336]);
+        assert_eq!(fuel_price(0.05), 1);
+        assert!(GALLONS.iter().all(|g| water::catalogue_boat(g.0)));
+    }
+
+    #[test]
+    fn what_the_title_does_not_have_is_paid_back_once() {
+        let mut owned = vec![0xc40f_1449, 0xaa1f_d368];
+        assert_eq!(take_gone(&mut owned, true), [("Submersible", 3_000_000)]);
+        assert_eq!(owned, [0xc40f_1449]);
+        assert!(take_gone(&mut owned, true).is_empty());
+        assert!(GONE.iter().all(|g| !water::boat_spec(g.0)));
+    }
+
+    #[test]
     fn the_nearest_water_is_near_the_coast_and_has_room() {
         assert_eq!(SHORES.len() % 6, 0);
         assert!(shores().count() > 5_000);
@@ -953,7 +1135,7 @@ mod tests {
 
     #[test]
     fn a_load_ends_what_was_under_way() {
-        let mut s = State { generation: 1, owned: vec![7], job: None, out: vec![Out { key: 7, entity: [1, 2], at: [0.0; 3], since: 0, boarded: false, held: true, left: None, fetch: false, parts: Default::default(), kept: Default::default(), fit: (0, 0) }], away: vec![[3, 4]], next: 0, page: 0, pickup: None };
+        let mut s = State { generation: 1, owned: vec![7], job: None, out: vec![Out { key: 7, entity: [1, 2], at: [0.0; 3], since: 0, boarded: false, held: true, left: None, fetch: false, parts: Default::default(), kept: Default::default(), fit: (0, 0) }], away: vec![[3, 4]], next: 0, page: 0, pickup: None, refuel: None };
         s.sync(1);
         assert_eq!((s.out.len(), said(&s, 7), said(&s, 8)), (1, "In the water", "At the dock"));
         s.pickup = Some((7, None));

@@ -62,15 +62,6 @@ pub(crate) fn pitch(key: u32, group: usize, name: &str) -> Option<&'static str> 
     if op.is_some() {
         return op;
     }
-    if crate::shoprooms::cruise::is_ship(key) {
-        return Some("Beta No Refunds.");
-    }
-    if crate::shoprooms::cruise::is_dest(key) {
-        return Some("The captain will take her there. Arrival is not announced.");
-    }
-    if crate::shoprooms::cruise::is_pack(key) {
-        return Some("An addition to the ship, billed quietly.");
-    }
     if crate::shoprooms::yacht::yacht_of(key).is_some() {
         return Some(if n.contains("dibnah") { "Larger, quieter, and moored wherever you prefer." } else { "For the client who finds dry land a little crowded." });
     }

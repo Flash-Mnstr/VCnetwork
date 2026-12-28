@@ -13,7 +13,7 @@
 //! it is never for sale (the owner's word, 2026-12-25). On a save past that
 //! chapter that mod does nothing, and the story decides as ever.
 
-use super::{call, KEYS_TRAILER};
+use super::{call, KEYS_TRAILER, PENTHOUSE};
 use crate::modaddr::Addr;
 use crate::shoprooms::fitness;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,12 +50,28 @@ static SEEN: Mutex<Seen> = Mutex::new(Seen { save: u64::MAX, since: 0, text: Str
 /// Whether the story still keeps this home from him.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn shut(key: u32) -> bool {
-    key == KEYS_TRAILER && !OPEN.load(Ordering::Relaxed)
+    key == KEYS_TRAILER && !OPEN.load(Ordering::Relaxed) || key == PENTHOUSE && !tower_here()
+}
+
+/// The Pegassi tower is in this mod only beside The World Is Yours, which has
+/// the game open it (the owner's word, 2026-12-28). Its file beside ours or the
+/// mod itself, once seen, is enough: it may start later than this one.
+pub(crate) fn tower_here() -> bool {
+    static SEEN: AtomicBool = AtomicBool::new(false);
+    if cfg!(test) || SEEN.load(Ordering::Relaxed) {
+        return true;
+    }
+    let is = larp_core::given::var("LARP_THE_WORLD_IS_YOURS").is_some_and(|v| v != "0") || loaded("TheWorldIsYours.dll");
+    if is {
+        SEEN.store(true, Ordering::Relaxed);
+        tracing::info!("home story: The World Is Yours is here: the Pegassi tower is in the app");
+    }
+    is
 }
 
 /// The app's rows to leave out for now.
 pub(crate) fn hidden() -> Vec<u32> {
-    if shut(KEYS_TRAILER) { vec![KEYS_TRAILER] } else { Vec::new() }
+    [KEYS_TRAILER, PENTHOUSE].into_iter().filter(|&k| shut(k)).collect()
 }
 
 /// `he_died`: any sign of it. `earlier`: anything read of the missions before.
@@ -72,14 +88,22 @@ fn sold(open: bool, stays: bool, held: bool) -> bool {
 
 /// Whether the mod Chapter 1 Forever is loaded.
 fn forever() -> bool {
+    loaded("Chapter1Forever.dll")
+}
+
+/// Whether the mod with this file name is loaded.
+pub(super) fn loaded(name: &str) -> bool {
     #[cfg(not(windows))]
-    return false;
+    {
+        let _ = name;
+        false
+    }
     #[cfg(windows)]
     {
         unsafe extern "system" {
             fn GetModuleHandleW(name: *const u16) -> *mut std::ffi::c_void;
         }
-        let name: Vec<u16> = "Chapter1Forever.dll".encode_utf16().chain(Some(0)).collect();
+        let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
         // SAFETY: asks only, with a name that ends in a zero.
         !unsafe { GetModuleHandleW(name.as_ptr()) }.is_null()
     }

@@ -1,11 +1,9 @@
-//! Staff (owner: "Npc servants"; the cruise ship's crew): people the mod
+//! Staff (owner: "Npc servants"): people the mod
 //! keeps at fixed posts while the player is near, each with a calm standing
 //! scenario and maybe a service line. A home's housekeeper (every home but the
 //! trailer: its Customize page, fixture group "staff"; room service in the
 //! motels), the condo's cook and the penthouse's butler appear inside that home
-//! (design\staff.txt, STAFF.md; guard engineer, 2026-12-12);
-//! the cruise ship's crew (its "Crew" pack, design\cruise-ship.txt) while he is
-//! near their posts in the docked ship. Made as the yachts' crew are
+//! (design\staff.txt, STAFF.md; guard engineer, 2026-12-12). Made as the yachts' crew are
 //! (shopyacht.rs: the Native module's ped task, inside the entity-table
 //! guard), let go when he leaves; never saved as entities: the fixture flags
 //! are the save.
@@ -43,27 +41,19 @@ struct Post {
     scen: &'static str,
 }
 
-const CRUISE: u32 = 0x4352_5553;
 const PENTHOUSE: u32 = 0x01c6_75fb;
 const BUTLER: &str = "staff:butler";
 
-/// Key Lento House's housekeeper (runs 681-686), the cruise ship's crew
-/// (design\cruise-ship.txt crew lines; inside the ship the formal servers in
-/// white shirt and black tie, lead 2026-12-12: run 691's yacht crew steward
-/// wore a polo and shorts), then every other home's staff from the designer's
+/// Key Lento House's housekeeper (runs 681-686), then every other home's staff from the designer's
 /// design\staff.txt (each 2 m or more from every Hold Y line of its home; her
 /// feet at the floor: the file's z less 0.67; revisions 2 and 3, R30, R31): no
 /// staff in the trailer, a cook (the formal kitchen staff, run 733) in the condo
 /// only (the penthouse's and the beach house's were dropped: a cook bought there
 /// has no post, so nobody is made and the flag is left as it is).
-const POSTS: [Post; 20] = [
+const POSTS: [Post; 16] = [
     // Key Lento House, revision 3 (R31): back inside at run 681's spot, facing east-north-east over the rug (at 30
     // the fridge's Eat took the Y in front of her, 736; on the porch she was outside the interior, 747).
     Post { who: "housekeeper", home: 0x2bfc_1c7d, groups: &["staff"], model: "s_f_x_aa_mansionstaffhousekeeper_00", at: [-2346.90, -5570.00, 3.43, 295.0], when: When::InHome, line: Some(("Hold Y   Have a meal", "You had a meal. Health restored.")) , scen: "stand_sweep_withpushbroom" },
-    Post { who: "bartender", home: CRUISE, groups: &["ship:crew"], model: "cs_hotel_bartender", at: [417.36, -311.92, 39.76, 75.0], when: When::Near, line: Some(("Hold Y   Have a drink", "You had a drink. Health restored.")) , scen: "dps_stand" },
-    Post { who: "steward", home: CRUISE, groups: &["ship:crew"], model: "s_m_x_aa_barstaffformal_00", at: [248.51, -264.53, 9.53, 255.0], when: When::Near, line: None , scen: "dps_stand" },
-    Post { who: "receptionist", home: CRUISE, groups: &["ship:crew"], model: "s_f_x_aa_barstaffformal_00", at: [411.90, -308.57, 9.53, 255.0], when: When::Near, line: Some(("Hold Y   Have a coffee", "You had a coffee. Health restored.")) , scen: "dps_stand" },
-    Post { who: "terrace housekeeper", home: CRUISE, groups: &["ship:crew", "ship:suite"], model: "s_f_x_aa_mansionstaffhousekeeper_00", at: [403.64, -316.00, 39.76, 255.0], when: When::Near, line: Some(("Hold Y   Have a meal", "You had a meal. Health restored.")) , scen: "dps_stand" },
     // Pegassi Penthouse: living room, between the kitchen and the south seating
     Post { who: "housekeeper", home: 0x01c6_75fb, groups: &["staff"], model: "s_f_x_aa_mansionstaffhousekeeper_00", at: [-17.30, -931.40, 183.37, 270.0], when: When::InHome, line: Some(("Hold Y   Have a meal", "You had a meal. Health restored.")) , scen: "stand_sweep_withpushbroom" },
     // Port Gellhorn Motel Room, revision 2: north-east corner, 3.9 m from the arrival (the Leave line reaches 2.5 m), facing the room
@@ -323,7 +313,6 @@ pub(super) fn is_mod_actor(ped: [u64; 2]) -> bool {
         || super::islandcouriers::is_courier(ped)
         || super::islandsecurity::is_guard(ped)
         || super::yacht::is_mod_actor(ped)
-        || super::cruise::is_mod_actor(ped)
         || super::grouper::is_mod_actor(ped)
         || super::alley::is_mod_actor(ped)
         || super::raid::is_mod_actor(ped)
@@ -348,7 +337,7 @@ fn wanted(s: &Rooms, pos: [f32; 3]) -> Vec<usize> {
             When::InHome => inside == Some(p.home),
             When::Near => ((p.at[0] - pos[0]).powi(2) + (p.at[1] - pos[1]).powi(2)).sqrt() < NEAR_POST && (p.at[2] - pos[2]).abs() < NEAR_POST_UP,
         })
-        .filter(|(_, p)| p.groups.iter().all(|g| super::has_fixture(p.home, g)) && (p.home != CRUISE || super::cruise::owned()))
+        .filter(|(_, p)| p.groups.iter().all(|g| super::has_fixture(p.home, g)))
         .map(|(i, _)| i)
         .collect()
 }
@@ -585,8 +574,7 @@ mod tests {
 
     #[test]
     fn posts() {
-        // Every post's groups are fixture groups; one post a group in a home
-        // (the cruise ship's crew share theirs).
+        // Every post's groups are fixture groups; one post a group in a home.
         for (i, p) in POSTS.iter().enumerate() {
             for g in p.groups {
                 assert!(super::super::FIXTURE_GROUPS.contains(g), "{g}");
@@ -605,7 +593,5 @@ mod tests {
         assert_eq!(cooks, [0x5c9c_70e7]);
         assert!(!has_place(0xcb30_8c9e, "staff:cook"));
         assert!(!has_place(0x01c6_75fb, "staff:cook"));
-        // The cruise ship's crew are not a home's staff.
-        assert!(!has_place(CRUISE, "ship:crew"));
     }
 }

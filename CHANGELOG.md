@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.7.0
+
+### Fixed
+- **LarpMoreBetter 0.9.** The app didn't open from the phone, businesses and drug businesses were off, and the controller didn't reach the app. Players confirmed the fix on LarpMoreBetter 0.9.1. The same file works on VODKA and LarpMoreBetter.
+- Armed targets in the Assassination Market who stand still fight back now.
+- The fire truck can be delivered.
+
+### New
+- Armed targets and bodyguards notice you when you walk up with a gun in your hand. A bar fills, and when it's full they attack.
+- Refuel the boat you're in from the Garage app, at real fuel prices.
+- One Hold Y at the buyer sells every stash bag you carry, and a ring fills round the button.
+- Vice Millions takes $10,000 to $100,000 in the High Roller room, with its own bigger jackpots.
+
+### Changed
+- 15 cars that were far too cheap cost more, and selling a vehicle pays 70% instead of half. Auction vehicles still pay half.
+- **The Pegassi Penthouse is only for sale together with the mod "GTA: The World Is Yours".** There you get the game's own elevator, balcony, closet and bed. Without that mod it isn't in VC Network. If you bought it here, today's price is paid back. If you rent it, the rent ends and the deposit comes back.
+
+### Removed
+- **The cruise ship.** If you bought it, its price and the price of its upgrades are back in your bank when you load your save.
+
+## 1.6.1
+
+### Removed
+- The Submersible. The game has no model of it, so it could be bought but never called. If you bought it, the money is back in your bank when you load your save.
+
+### Fixed
+- A boat the game can't make no longer says there is no clear water.
+
 ## 1.6.0
 
 ### New

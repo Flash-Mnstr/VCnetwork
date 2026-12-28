@@ -7,7 +7,7 @@
 //! for aircraft and the nearest water for boats (shopdock.rs).
 
 use super::{App, BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, Page, RIGHT, Row, RowKind, UP, money, moved, sellpage, shop, tr, tr_args};
-use shop::docklist::{self, Boat, Press as Water};
+use shop::docklist::{self, Boat, Press as Water, Tank};
 use shop::selllist::{self, Car, View};
 
 const SURPLUS: &str = "Surplus State Vehicle Auctions";
@@ -37,6 +37,8 @@ pub(super) struct Browser {
 enum Id {
     Item(u64),
     Model(u32),
+    /// The boat he is in, to be filled up.
+    Tank,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -51,6 +53,8 @@ enum Way {
     Impound,
     /// The nearest water, for this fee.
     Water(Boat, u32),
+    /// He is in it.
+    Fuel(Tank),
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -66,6 +70,7 @@ struct Vehicle {
 
 impl Vehicle {
     fn is(&self, kind: Kind) -> bool {
+        if self.id == Id::Tank { return kind == Kind::Boats; }
         let flies = matches!(self.way, Way::Runway(_)) || matches!(self.group.as_str(), "Helicopters" | "Planes");
         let floats = matches!(self.way, Way::Water(..)) || self.group == "Boats";
         let known = matches!(self.group.as_str(), "Motorcycles & bicycles" | "Trucks, vans & service" | SURPLUS);
@@ -137,6 +142,9 @@ fn all(view: &View, water: &docklist::View, owned: &[Owned], group: impl Fn(u32)
         v.push(Vehicle { id: Id::Model(o.spec), spec: o.spec, name: o.name.clone(), group: o.group.clone(), place: place.into(), way, car: None });
     }
     v.sort_by_key(|x| (x.name.to_lowercase(), x.place.clone()));
+    if let Some(t) = &water.tank {
+        v.insert(0, Vehicle { id: Id::Tank, spec: t.key, name: tr_args("Refuel {0}", &[&t.name]), group: "Boats".into(), place: tr_args("Tank {0}% full", &[&t.percent.to_string()]), way: Way::Fuel(t.clone()), car: None });
+    }
     v
 }
 
@@ -154,13 +162,15 @@ fn list() -> Option<Vec<Vehicle>> {
 
 /// The kinds he has something of, and how many.
 fn kinds(list: &[Vehicle]) -> Vec<(Kind, &'static str, usize)> {
-    KINDS.iter().map(|&(k, name)| (k, name, list.iter().filter(|v| v.is(k)).count())).filter(|k| k.2 > 0).collect()
+    KINDS.iter().filter(|k| list.iter().any(|v| v.is(k.0))).map(|&(k, name)| (k, name, list.iter().filter(|v| v.id != Id::Tank && v.is(k)).count())).collect()
 }
 
 /// The buttons of its page: what each does, its words, its price if it has one.
 fn choices(v: &Vehicle) -> Vec<(Press, &'static str, Option<String>)> {
     let mut all = match &v.way {
         Way::Impound => Vec::new(),
+        Way::Fuel(t) if t.percent >= FULL => Vec::new(),
+        Way::Fuel(t) => vec![(Press::Water(Water::Refuel), "Fill the tank", Some(money(t.price.into())))],
         Way::Scooter => vec![(Press::Call(v.spec), "Call it", None)],
         Way::Driver(key, fee) => vec![(Press::Ask(*key), "Call it", fee.clone())],
         Way::Runway(key) => vec![(Press::Ask(*key), "Put it on the runway", None)],
@@ -176,8 +186,13 @@ fn choices(v: &Vehicle) -> Vec<(Press, &'static str, Option<String>)> {
     all
 }
 
+/// Percent from which a tank counts as full.
+const FULL: u32 = 99;
+
 fn about(v: &Vehicle) -> &'static str {
     match v.way {
+        Way::Fuel(ref t) if t.percent >= FULL => "The tank is full.",
+        Way::Fuel(_) => "The fuel for the boat you're in. Stay in it while we fill it up.",
         Way::Impound => "The police took this one. Go to the impound and get it back.",
         Way::Scooter if v.car.as_ref().is_some_and(|c| c.why.as_deref().is_some_and(|w| w.starts_with("It is out"))) => "This one is already out. You can still ask Scooter Bros for it.",
         Way::Scooter => "Scooter Bros opens with this one picked. Press Request there and a driver brings it.",
@@ -251,6 +266,7 @@ pub(super) fn act(a: &mut App, act: u32) -> bool {
                     Water::Call(_) => "Looking for the nearest water...",
                     Water::Store(_) => "Arranging the pickup...",
                     Water::Sell(..) => "Selling your boat...",
+                    Water::Refuel => "Filling the tank...",
                 })
             }
             Press::Sell(id) => { sellpage::open_one(a, id); None }
@@ -281,9 +297,13 @@ fn draw(b: &mut Browser, spots: (usize, usize), list: Option<&[Vehicle]>, base: 
     let name = b.kind.and_then(|k| KINDS.iter().find(|x| x.0 == k)).map_or("Garage", |k| k.1);
     if let Some(v) = b.pick.and_then(|id| all.iter().find(|v| v.id == id)) {
         let line = |l: &str, v: String| Row { value: Some(v), ..Row::of(RowKind::State, None, tr(l)) };
-        let mut rows = vec![note(about(v)), line(if matches!(v.way, Way::Water(..)) { "Now" } else { "Parked at" }, tr(&v.place))];
+        let mut rows = vec![note(about(v)), line(if matches!(v.way, Way::Water(..) | Way::Fuel(_)) { "Now" } else { "Parked at" }, tr(&v.place))];
         if let Some(car) = v.car.as_ref().filter(|c| c.bay > 0) {
             rows.push(line("Spot", car.bay.to_string()));
+        }
+        if let Way::Fuel(t) = &v.way {
+            rows.push(line("Tank size", tr_args("{0} gallons", &[&t.holds.to_string()])));
+            rows.push(line("To fill it", tr_args("{0} gallons", &[&t.missing.to_string()])));
         }
         let first = rows.len();
         let all = choices(v);
@@ -302,7 +322,7 @@ fn draw(b: &mut Browser, spots: (usize, usize), list: Option<&[Vehicle]>, base: 
     let Some(kind) = b.kind else {
         let kinds = kinds(all);
         b.kind_at = b.kind_at.min(kinds.len() - 1);
-        let rows = kinds.iter().map(|&(k, name, n)| Row { value: Some(n.to_string()), more: true, thumb: all.iter().filter(|v| v.is(k)).find_map(|v| photo(v.spec)), ..Row::item(None, tr(name)) }).collect();
+        let rows = kinds.iter().map(|&(k, name, n)| Row { value: (n > 0).then(|| n.to_string()), more: true, thumb: all.iter().filter(|v| v.is(k)).find_map(|v| photo(v.spec)), ..Row::item(None, tr(name)) }).collect();
         return Page { title: tr("Garage"), back_to: Some("VC Network".into()), kicker: Some(free()), chosen: Some(b.kind_at), rows, footer: Some(tr("A  Open     B  Back")), ..base };
     };
     let shown: Vec<&Vehicle> = all.iter().filter(|v| v.is(kind)).collect();
@@ -323,7 +343,7 @@ mod tests {
     fn his(state: &str) -> Vec<Vehicle> {
         let view = View { ready: true, cars: vec![car(7, 1, "Police Riot", "", 1, None), car(8, 99, "Ganado", "Trucks, vans & service", 0, Some("VC Network does not deal in this model.")), car(9, 1, "Police Riot", "", 2, None), car(10, 6, "Seashark", "", 0, None)], spots: (1, 3) };
         let boat = |key, name: &str, sale| Boat { key, name: name.into(), state: state.into(), sale };
-        let water = docklist::View { ready: true, fee: 150, boats: vec![boat(4, "Squalo", 32_500), boat(6, "Seashark", 0)] };
+        let water = docklist::View { ready: true, fee: 150, boats: vec![boat(4, "Squalo", 32_500), boat(6, "Seashark", 0)], tank: None };
         let own = |spec, name: &str, group: &str, call: Option<(u32, &str)>| Owned { fee: (spec == 2).then(|| "$750".into()), spec, name: name.into(), group: group.into(), call: call.map(|(k, w)| (k, w.into())) };
         all(&view, &water, &[
             own(1, "Police Riot", SURPLUS, Some((101, "Call valet"))), own(2, "APC", SURPLUS, Some((102, "Bring it to me"))),
@@ -368,6 +388,22 @@ mod tests {
         let list = his("At the dock");
         assert_eq!(kinds(&list).iter().map(|k| (k.1, k.2)).collect::<Vec<_>>(), [("All vehicles", 8), ("Cars", 1), ("Trucks, vans & service", 1), ("Military", 4), ("Aircraft", 1), ("Boats", 2)]);
         assert!(list.iter().all(|v| KINDS[1..].iter().any(|k| v.is(k.0))));
+    }
+
+    #[test]
+    fn the_boat_he_is_in_is_filled_up_from_the_boats() {
+        let tank = |percent, price| docklist::View { ready: true, fee: 150, boats: Vec::new(), tank: Some(Tank { key: 0, name: "Hulls Pontoon".into(), percent, holds: 60, missing: 34, price }) };
+        let list = all(&View::default(), &tank(43, 192), &[], |_| String::new());
+        // His or not: no count, but the way in is there.
+        assert_eq!(kinds(&list), [(Kind::Boats, "Boats", 0)]);
+        let mut b = Browser { open: true, ..Browser::default() };
+        assert_eq!((b.input(&list, CONFIRM), b.input(&list, CONFIRM), b.pick), (None, None, Some(Id::Tank)));
+        let p = draw(&mut b, (1, 3), Some(&list), Page::default());
+        assert_eq!((p.title.as_str(), p.rows[1].value.as_deref(), p.rows[p.chosen.unwrap()].value.clone()), ("Refuel Hulls Pontoon", Some("Tank 43% full"), Some(money(192))));
+        assert_eq!((p.rows[2].value.as_deref(), p.rows[3].value.as_deref()), (Some("60 gallons"), Some("34 gallons")));
+        assert_eq!(b.input(&list, CONFIRM), Some(Press::Water(Water::Refuel)));
+        // Full: nothing to press.
+        assert_eq!(does(&all(&View::default(), &tank(100, 0), &[], |_| String::new()), 0), []);
     }
 
     #[test]

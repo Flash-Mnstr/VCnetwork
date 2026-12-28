@@ -374,7 +374,7 @@ fn place(src: Source, pos: [f32; 3]) -> Option<[f32; 3]> {
             let i = w.inside();
             let door = if w.made.is_some() { [d[0], d[1], d[2] - 0.5] } else { w.mark };
             [door, [i[0], i[1], i[2] - 0.5]]
-        }).chain([crate::shopentry::LOBBY_LIFT])),
+        })),
         // A bed or a wardrobe: its own height, not chest height.
         Source::Home => return crate::shophome::sign(),
         // On him, at his waist.
@@ -528,18 +528,12 @@ unsafe fn step(h: &mut Hud) {
             // 0.19) and not to getting in. There larp's panel shows the line,
             // larp holds Y back and gives a tap to the title (run 504: such a
             // tap put him into a car 3 m away), as before the HUD.
-            // A moving lift prompt can repeatedly leave the title's hold ring
-            // during one press. Use the same continuous hold as ride pickups.
-            Some((Source::Yacht, (true, text))) if crate::shoprooms::cruise::moving_lift(text) => {
-                remove(h);
-                if let Some((_, line)) = &want {
-                    native = tell(h, line);
-                }
-            }
             // (Beside a buyer the prompt is on him, whatever is parked near: he
             // comes by car, and the panel in the corner looked wrong, the
-            // owner, 2026-12-24.)
-            Some((src, (true, _))) if near && !matches!(src, Source::Alley) => remove(h),
+            // owner, 2026-12-24. The same at the Key Lento buyer, a business, an
+            // operation and Skeeter: the panel has no ring that fills, and he
+            // sold there with his car near, 2026-12-27.)
+            Some((src, (true, _))) if near && !beside_a_car(src) => remove(h),
             Some((src, (true, text))) => {
                 // Gone with its script, a load or the title's own clean-up.
                 if h.shown.as_ref().is_some_and(|s| object(image, s.action).is_none()) {
@@ -665,6 +659,13 @@ unsafe fn step(h: &mut Hud) {
     menu::set_door_title_y(title_y);
     menu::set_door_native(native);
     OWN_ACTION.store(h.shown.as_ref().and_then(|s| object(image, s.action)).unwrap_or(0), Ordering::Relaxed);
+}
+
+/// Whether `src`'s lines are the title's prompt with a vehicle near too. They
+/// go once he has done what they ask, so Y is his car's again; a door's or a
+/// parking spot's line stays, and there the car needs its tap.
+fn beside_a_car(src: Source) -> bool {
+    matches!(src, Source::Alley | Source::Empire | Source::Business | Source::Pete)
 }
 
 /// Whether a vehicle is within `VEHICLE_REACH` of the player (checked every
@@ -864,4 +865,10 @@ mod tests {
             assert_eq!(short(line), words, "{line}");
         }
     }
+}
+
+#[test]
+fn a_car_near_keeps_the_ring_only_where_the_line_goes_when_done() {
+    assert!([Source::Empire, Source::Business, Source::Pete, Source::Alley].into_iter().all(beside_a_car));
+    assert!(![Source::Door, Source::Lot, Source::Home, Source::Yacht].into_iter().any(beside_a_car));
 }

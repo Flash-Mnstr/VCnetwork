@@ -106,6 +106,20 @@ pub fn import_slot(base: usize, dll: &str, function: &str) -> Option<usize> {
 /// As `import_slot`, also matching an import by `ordinal` (the title imports
 /// GameInput.dll's GameInputCreate as ordinal 1, run 401).
 pub fn import_slot_or(base: usize, dll: &str, function: &str, ordinal: Option<u16>) -> Option<usize> {
+    let (_, names, iat) = descriptors(base).into_iter().find(|(n, _, _)| n.eq_ignore_ascii_case(dll))?;
+    slot_in(base, names, iat, function, ordinal)
+}
+
+/// The slot of `function` imported by name from whichever DLL has it.
+/// LarpMoreBetter 0.9 makes the title an exe of its own, whose console
+/// imports all come from its `larp_hal.dll`, GameInputCreate by name too
+/// (its tools\scarlett-gut\src\patcher.rs).
+pub fn import_slot_any(base: usize, function: &str) -> Option<(String, usize)> {
+    descriptors(base).into_iter().find_map(|(dll, names, iat)| Some((dll, slot_in(base, names, iat, function, None)?)))
+}
+
+/// The title's import descriptors: the DLL (lower case), its names, its slots.
+fn descriptors(base: usize) -> Vec<(String, usize, usize)> {
     let pe = base + u32_at(base + 0x3c) as usize;
     let dir = base + u32_at(pe + 24 + 112 + 8) as usize;
     let valid = |d: usize| -> Option<(String, usize, usize)> {
@@ -131,7 +145,10 @@ pub fn import_slot_or(base: usize, dll: &str, function: &str, ordinal: Option<u1
         descriptors.push(v);
         d = d.wrapping_sub(20);
     }
-    let (_, names, iat) = descriptors.into_iter().find(|(n, _, _)| n.eq_ignore_ascii_case(dll))?;
+    descriptors
+}
+
+fn slot_in(base: usize, names: usize, iat: usize, function: &str, ordinal: Option<u16>) -> Option<usize> {
     for k in 0..4096usize {
         let entry_at = base + names + k * 8;
         if !readable(entry_at, 8) {

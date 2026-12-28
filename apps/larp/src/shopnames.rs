@@ -55,7 +55,7 @@ const BUILD: u32 = 0x6af7_83d4;
 /// build's, checked before the first call.
 const PROLOGUES: [(Addr, &[u8]); 5] = [
     (LOCK, &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28]),
-    (UNLOCK, &[0x48, 0x8b, 0x01, 0xff, 0x49, 0x10]),
+    (UNLOCK, &[0x48, 0x8b, 0x01, 0xff, 0x49, 0x10, 0x75, 0x2a, 0x49, 0xb8, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff]),
     (MAKE, &[0x56, 0x57, 0x48, 0x83, 0xec, 0x48, 0x48, 0x89, 0xce]),
     (GET_TEXT, &[0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20]),
     (RELEASE, &[0x56, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xce]),
@@ -157,6 +157,41 @@ fn c_string(at: usize, cap: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Whether the function at `at`, which is only called (never hooked by us),
+/// is the one that starts with `want`: as built, or with nothing but its
+/// first five bytes changed to a jump. LarpMoreBetter 0.9 puts its own
+/// version of the title's lock there (E9 to a stub `FF 25`, the rest as
+/// built); a call goes on to that and takes the lock as before. Any other
+/// difference is another build. An error gives the bytes found.
+pub(crate) fn callable(at: usize, want: &[u8]) -> Result<(), String> {
+    let found = read(at, want.len()).ok_or("cannot be read")?;
+    if found == want {
+        return Ok(());
+    }
+    let shown = found.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+    let Some(to) = jumped(&found, want, at) else { return Err(shown) };
+    let Some(stub) = read(to, 6) else { return Err(format!("{shown}, a jump to nowhere")) };
+    static SAID: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    if let Ok(mut said) = SAID.lock()
+        && !said.contains(&at)
+    {
+        said.push(at);
+        tracing::info!("title function at {at:#x}: the port's own version is in its place ({shown}; jumps to {to:#x}, {stub:02x?}): used");
+    }
+    Ok(())
+}
+
+/// Where a function that starts with `want`, but for a five-byte jump at its
+/// very start, jumps to.
+fn jumped(found: &[u8], want: &[u8], at: usize) -> Option<usize> {
+    // (Enough of the rest to know it by.)
+    if want.len() < 12 || found.len() != want.len() || found[0] != 0xe9 || found[5..] != want[5..] {
+        return None;
+    }
+    let by = i32::from_le_bytes([found[1], found[2], found[3], found[4]]);
+    Some((at + 5).wrapping_add_signed(by as isize))
+}
+
 /// Why this build is not the one the offsets are for, if it is not.
 pub(crate) fn build_check(image: usize) -> Result<(), String> {
     if read(image, 2).as_deref() != Some(b"MZ") {
@@ -174,9 +209,7 @@ pub(crate) fn build_check(image: usize) -> Result<(), String> {
         if rva == LOCK && traced {
             continue;
         }
-        if read(image + rva, bytes.len()).as_deref() != Some(bytes) {
-            return Err(format!("title+{rva:#x} does not start as expected"));
-        }
+        callable(image + rva, bytes).map_err(|found| format!("title+{rva:#x} does not start as expected ({found})"))?;
     }
     if read_u64(image + LABEL_VTABLE + 0x18) != Some((image + GET_TEXT) as u64) {
         return Err("the label string's vtable is not as expected".into());
@@ -636,5 +669,37 @@ unsafe fn step(image: usize, s: &mut State) {
         );
     } else if s.passes == 1 || s.passes.is_multiple_of(10) {
         tracing::info!("shop names summary: pass {}: {named} of {} rows named ({houses_named} of {houses} houses) so far", s.passes, s.wants.len());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ports_own_lock_is_taken_and_another_build_is_not() {
+        let want = PROLOGUES[0].1;
+        let mut hooked = want.to_vec();
+        hooked[..5].copy_from_slice(&[0xe9, 0xfb, 0x0f, 0, 0]);
+        assert_eq!(jumped(&hooked, want, 0x1_0000), Some(0x1_1000));
+        hooked[1..5].copy_from_slice(&(-5i32).to_le_bytes());
+        assert_eq!(jumped(&hooked, want, 0x1_0000), Some(0x1_0000));
+        // The rest is another function's, or no jump.
+        let mut other = hooked.clone();
+        other[8] ^= 1;
+        assert_eq!(jumped(&other, want, 0x1_0000), None);
+        let mut other = want.to_vec();
+        other[0] = 0x90;
+        assert_eq!(jumped(&other, want, 0x1_0000), None);
+        // Too little of it known.
+        assert_eq!(jumped(&hooked[..8], &want[..8], 0x1_0000), None);
+        // In memory: as built, with a jump into readable memory, and neither.
+        assert_eq!(callable(want.as_ptr() as usize, want), Ok(()));
+        let mut b = want.to_vec();
+        b[..5].copy_from_slice(&[0xe9, 0, 0, 0, 0]);
+        b.extend([0xff, 0x25, 0, 0, 0, 0]);
+        assert_eq!(callable(b.as_ptr() as usize, want), Ok(()));
+        b[9] ^= 1;
+        assert!(callable(b.as_ptr() as usize, want).is_err_and(|e| e.starts_with("e9 00 00 00 00 57")));
     }
 }

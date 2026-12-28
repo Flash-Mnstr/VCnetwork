@@ -12,12 +12,11 @@ type Order = ([u32; 4], u32);
 const PASSENGERS: Addr = Addr(0x4a8_4370);
 const DROP_WINDOW: u64 = 30_000;
 
-const BOATS: [(u32, &str); 31] = [
+const BOATS: [(u32, &str); 30] = [
     (0x4100_255f, "dinghy"),
     (0x3699_e536, "marquis"),
     (0x1499_747f, "seashark"),
     (0x090e_2137, "squalo"),
-    (0xaa1f_d368, "submersible"),
     (YACHTS[0].key, YACHTS[0].model),
     (YACHTS[1].key, YACHTS[1].model),
     (0xced7_1527, "airgator"),
@@ -545,12 +544,6 @@ pub(crate) fn hull(key: u32) -> Hull {
             width: 7.,
             depth: 3.5,
             height: 16.,
-        },
-        0xaa1f_d368 => Hull {
-            length: 6.,
-            width: 3.,
-            depth: 4.,
-            height: 6.,
         },
         _ => Hull {
             length: 16.,

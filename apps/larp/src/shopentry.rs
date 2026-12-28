@@ -364,12 +364,24 @@ fn was_given_back(lines: &[String]) -> bool {
     crate::modsave::tagged(lines, "back").any(|w| w.first().and_then(|k| u32::from_str_radix(k, 16).ok()) == Some(doors::BAYSIDE))
 }
 
+/// Whether the title has the tower as his home: its lift, balcony and rooms are
+/// open then. Unknown reads as yes: nobody is sent away on a guess.
+///
+/// # Safety
+/// As `call`, on the script thread.
+unsafe fn tower_open(image: usize) -> bool {
+    const HOME: u32 = 0xe8e1_9f36;
+    const IS_ON: Addr = Addr(0x4c1_3ac0);
+    // SAFETY: by contract; it only looks the home up.
+    image + IS_ON == 0 || unsafe { call(image + IS_ON, &[u64::from(HOME), 1]) }[0] & 0xff != 0
+}
+
 /// The penthouse's deed out of his things, as he asked; not while a car
 /// stands in one of its bays (it would go with it).
 ///
 /// # Safety
 /// As `call`, on the script thread, with a save read.
-unsafe fn give_up_penthouse(image: usize, inventory: u32) {
+unsafe fn give_up_penthouse(image: usize, inventory: u32) -> bool {
     const REMOVED: u32 = 0x2580_f5bb;
     let mut found = Vec::new();
     // SAFETY: by contract; the items are read in this very tick.
@@ -385,13 +397,80 @@ unsafe fn give_up_penthouse(image: usize, inventory: u32) {
         tracing::info!("shop entry: the penthouse to be given back: {} deeds, {cars} things in its garage", found.len());
         if cars > 0 {
             larp_hle::settings::shop::status("Take your cars out of its garage first.");
-            return;
+            return false;
         }
         for it in found {
             call(image + crate::shop::REMOVE_REQUEST, &[u64::from(inventory), crate::shop::remove_struct(it.id, it.guid, it.count.max(1), REMOVED) as u64]);
         }
     }
-    larp_hle::settings::shop::status("You gave the penthouse back. You can buy or rent it under Homes.");
+    true
+}
+
+/// Where the tower isn't in this mod any more: how far its refund is.
+struct Gone {
+    save: u64,
+    since: u64,
+    asked: bool,
+    done: bool,
+}
+static GONE: Mutex<Gone> = Mutex::new(Gone { save: u64::MAX, since: 0, asked: false, done: false });
+/// How long into a save before any money moves.
+const GONE_AFTER: u64 = 60_000;
+
+/// Whether the deed he has can only be one bought here: this mod had furnished
+/// the place, and the story has never opened the tower.
+fn bought_here(furnished: bool, open: bool, lives_there: bool) -> bool {
+    furnished && !open && !lives_there
+}
+
+/// Without The World Is Yours the tower isn't in this mod: a lease ends with
+/// the money back, a deed bought here goes and its price comes back, once.
+/// The story's own penthouse is left alone.
+///
+/// # Safety
+/// As `call`, on the script thread, with a save read. `deeds` he has now.
+unsafe fn tower_gone(image: usize, inventory: u32, deeds: i64, away: bool, now: u64) {
+    const LIVES_THERE: u32 = crate::shop::joaat(b"FlowSafehousePenthouse");
+    const HAS_TAG: Addr = Addr(0x3cc_f7c0);
+    let mut g = GONE.lock().unwrap_or_else(|e| e.into_inner());
+    let save = crate::modsave::generation();
+    if g.save != save {
+        *g = Gone { save, since: now, asked: false, done: false };
+    }
+    if g.done || !crate::modsave::ready() || now < g.since + GONE_AFTER {
+        return;
+    }
+    crate::shoplease::tower_gone();
+    if g.asked {
+        // (Paid only once the deed is seen to be gone.)
+        g.done = true;
+        if deeds > 0 {
+            tracing::warn!("shop entry: the penthouse's deed is still there: nothing paid back");
+            return;
+        }
+        let price = i64::from(crate::shop::home_asked(crate::shopconfig::money(crate::shopconfig::K::HOME_PEGASSI_PENTHOUSE)));
+        crate::shopbank::put(price, "Penthouse refund");
+        tracing::info!("shop entry: the penthouse isn't sold without The World Is Yours: ${price} to the bank");
+        larp_hle::settings::shop::status("The Pegassi Penthouse now needs the mod The World Is Yours. What you paid is back in your bank.");
+        return;
+    }
+    if deeds <= 0 {
+        g.done = true;
+        return;
+    }
+    // SAFETY: by contract; asks only. Not to be asked: read as the story's.
+    let lives_there = image + HAS_TAG == 0 || unsafe { call(image + HAS_TAG, &[u64::from(LIVES_THERE)]) }[0] & 0xff != 0;
+    // SAFETY: by contract.
+    let open = unsafe { tower_open(image) };
+    let furnished = crate::shoprooms::furnished(PENTHOUSE);
+    if !bought_here(furnished, open, lives_there) {
+        g.done = true;
+        tracing::info!("shop entry: the penthouse is the story's (furnished here {furnished}, open {open}, lives there {lives_there}): left alone");
+    } else if away {
+        // SAFETY: by contract.
+        g.asked = unsafe { give_up_penthouse(image, inventory) };
+        g.done = !g.asked;
+    }
 }
 
 /// Nothing to look for: looked at before, or the mod has never had this save
@@ -724,19 +803,6 @@ fn resumed_visit(
 pub(crate) const WATSON_GATE: [f32; 4] = [-4551.90, -2961.90, 3.20, 225.0];
 const WATSON_YARD: [f32; 4] = [-4591.60, -2925.75, 2.40, 60.0];
 
-/// Pegassi Residences has two lifts by the penthouse. The one at x -5 goes to
-/// the sky garage and back up by the title's own buttons; the one at x -18
-/// lets him out in the lobby and is no way back up (the owner's session of
-/// 2026-12-24, 09:19-09:21). The way in is offered there too, only at that lift
-/// and never beside a prompt of the title's own.
-pub(crate) const LOBBY_LIFT: [f32; 3] = [-18.0, -949.6, 9.7];
-const LOBBY_LIFT_NEAR: f32 = 2.6;
-
-fn at_lobby_lift(pos: [f32; 3]) -> Option<f32> {
-    let d = (pos[0] - LOBBY_LIFT[0]).hypot(pos[1] - LOBBY_LIFT[1]);
-    (d < LOBBY_LIFT_NEAR && (pos[2] - LOBBY_LIFT[2]).abs() < 1.5).then_some(d)
-}
-
 impl Way {
     /// Horizontal distance for streaming and, if in reach, the exit heading.
     fn approach(&self, pos: [f32; 3]) -> (f32, Option<f32>) {
@@ -750,10 +816,10 @@ impl Way {
             // The downstairs tenant shares the exact same doorway XY.
             return (d, (d < 1.65 && (pos[2] - door[2]).abs() < 1.4).then_some(door[3]));
         }
-        if self.key == PENTHOUSE
-            && let Some(at) = at_lobby_lift(pos)
-        {
-            return (at, Some(door[3]));
+        if self.key == PENTHOUSE {
+            // The title's own way in and out, no line of ours (the owner,
+            // 2026-12-28: "just leave it as vanilla ... no prompts at all").
+            return (d, None);
         }
         if self.key == WATSON {
             let gate = flat(pos, WATSON_GATE);
@@ -781,6 +847,10 @@ fn approaches(pos: [f32; 3], owned: &[bool], ready: bool) -> impl Iterator<Item 
 // A player can walk in from the driveway or pool without using our front
 // door. Verify the title's actual interior before enabling the house packs.
 static WALKED_IN: AtomicBool = AtomicBool::new(false);
+/// Since when he has been up in the tower while the title keeps it shut (0: not).
+static SHUT_IN: AtomicU64 = AtomicU64::new(0);
+/// A load may take this long to bring the home back.
+const SHUT_IN_MS: u64 = 15_000;
 static NEW_DEED: AtomicBool = AtomicBool::new(false);
 
 fn within_belville(pos: [f32; 3]) -> bool {
@@ -962,10 +1032,17 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
             story::refresh(image, DEEDS.load(Ordering::Acquire) & TRAILER_BIT != 0, now);
             let tower_off = flat(pos, [-8.0, -950.0, 0.0, 0.0]) > 90.0;
-            let deed = call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(PENTHOUSE), 0])[0] as i64 > 0;
+            let had = |key: u32| crate::shoplease::bought(image, key, call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0])[0] as i64) > 0;
+            let deed = had(PENTHOUSE);
             crate::shoplease::tick(image, [flat(pos, [-470.0, 1232.0, 0.0, 0.0]) > 40.0, tower_off], deed);
-            if deed && tower_off && crate::shoplease::gives_up() {
-                give_up_penthouse(image, inventory);
+            if deed && tower_off && story::tower_here() && crate::shoplease::gives_up() {
+                if give_up_penthouse(image, inventory) {
+                    larp_hle::settings::shop::status("You gave the penthouse back. You can buy or rent it under Homes.");
+                }
+            }
+            if !story::tower_here() && inventory & 0xf000_0000 == 0xc000_0000 {
+                let deeds = call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(PENTHOUSE), 0])[0] as i64;
+                tower_gone(image, inventory, deeds, tower_off, now);
             }
             for (i, w) in WAYS.iter().enumerate() {
                 let owned = if !switched_on(w.key) {
@@ -974,7 +1051,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     owned(w.key)
                 } else {
                     // (The apartment's old key here is really a garage's, Diablo Roofing.)
-                    w.key != doors::BAYSIDE && call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(w.key), 0])[0] as i64 > 0 || crate::business::owns(w.key) || crate::shoplease::lives(w.key)
+                    w.key != doors::BAYSIDE && had(w.key) || crate::business::owns(w.key) || crate::shoplease::lives(w.key)
                 };
                 if owned != s.owned[i] {
                     tracing::info!("shop entry: {} ({:08x}) owned {owned}", w.name, w.key);
@@ -1043,36 +1120,34 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             crate::shopprompt::offer(Source::Door, None);
             return;
         }
-        if let Some(i) = owner.filter(|&i| WAYS[i].key == PENTHOUSE && (matches!(s.at, Where::Outside) || matches!(s.at, Where::Inside { i: j, .. } if i == j))) {
+        // (Without The World Is Yours nobody owns it here, but a save may have been made up there.)
+        let up_there = owner.or_else(|| WAYS.iter().position(|w| w.key == PENTHOUSE).filter(|_| ready && !story::tower_here() && flat(pos, [-8.0, -950.0, 0.0, 0.0]) < 90.0));
+        if let Some(i) = up_there.filter(|&i| WAYS[i].key == PENTHOUSE && (matches!(s.at, Where::Outside) || matches!(s.at, Where::Inside { i: j, .. } if i == j))) {
             let w = &WAYS[i];
             let on_foot = call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff == 0;
             let p = place(w.inside());
             let shell = call(image + GET_INTERIOR_AT_COORDS, &[p[0], p[1]])[0] as i32;
-            if on_foot && doors::terrace(pos) {
-                // A story load can leave the owner outside the glass and
-                // outside the room radius. Keep a manual way in even when
-                // this build has no registered door there. The next Leave
-                // must lead to the street, never back onto the balcony.
-                crate::shopprompt::offer(Source::Door, Some((0.0, format!("Hold Y   Enter {}", w.name))));
-                if pressed {
-                    if s.pinned != Some((i, shell)) {
-                        if let Some((_, old)) = s.pinned.take().filter(|p| p.1 != 0) {
-                            call(image + UNPIN_INTERIOR, &[old as u32 as u64]);
-                        }
-                        if shell != 0 {
-                            call(image + PIN_INTERIOR, &[shell as u32 as u64]);
-                        }
-                        s.pinned = Some((i, shell));
-                    }
-                    tracing::info!("shop penthouse: terrace entry requested at {:.2} {:.2} {:.2}", pos[0], pos[1], pos[2]);
-                    crate::shoprooms::prepare(w.key);
-                    s.at = Where::Entering { i, since: now, interior: shell, from: w.door() };
+            let up = doors::terrace(pos) || shell != 0 && call(image + GET_INTERIOR_FROM_ENTITY, &[me[0], me[1]])[0] as i32 == shell;
+            if on_foot && up && !tower_open(image) && !crate::shopweather::mission() && !crate::shophud::title_objective_shows(image) {
+                // The title keeps the tower shut, so its lift may not take him
+                // down: a save made up there by an older build. To the street.
+                let since = SHUT_IN.load(Ordering::Relaxed);
+                if since == 0 {
+                    SHUT_IN.store(now.max(1), Ordering::Relaxed);
+                } else if now >= since + SHUT_IN_MS {
+                    SHUT_IN.store(0, Ordering::Relaxed);
+                    tracing::info!("shop penthouse: he is up at {pos:.1?} while the title keeps the tower shut: down to the street");
+                    crate::shopprompt::offer(Source::Door, None);
+                    larp_hle::settings::shop::status("The Pegassi tower is locked. You are back on the street.");
+                    s.at = Where::Leaving { i, since: now, from: w.door(), scene: false };
+                    return;
                 }
-                return;
+            } else {
+                SHUT_IN.store(0, Ordering::Relaxed);
             }
             // Walked in through the actual panel or resumed in the room.
             // Adopt the visit in place so the normal gym exit works.
-            if on_foot && matches!(s.at, Where::Outside) && pos[2] < 187.9 && shell != 0 && call(image + GET_INTERIOR_FROM_ENTITY, &[me[0], me[1]])[0] as i32 == shell {
+            if on_foot && owner.is_some() && matches!(s.at, Where::Outside) && pos[2] < 187.9 && shell != 0 && call(image + GET_INTERIOR_FROM_ENTITY, &[me[0], me[1]])[0] as i32 == shell {
                 crate::shoprooms::prepare(w.key);
                 s.at = Where::Inside { i, interior: shell, from: w.door(), since: now };
                 tracing::info!("shop penthouse: resumed inside at {:.2} {:.2} {:.2}", pos[0], pos[1], pos[2]);
@@ -1084,8 +1159,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                 let nearby = approaches(pos, &s.owned, ready);
                 let at_door = nearby.clone()
                     .filter_map(|(i, d, h)| h.filter(|_| !in_vehicle).map(|heading| (i, d, heading)))
-                    .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .filter(|a| WAYS[a.0].key != PENTHOUSE || at_lobby_lift(pos).is_none() || !crate::shophome::game_prompt_now(image));
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
                 // The interior is pinned once the player is within 40 m.
                 // The nearest one (run 100: two motel rooms 10 m apart; the
                 // first in the table was pinned for the other's door).
@@ -1191,7 +1265,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                 let reach = if crate::shophome::any_game_prompt_now(image) { 1.0 }
                     else if w.key == CUBA_UPSTAIRS { 1.65 } else { NEAR };
                 let vertical = if w.key == CUBA_UPSTAIRS { 1.4 } else { 3.0 };
-                if flat(pos, w.inside()) < reach && (pos[2] - w.inside()[2]).abs() < vertical {
+                if w.key != PENTHOUSE && flat(pos, w.inside()) < reach && (pos[2] - w.inside()[2]).abs() < vertical {
                     crate::shopprompt::offer(Source::Door, Some((flat(pos, w.inside()), format!("Hold Y   Leave {}", w.name))));
                     if pressed {
                         let p = place(from);
@@ -1233,7 +1307,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                     crate::shopprompt::offer(Source::Door, None);
                     s.at = Where::Outside;
                 } else {
-                    crate::shopprompt::offer(Source::Door, Some((0.0, format!("Leaving {}.", WAYS[i].name))));
+                    crate::shopprompt::offer(Source::Door, (WAYS[i].key != PENTHOUSE).then(|| (0.0, format!("Leaving {}.", WAYS[i].name))));
                 }
             }
         }
@@ -1575,16 +1649,22 @@ mod belville_tests {
     }
 
     #[test]
-    fn only_the_lift_with_no_way_up_offers_the_penthouse() {
-        let way = WAYS.iter().find(|w| w.key == PENTHOUSE).unwrap();
-        // Where it let him out, and where he pressed.
-        for at in [[-19.10, -949.65, 10.08], [-16.70, -949.50, 9.70]] {
-            assert!(way.approach(at).1.is_some(), "{at:?}");
+    fn only_a_penthouse_bought_here_is_paid_back() {
+        assert!(bought_here(true, false, false));
+        for (furnished, open, lives) in [(false, false, false), (true, true, false), (true, false, true), (true, true, true)] {
+            assert!(!bought_here(furnished, open, lives));
         }
-        // The other lift, on every floor; this one's shaft; the hall upstairs.
-        for at in [[-4.98, -950.38, 9.70], [-7.08, -950.24, 169.96], [-4.98, -950.38, 184.35], [-17.96, -949.63, 169.55], [-17.96, -949.63, 188.3]] {
+    }
+
+    #[test]
+    fn the_penthouse_has_no_line_of_ours_anywhere() {
+        let way = WAYS.iter().find(|w| w.key == PENTHOUSE).unwrap();
+        // The street door, the lobby's lift, the other lift, the hall upstairs.
+        for at in [[-28.60, -939.30, 9.70], [-18.0, -949.6, 9.7], [-4.98, -950.38, 9.70], [-17.96, -949.63, 188.3], [-4.71, -924.31, 184.43]] {
             assert!(way.approach(at).1.is_none(), "{at:?}");
         }
+        // (Its room is still made ready as he comes near.)
+        assert!(way.approach([-28.60, -939.30, 9.70]).0 < 1.0);
     }
 
     #[test]

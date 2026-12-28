@@ -51,7 +51,6 @@ licensed under the MIT licence (LICENSE-PandaMart-MIT.txt).
       shophome_beds.txt, shoprooms.txt
   apps/larp/src/business.rs, garages.rs, memscan.rs, modaddr.rs,
       modsave.rs, nativeargs.rs, nativetrace.rs, phonegrid.rs
-  apps/larp/src/ship*.rs
   apps/larp/src/visephone.rs
   apps/larp/src/vehicles.tsv
   apps/larp/pandamart.ini

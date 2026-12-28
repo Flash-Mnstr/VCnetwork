@@ -81,15 +81,11 @@ Armed people who follow you and fight anyone who attacks you. Up to three at a t
 Buying {0}.	Покупка: {0}.
 Paid. Buying {0}.	Оплачено. Покупка: {0}.
 Paying {0} for {1}.	Плата {0} за {1}.
-Paying {0} for the {1}.	Плата {0} за {1}.
 Paying {0} for the {1} at {2}.	Плата {0} за {1} в {2}.
 Paying {0} for the {1} in {2}.	Плата {0} за {1} в {2}.
 Paying {0} for the {1} on your {2}.	Плата {0} за {1} на вашей {2}.
-Paying {0} for the cruise ship.	Плата {0} за круизное судно.
-The cruise ship is now yours, for {0}. She waits south of Fisher Island. Press Go aboard on this page to go to her.	Круизное судно ваше, за {0}. Оно ждёт южнее Фишер-Айленда. Нажмите «Подняться на борт» на этой странице.
 The {0} not bought. {1}	{0} не куплен. {1}
 The {0} not bought. {1}.	{0} не куплен. {1}.
-Bought the {0} for {1}.	{0} куплен за {1}.
 Bought the {0} for {1} for {2}. {3}	{0} куплен за {1} в {2}. {3}
 Added the {0} for free.	{0} добавлен бесплатно.
 {0} is now yours, for {1}.	{0} теперь ваш, за {1}.
@@ -127,21 +123,14 @@ Shower	В душ
 Tidy up	Привести себя в порядок
 Work out	Потренироваться
 Eat	Поесть
-Have a coffee	Выпить кофе
 Have a drink	Выпить
 Have a meal	Поесть
 Get ready	Собраться
-Go ashore	На берег
 Go below	Вниз
-Go to your terrace	На террасу
 Take the helm	Встать за штурвал
 Board the helicopter	В вертолёт
 Park this vehicle here	Оставить машину здесь
 Ride to your waypoint	Ехать к метке
-Up to your ship's deck	На палубу
-A private terrace on the sun deck: a king-size bed and a sofa under parasols, two sunbeds, a minibar and a hot tub.	A private terrace on the sun deck: a king-size bed and a sofa under parasols, two sunbeds, a minibar and a hot tub.
-A treadmill, a bench press and kettlebells on the sun deck. Press Y at a piece for the game's own exercise.	A treadmill, a bench press and kettlebells on the sun deck. Press Y at a piece for the game's own exercise.
-A bartender on the sun deck, a steward in the cabin corridor, a receptionist on deck 4 and a housekeeper on your terrace.	A bartender on the sun deck, a steward in the cabin corridor, a receptionist on deck 4 and a housekeeper on your terrace.
 A doorman, armed with a pistol. He follows you on foot, rides in your car and fights anyone who attacks you, without being asked.	A doorman, armed with a pistol. He follows you on foot, rides in your car and fights anyone who attacks you, without being asked.
 A security detail, armed with a submachine gun, with half again a doorman's health. He follows you, rides in your car and fights anyone who attacks you.	A security detail, armed with a submachine gun, with half again a doorman's health. He follows you, rides in your car and fights anyone who attacks you.
 A private contractor, armed with a carbine rifle, with two and a half times a doorman's health. He follows you, rides in your car and fights anyone who attacks you.	A private contractor, armed with a carbine rifle, with two and a half times a doorman's health. He follows you, rides in your car and fights anyone who attacks you.
@@ -203,29 +192,10 @@ To your marker: {0}.	До вашей метки: {0}.
 You are on the promenade.	You are on the promenade.
 You are on the deck 4 lobby.	You are on the deck 4 lobby.
 You are on the cabin corridor.	You are on the cabin corridor.
-You are {0}.	You are {0}.
-in the cabin corridor	in the cabin corridor
-on deck 4	on deck 4
-on the helipad	on the helipad
-on the stairs deck	on the stairs deck
-on the sun deck	on the sun deck
-Its lifts go up to the top deck.	Its lifts go up to the top deck.
-The captain sets course: {0}.	The captain sets course: {0}.
-We have arrived: {0}.	We have arrived: {0}.
 Your {0} is here.	Your {0} is here.
 Your {0} is at {1}.	Your {0} is at {1}.
 Not now: {0}.	Not now: {0}.
-A harbour pilot takes her in.	A harbour pilot takes her in.
-A harbour pilot takes her out.	A harbour pilot takes her out.
-Press Y to stop and go back on deck.	Press Y to stop and go back on deck.
-The captain cannot go on this way. The ship has stopped.	The captain cannot go on this way. The ship has stopped.
-The captain stopped the ship. Choose a destination again to sail without walking.	The captain stopped the ship. Choose a destination again to sail without walking.
-The lift did not come. Try again.	The lift did not come. Try again.
 The lift is unavailable.	The lift is unavailable.
-You are on the Dalton Island jetties. Your cruise ship waits where you left her.	You are on the Dalton Island jetties. Your cruise ship waits where you left her.
-You are on the top deck of your cruise ship.	You are on the top deck of your cruise ship.
-You are on the top deck of your cruise ship. Hold Y here to take the helm.	You are on the top deck of your cruise ship. Hold Y here to take the helm.
-You left your cruise ship. She waits where you left her.	You left your cruise ship. She waits where you left her.
 Hold Y   Lift to the promenade	Hold Y   Lift to the promenade
 Hold Y   Lift to the deck 4 lobby	Hold Y   Lift to the deck 4 lobby
 Hold Y   Lift to the cabin corridor	Hold Y   Lift to the cabin corridor

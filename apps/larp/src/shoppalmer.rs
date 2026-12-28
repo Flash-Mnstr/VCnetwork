@@ -67,7 +67,7 @@ fn guard_model(model: u64) -> bool {
         || model == BOUNCER.0 || model == LOW_BOUNCER
 }
 
-// The same resolved calls used by shopguards, shopcruise and shopbribes.
+// The same resolved calls used by shopguards and shopbribes.
 pub(super) const GET_REL: Addr = Addr(0x4bc_d6a0);
 pub(super) const IN_COMBAT: Addr = Addr(0x3cd_46a0);
 const SET_REL: Addr = Addr(0x4bd_a5d0);

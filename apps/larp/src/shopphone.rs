@@ -330,12 +330,6 @@ pub(crate) fn install() {
             // packs (on the Customize page). A garage's under Garages.
             parent = Some(page);
             (if crate::shoppacks::of_garage(e.key) { 6 } else { 7 }, about, "buildings")
-        } else if crate::shoprooms::cruise::is_ship(e.key) {
-            (3, crate::shoprooms::cruise::ABOUT.to_owned(), "vehicles")
-        } else if let Some((ship, _, about)) = crate::shoprooms::cruise::pack_detail(e.key).or_else(|| crate::shoprooms::cruise::dest_detail(e.key)) {
-            // A cruise ship's pack (a button on its page).
-            parent = Some(ship);
-            (3, about, "vehicles")
         } else if let Some((yacht, _, about)) = crate::shoprooms::yacht::detail(e.key) {
             // A yacht's Crew button (on the yacht's page) or one of its crew.
             parent = Some(yacht);
@@ -400,6 +394,8 @@ pub(crate) fn install() {
             (7, "Take the courtyard stairs to the south apartment. Hold Y at the upstairs door to enter.".to_owned(), "buildings")
         } else if e.key == crate::shopentry::SKY_LOFT {
             (7, "An upper-floor lounge converted into a home. Hold Y at the street pickup west of the tower to go up.".to_owned(), "buildings")
+        } else if e.key == crate::shopentry::PENTHOUSE {
+            (7, "The top of Pegassi Residences. Take the building's own elevator up from the lobby.".to_owned(), "buildings")
         } else if crate::shopentry::walk_in(e.key) {
             (7, "A home with its own map blip. Its door is unlocked for you once it is yours: just walk in.".to_owned(), "buildings")
         } else if homes.iter().any(|h| h.0 == e.key) {
@@ -441,7 +437,7 @@ pub(crate) fn install() {
         } else if crate::shopempire::is_ours(e.key) {
             let op = (e.key >> 4 & 0xfff) as usize;
             Some(if e.key & 0xfff0 == 0xfff0 { "Summary".to_owned() } else { crate::shopempire::OPS.get(op).map_or_else(String::new, |o| o.name.to_owned()) })
-        } else if let Some((_, name, _)) = crate::shoppacks::detail(e.key).or_else(|| crate::shopstash::detail(e.key)).or_else(|| crate::shoplease::detail(e.key)).or_else(|| crate::business::privacy_detail(e.key)).or_else(|| crate::shoprooms::yacht::detail(e.key)).or_else(|| crate::shoprooms::cruise::pack_detail(e.key)).or_else(|| crate::shoprooms::cruise::dest_detail(e.key)) {
+        } else if let Some((_, name, _)) = crate::shoppacks::detail(e.key).or_else(|| crate::shopstash::detail(e.key)).or_else(|| crate::shoplease::detail(e.key)).or_else(|| crate::business::privacy_detail(e.key)).or_else(|| crate::shoprooms::yacht::detail(e.key)) {
             Some(name)
         } else {
             crate::business::BUSINESSES.iter().find(|b| b.key == e.key).map(|b| b.name.to_owned()).or_else(|| crate::shoprooms::lot::detail(e.key).map(|d| d.1)).or_else(|| crate::business::upgrades::detail(e.key).map(|d| d.1)).or_else(|| crate::shoprooms::bribes::detail(e.key).map(|d| d.0))
@@ -618,17 +614,9 @@ pub(crate) fn tick(image: usize, handler: usize) {
             prices.push((e.key, u64::from(y.price())));
             continue;
         }
-        // The cruise ship likewise (shopcruise.rs).
-        if crate::shoprooms::cruise::is_ship(e.key) {
-            prices.push((e.key, u64::from(crate::shoprooms::cruise::price())));
-            continue;
-        }
         // The parking lot and its 50 more bays: their own prices.
         if let Some(p) = crate::shoprooms::lot::price_of(e.key) {
             prices.push((e.key, u64::from(p)));
-            continue;
-        }
-        if crate::shoprooms::cruise::is_pack(e.key) || crate::shoprooms::cruise::is_dest(e.key) {
             continue;
         }
         // (A vehicle the title never sells: shopconfig's price, as charged.)
@@ -984,7 +972,7 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         } else if crate::shopentry::is_deed(e.key) {
             i64::from(crate::shopentry::owned(e.key))
         } else {
-            unsafe { crate::shop::call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(e.key), 0])[0] as i64 }
+            unsafe { crate::shoplease::bought(image, e.key, crate::shop::call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(e.key), 0])[0] as i64) }
         };
         if n <= 0 {
             if let Some(k) = crate::shopvalet::action_key(e.key) { valet_hidden.push(k); }
@@ -1161,11 +1149,6 @@ fn live_tick(image: usize, handler: usize, now: u64) {
     let (crew, hidden) = crate::shoprooms::yacht::live(&owned);
     live.extend(crew);
     menu::set_hidden_part("crew", hidden);
-    // The cruise ship's row once owned (its button to go aboard or ashore)
-    // and its packs' buttons, hidden while it is not owned.
-    let (cruise, hidden) = crate::shoprooms::cruise::live();
-    live.extend(cruise);
-    menu::set_hidden_part("cruise", hidden);
     let (manager, hidden) = crate::shop::garage_ui::live();
     live.extend(manager);
     menu::set_hidden_part("vehicle_manager", hidden);

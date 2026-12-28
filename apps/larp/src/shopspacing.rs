@@ -19,10 +19,9 @@ fn new_listings_respect_the_property_spacing_policy() {
         ("Pegassi Residences Garage", [-2.88, -1002.5], false),
         ("Southpoint Airfield", [hangar::PICKUP[0], hangar::PICKUP[1]], false),
         // Fixed berths, home port, jetty and first bay from shopyacht,
-        // shopcruise and shoplot. A player's actual ships and cars move.
+        // and shoplot. A player's actual yachts and cars move.
         ("Dalton Island marina", [-1092.30, -2292.80], false),
         ("Keys yacht berth", [-2164.20, -5985.00], false),
-        ("Cruise ship", [1500., -2600.], false),
         ("Port Vice City harbour", [150., -100.], false),
         ("Dalton Island jetty", [-1104.19, -2297.34], false),
         ("Vice Dock parking", [-60.85, 17.16], false),

@@ -155,15 +155,15 @@ mod tests {
 
     #[test]
     fn selects_the_entire_catalog_and_checks_range() {
-        let audit = Audit::new("0,173").unwrap();
+        let audit = Audit::new("0,172").unwrap();
         assert_eq!(audit.end, audit.list.len());
         assert_eq!(audit.list[55].name, "firetruk");
         assert_eq!(audit.list[55].model as u32, 0xf0776a5b);
-        assert_eq!(audit.list[117].name, "submersible");
+        assert!(audit.list.iter().all(|r| r.name != "submersible"));
         assert_eq!(TRACKER, 0x8c570222);
-        for (i, row) in audit.list.iter().enumerate() {
+        for row in &audit.list {
             assert_eq!(crate::shopvalet::action_key(row.spec).and_then(crate::shopvalet::vehicle_key), Some(row.spec));
-            if i != 55 { assert_eq!(Some(row.model), crate::shopvalet::vehicle_model(row.spec)); }
+            assert_eq!(Some(row.model), crate::shopvalet::vehicle_model(row.spec));
         }
         assert_eq!(Audit::new("146,1").unwrap().index, 146);
         for bad in ["", "0", "-1,2", "0,0", "1,175", "0,1,2", "1,18446744073709551615"] {

@@ -826,10 +826,6 @@ fn work(original: usize) {
         // SAFETY: as above.
         step(&"shoprooms::yacht");
         unsafe { crate::shoprooms::yacht::buy_tick(image, original) };
-        // The cruise ship being bought (shopcruise.rs).
-        // SAFETY: as above.
-        step(&"shoprooms::cruise");
-        unsafe { crate::shoprooms::cruise::buy_tick(image, original) };
         // His friends, and the texts (shopguards.rs, shopchat.rs).
         if crate::shoprooms::guards::enabled() {
             step(&"shoprooms::guards");
@@ -1175,8 +1171,6 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
             })
             .collect();
         list.sort_by(|a, b| a.name.cmp(&b.name));
-        // The cruise ship first, so first among the boats (shopcruise.rs).
-        list.insert(0, crate::shoprooms::cruise::row());
         list.extend(property_rows());
         if crate::shopisland::listed() {
             list.push(Entry { key: crate::shopisland::KEY, name: crate::shopisland::NAME.into() });
@@ -1197,9 +1191,6 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         list.extend(crate::business::privacy_rows());
         // The yachts' crew rows (shopyacht.rs).
         list.extend(crate::shoprooms::yacht::rows());
-        // The cruise ship's packs (shopcruise.rs).
-        list.extend(crate::shoprooms::cruise::rows());
-        list.extend(crate::shoprooms::cruise::dest_rows());
         list.extend(crate::shoprooms::bribes::rows());
         list.extend(surplus::rows());
         // The parking lot (shoplot.rs).
@@ -1302,7 +1293,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
             crate::shopphonepage::install_shared(image);
         } else {
             crate::shopphonepage::install(image);
-            crate::shoprooms::observe_voyages(image);
+            crate::shoprooms::observe_frames(image);
             let at = image + PHONE_PEEK_AT;
             // SAFETY: as above, for the UI event read.
             if let Err(e) = unsafe { larp_loader::detour_found(at, at + 0x30, phone_peek as *const () as usize, &PHONE_PEEK_ORIGINAL) } {
@@ -1827,6 +1818,9 @@ fn buy_tick() {
                     drop(guard);
                     if let Err(why) = dock::check(key) {
                         menu::status(why);
+                    } else if !dock::in_game(image, key) {
+                        tracing::warn!("dock: {key:08x} not sold: the game has no such boat");
+                        menu::status("The game doesn't have this boat. Nothing was charged.");
                     } else if menu::free() || price_of(image, key) == Some(0) {
                         finish_dock(image, key, 0, crate::modsave::generation());
                     } else if !prepay_start(image, key) {
@@ -1876,10 +1870,6 @@ fn buy_tick() {
                     crate::shoprooms::yacht::ask(key);
                     return;
                 }
-                if crate::shoprooms::cruise::is_ours(key) {
-                    crate::shoprooms::cruise::ask(key);
-                    return;
-                }
                 if let Some(car) = crate::shopvalet::vehicle_key(key) {
                     crate::shopvalet::ask(car);
                     return;
@@ -1902,7 +1892,9 @@ fn buy_tick() {
                 // own free way; refused after the payment, the price is given
                 // back. With the shop's price row on "free", no payment.
                 if !crate::shopentry::switched_on(key) {
-                    menu::status(if crate::shopentry::in_settings(key) {
+                    menu::status(if key == crate::shopentry::PENTHOUSE && crate::shopentry::in_settings(key) {
+                        "The Pegassi tower needs the mod The World Is Yours."
+                    } else if crate::shopentry::in_settings(key) {
                         "This home is not available yet. Someone still lives there."
                     } else {
                         "This home is turned off in pandamart.ini."
@@ -2064,9 +2056,31 @@ pub(crate) const GARAGE_PRICES: [(u32, crate::shopconfig::K); 22] = [
     (0xd113_02f8, crate::shopconfig::K::GARAGE_7TH_AVENUE),
 ];
 
+/// FOR TESTING ONLY (the owner, 2026-12-28: "$1 right now"): every home of
+/// HOME_PRICES costs this instead of its own price. BACK TO None BEFORE ANY
+/// RELEASE. Rents, garages, businesses and the island's extras keep theirs.
+const HOMES_FOR: Option<u32> = None;
+
+/// What a home of price `own` is sold to him for.
+pub(crate) fn home_asked(own: u32) -> u32 {
+    asked(own, HOMES_FOR)
+}
+
+fn asked(own: u32, test: Option<u32>) -> u32 {
+    test.map_or(own, |t| t.min(own))
+}
+
+#[test]
+fn homes_at_the_test_price() {
+    assert_eq!([asked(25_000_000, Some(1)), asked(0, Some(1)), asked(465_000, None)], [1, 0, 465_000]);
+}
+
 /// A home's or garage's price of the mod's own (HOME_PRICES, GARAGE_PRICES),
 /// if it has one.
 pub(crate) fn home_price(key: u32) -> Option<u32> {
+    if let Some(h) = HOME_PRICES.iter().find(|h| h.0 == key) {
+        return Some(home_asked(crate::shopconfig::money(h.1)));
+    }
     HOME_PRICES.iter().chain(GARAGE_PRICES.iter()).find(|h| h.0 == key).map(|h| crate::shopconfig::money(h.1))
         .or_else(|| crate::shopisland::upgrade(key).map(|(_, price)| crate::shopconfig::money(price)))
 }
@@ -2115,9 +2129,6 @@ pub(crate) unsafe fn game_price(image: usize, key: u32) -> Option<u32> {
     // The yachts: the title sells neither; their own price (shopyacht.rs).
     if let Some(y) = crate::shoprooms::yacht::yacht_of(key) {
         return Some(y.price());
-    }
-    if crate::shoprooms::cruise::is_ship(key) {
-        return Some(crate::shoprooms::cruise::price());
     }
     // SAFETY: by contract.
     unsafe { lend_costs(image) };
@@ -2170,7 +2181,7 @@ unsafe fn prepay_start(image: usize, key: u32) -> bool {
         let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
         let deed = crate::shopentry::is_deed(key) || uses_hangar(key) || boat_spec(key) || depot::ours(key);
         if !deed && (HOUSES.contains(&key) || HOMES.contains(&key))
-            && call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0])[0] as i64 > 0
+            && crate::shoplease::bought(image, key, call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0])[0] as i64) > 0
         {
             menu::status_args("You already own {0}.", &[&name]);
             return true;
@@ -2317,7 +2328,12 @@ unsafe fn prepay_tick(image: usize) -> bool {
     *PAID.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, price));
     // SAFETY: by contract.
     unsafe {
-        if HOUSES.contains(&key) || HOMES.contains(&key) {
+        if key == HOUSE_DONOR && properties_has(image, key) && crate::shoplease::no_longer_lent(image) {
+            // The deed is among his things already, lent to him as a renter.
+            PAID.lock().unwrap_or_else(|e| e.into_inner()).take();
+            tracing::info!("shop house: done: {name}: bought for {}, the lent deed kept", crate::shopmoney::money(i64::from(price)));
+            menu::status_args("{0} is now yours, for {1}.{2}", &[&name, &larp_i18n::money(i64::from(price)), &String::new()]);
+        } else if HOUSES.contains(&key) || HOMES.contains(&key) {
             match house_start(image, key) {
                 Ok(h) => {
                     *HOUSE.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
@@ -3122,6 +3138,19 @@ unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
     }
 }
 
+/// Whether the property `key` is among his things.
+///
+/// # Safety
+/// As `call`, on the script thread.
+unsafe fn properties_has(image: usize, key: u32) -> bool {
+    // SAFETY: by contract; reads only.
+    unsafe {
+        let me = call(ORIGINAL.load(Ordering::Acquire), &[]);
+        let inventory = call(image + INVENTORY_ID_FROM_PED, &[me[0], me[1]])[0] as u32;
+        children(image, inventory, properties()).iter().any(|c| c.id == key)
+    }
+}
+
 /// Watches the house request to its end and says how it went.
 fn house_tick() {
     let Ok(mut guard) = HOUSE.try_lock() else { return };
@@ -3151,6 +3180,10 @@ fn house_tick() {
                 }
                 let paid = PAID.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|x| x.0 == h.key).map_or(paid, |x| i64::from(x.1));
                 tracing::info!("shop house: done: {name}: bought for {}, {garages} garages (item {:08x}:{:08x})", crate::shopmoney::money(paid), p.guid[2], p.guid[3]);
+                if h.key == HOUSE_DONOR {
+                    // (Bought while another mod was about to lend it to him.)
+                    crate::shoplease::no_longer_lent(image);
+                }
                 // A home of the mod's: its bed only until its packs are bought.
                 crate::shoprooms::home_bought(h.key);
                 // "Garage spots", as the app's page names them.

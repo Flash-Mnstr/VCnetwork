@@ -314,7 +314,7 @@ extern "win64" fn phone_event(ctx: *mut Context, handler: usize) {
                 let _in_script = crate::shoprooms::enter_script_dispatch();
                 original(ctx);
             }
-            crate::shoprooms::ship_poll(handler);
+            crate::shoprooms::frame_poll(handler);
             return;
         }
         if ctx.is_null() || (*ctx).args.is_null() || (*ctx).argc < 1 {

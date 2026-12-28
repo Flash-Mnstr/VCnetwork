@@ -60,11 +60,12 @@ pub trait House {
     fn buy(&mut self, dollars: u32) -> bool;
     fn cash_out(&mut self) -> bool;
     fn change(&mut self, by: i64, world: u32) -> bool;
-    /// A bet at Vice Millions: a part of it goes into the jackpots.
-    fn feed(&mut self, bet: i64, world: u32);
+    /// A bet at the Vice Millions of a room (1 High Roller): a part of it
+    /// goes into its jackpots.
+    fn feed(&mut self, room: usize, bet: i64, world: u32);
     /// A jackpot is won (0 Mega, 1 Grand, 2 Major): what was in it, to be
     /// paid with `change`; it starts anew.
-    fn take_pot(&mut self, pot: usize, world: u32) -> Option<i64>;
+    fn take_pot(&mut self, room: usize, pot: usize, world: u32) -> Option<i64>;
     fn close(&mut self);
     fn log(&mut self, line: &str);
 }
@@ -82,8 +83,8 @@ pub struct Money {
     pub bet: i64,
     /// The day in the game.
     pub day: u32,
-    /// Vice Millions' jackpots that grow: Mega, Grand, Major.
-    pub pots: [i64; 3],
+    /// Vice Millions' jackpots that grow, of each room: Mega, Grand, Major.
+    pub pots: [[i64; 3]; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,6 +278,7 @@ impl App {
     /// Goes to a room, on its lowest bet but one.
     fn enter(&mut self, room: usize) {
         (self.room, self.bet) = (room, if room == 0 { 2 } else { 0 });
+        self.pot.enter(room);
         self.won = None;
         self.layout.clear();
         if self.table.over {
@@ -768,7 +770,7 @@ impl App {
 
     fn draw_lobby(&self, c: &mut Canvas) {
         c.text(18.0, 100.0, 13.0, 400, SOFT, &format!("Cash on you  {}", dollars(self.money.cash)), 280.0, 0);
-        let pot = format!("Mega jackpot {}", dollars(self.money.pots[0]));
+        let pot = format!("Mega jackpot {}", dollars(self.money.pots[self.room][0]));
         for (i, (name, line)) in [
             ("Flamingo Fever", "Five flamingos: 1,000 times your bet"), ("Vice Millions", pot.as_str()), ("Blackjack", "Blackjack pays 3 to 2"), ("Roulette", "One zero, up to 36 times your chip"),
             ("Horse races", "New horses and odds each race"), ("Sportsbook", "One game a day in each sport"), ("Cashier", "Buy chips or cash out"),

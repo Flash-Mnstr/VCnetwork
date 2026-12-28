@@ -58,13 +58,28 @@ fn id_of(guid: [u32; 4]) -> u64 {
     u64::from(guid[2]) << 32 | u64::from(guid[3])
 }
 
-/// Half its price here for one PandaMart sold. For another, half the lower
-/// of that and the game's own price: the game sells some for far less, and
-/// buying there to sell here would make money from nothing.
-fn offer(ours: bool, here: u32, game: Option<u32>) -> u32 {
-    let price = if ours { here } else { here.min(game.unwrap_or(here)) };
-    // (Half of a dollar is no price, and one without a price cannot be sold.)
-    (price / 2).max(price.min(1))
+/// What PandaMart cost before dev215 made these dearer. What was paid for
+/// one is not known, so none sells for more than this.
+const PAID_BEFORE: [(&str, u32); 15] = [
+    ("stanier", 4_500), ("asterope2", 6_500), ("burrito", 7_000), ("dorado", 9_000), ("emperor", 9_000), ("buffalo", 12_000),
+    ("impaler6", 14_000), ("youga2", 15_000), ("bobcatxl", 16_000), ("journey", 16_000), ("rebel", 19_000), ("dominator", 20_000),
+    ("ruiner", 21_000), ("impaler5", 23_000), ("patriot3", 45_000),
+];
+
+/// What one bought for `price` sells for: 70 %. One the auctions have, half:
+/// a won bid can be little more than that.
+pub(crate) fn resale(key: u32, price: u32) -> u32 {
+    let percent = if super::surplus::is_lot(key) { 50 } else { 70 };
+    let most = PAID_BEFORE.iter().find(|p| crate::shopconfig::model_key(p.0) == Some(key)).map_or(u32::MAX, |p| p.1);
+    // (A part of a dollar is no price, and one without a price cannot be sold.)
+    ((u64::from(price) * percent / 100) as u32).min(most).max(price.min(1))
+}
+
+/// One PandaMart sold goes by its price here. Another by the lower of that
+/// and the game's own price: the game sells some for far less, and buying
+/// there to sell here would make money from nothing.
+fn offer(key: u32, ours: bool, here: u32, game: Option<u32>) -> u32 {
+    resale(key, if ours { here } else { here.min(game.unwrap_or(here)) })
 }
 
 /// # Safety
@@ -85,7 +100,7 @@ unsafe fn look(image: usize, original: usize, s: &mut State) {
     let mut cars = Vec::new();
     for f in found {
         // SAFETY: by contract; the database is loaded with the save.
-        let price = unsafe { super::price_of(image, f.spec).map(|here| offer(f.ours, here, super::game_price(image, f.spec))) };
+        let price = unsafe { super::price_of(image, f.spec).map(|here| offer(f.spec, f.ours, here, super::game_price(image, f.spec))) };
         let id = id_of(f.guid);
         let why = match (f.car, price) {
             (Ok(car), Some(price)) if price > 0 => {
@@ -196,7 +211,7 @@ mod tests {
 
     #[test]
     fn what_cost_a_dollar_can_be_sold_again() {
-        assert_eq!([offer(true, 1, None), offer(true, 0, None), offer(true, 33_000, None), offer(false, 33_000, Some(5_400))], [1, 0, 16_500, 2_700]);
+        assert_eq!([offer(BMX, true, 1, None), offer(BMX, true, 0, None), offer(BMX, true, 33_000, None), offer(BMX, false, 33_000, Some(5_400))], [1, 0, 23_100, 3_780]);
     }
 
     #[test]
@@ -213,11 +228,21 @@ mod tests {
 
     #[test]
     fn a_sale_never_pays_more_than_the_vehicle_cost() {
-        assert_eq!(offer(true, 33_000, Some(5_400)), 16_500);
-        assert_eq!(offer(false, 33_000, Some(5_400)), 2_700);
-        assert_eq!(offer(false, 600, Some(5_400)), 300);
-        assert_eq!(offer(false, 600, None), 300);
-        assert_eq!(offer(true, 1, None), 1);
+        assert_eq!(offer(BMX, true, 33_000, Some(5_400)), 23_100);
+        assert_eq!(offer(BMX, false, 33_000, Some(5_400)), 3_780);
+        assert_eq!(offer(BMX, false, 600, Some(5_400)), 420);
+        assert_eq!(offer(BMX, false, 600, None), 420);
+        assert_eq!(offer(BMX, true, 1, None), 1);
+        let key = |m: &str| crate::shopconfig::model_key(m).unwrap();
+        // One made dearer: never more than it cost before.
+        for (m, before) in PAID_BEFORE {
+            let now = crate::shopconfig::vehicle_price(key(m)).unwrap();
+            assert!(now > before && now <= 2 * before && resale(key(m), now) <= before, "{m}");
+        }
+        assert_eq!((resale(key("buffalo"), 24_000), resale(key("impaler5"), 30_000)), (12_000, 21_000));
+        // An auction's: half, less than any winning bid.
+        assert_eq!(resale(key("rhino"), 10_000_000), 5_000_000);
+        assert_eq!(resale(key("jet"), 400_000_000), 280_000_000);
     }
 
     #[test]

@@ -478,7 +478,9 @@ mod tests {
             let spec = u32::from_str_radix(key.trim_start_matches("0x"), 16).unwrap();
             let (mut car, mut data) = record(spec, 41);
             assert!(car.matches(car.item, &data));
-            assert!(car.tied(car.item.guid, crate::shoprooms::mm3(&name.trim().to_ascii_lowercase())));
+            // (The game has the Pumper as firetruk2 only.)
+            let name = if name.trim() == "firetruk" { "firetruk2" } else { name.trim() };
+            assert!(car.tied(car.item.guid, crate::shoprooms::mm3(&name.to_ascii_lowercase())));
             assert_eq!(data[4], 0x60u64 << 32);
             assert_eq!(upgrade(data, false), None);
             car.property = 0;

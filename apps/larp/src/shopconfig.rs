@@ -63,7 +63,6 @@ pub(crate) const SECTIONS: &[(&str, &str)] = &[
     ("homes", "Homes. The price of each home PandaMart sells."),
     ("garages", "Prices for all garages, Southpoint Airfield and the Vice Dock parking lot."),
     ("yachts", "Yachts, their crew and their deck furniture, and the boat handling fee. Crew and deck prices are the same on both yachts."),
-    ("cruise_ship", "The cruise ship and its upgrades."),
     (
         "fixtures",
         "Things for your homes and garages (Customize). A home's fixture price goes by the home's class:\n\
@@ -175,13 +174,6 @@ tunables! {
     YACHT_DINING_TABLE: "yachts" "yacht_dining_table" 20_000 [0, MONEY] 0 "dollars" "A dining table for a yacht.";
     YACHT_LOUNGE_TABLE: "yachts" "yacht_lounge_table" 15_000 [0, MONEY] 0 "dollars" "A lounge table for a yacht.";
 
-    CRUISE_SHIP: "cruise_ship" "cruise_ship" 15_000_000 [0, MONEY] 0 "dollars" "The cruise ship.";
-    CRUISE_TERRACE: "cruise_ship" "cruise_owners_terrace" 1_500_000 [0, MONEY] 0 "dollars" "Owner's terrace.";
-    CRUISE_GYM: "cruise_ship" "cruise_sun_deck_gym" 100_000 [0, MONEY] 0 "dollars" "Sun deck gym.";
-    CRUISE_CREW: "cruise_ship" "cruise_crew" 750_000 [0, MONEY] 0 "dollars" "Crew.";
-    CRUISE_SECURITY: "cruise_ship" "cruise_security" 2_000_000 [0, MONEY] 0 "dollars" "Private security.";
-    CRUISE_PARTY: "cruise_ship" "cruise_party" 500_000 [0, MONEY] 0 "dollars" "Party boat.";
-    CRUISE_STASH: "cruise_ship" "cruise_stash" 250_000 [0, MONEY] 0 "dollars" "Cash stashes.";
 
     FRIDGE_BUDGET: "fixtures" "fridge_budget" 1_200 [0, MONEY] 0 "dollars" "Fridge, budget home.";
     FRIDGE_MID: "fixtures" "fridge_mid" 1_800 [0, MONEY] 0 "dollars" "Fridge, mid home.";
@@ -428,9 +420,17 @@ pub(crate) fn defaults() -> Vec<f64> {
 pub(crate) struct Read {
     pub(crate) values: Vec<f64>,
     vehicle_prices: BTreeMap<u32, u32>,
+    ship: [u32; 7],
     pub(crate) faults: Vec<String>,
     /// How many keys the file set (each key once).
     pub(crate) set: usize,
+}
+
+#[cfg(test)]
+impl Read {
+    pub(crate) fn ship_for_test(&self) -> [u32; 7] {
+        self.ship
+    }
 }
 
 /// A number as the file writes it: whole numbers without a point.
@@ -465,9 +465,26 @@ fn models() -> &'static BTreeMap<&'static str, u32> {
     }).collect())
 }
 
+/// The item of the vehicle `model`.
+pub(crate) fn model_key(model: &str) -> Option<u32> {
+    models().get(model).copied()
+}
+
 pub(crate) fn vehicle_price(key: u32) -> Option<u32> {
     let read = VALUES.get_or_init(load);
     read.vehicle_prices.get(&key).copied().or_else(|| (read.values[K::REAL_LIFE_PRICES as usize] != 0.).then(|| real_prices().get(&key).copied())?)
+}
+
+/// The cruise ship and her six packs, sold until 2026-12-28: only what they
+/// cost, to pay them back (modsave.rs). A player's old file may still name
+/// prices of his own.
+const SHIP: [(&str, u32); 7] = [
+    ("cruise_ship", 15_000_000), ("cruise_owners_terrace", 1_500_000), ("cruise_sun_deck_gym", 100_000), ("cruise_crew", 750_000),
+    ("cruise_security", 2_000_000), ("cruise_party", 500_000), ("cruise_stash", 250_000),
+];
+
+pub(crate) fn ship_prices() -> [u32; 7] {
+    VALUES.get_or_init(load).ship
 }
 
 /// About what the real vehicle each is modelled on costs in the United
@@ -497,6 +514,7 @@ pub(crate) fn parse(text: &str) -> Read {
     let mut values = defaults();
     let mut vehicle_prices = BTreeMap::new();
     let mut vehicle_lines = BTreeMap::new();
+    let mut ship = SHIP.map(|s| s.1);
     let mut faults = Vec::new();
     let mut seen: Vec<Option<usize>> = vec![None; TABLE.len()];
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -544,6 +562,12 @@ pub(crate) fn parse(text: &str) -> Read {
             if key.starts_with("furniture_") {
                 continue;
             }
+            if let Some(i) = SHIP.iter().position(|s| s.0 == key) {
+                if let Some(v) = number(value.trim()) {
+                    ship[i] = v.clamp(0.0, MONEY as f64) as u32;
+                }
+                continue;
+            }
             faults.push(format!("line {n}: '{}' is not a key PandaMart knows; skipped", quoted(key.as_str())));
             continue;
         };
@@ -573,7 +597,7 @@ pub(crate) fn parse(text: &str) -> Read {
         values[i] = v;
     }
     let set: usize = seen.iter().filter(|s| s.is_some()).count();
-    Read { values, faults, set: set + vehicle_lines.len(), vehicle_prices }
+    Read { values, faults, set: set + vehicle_lines.len(), vehicle_prices, ship }
 }
 
 /// The default file: every number with its text, unit, default and range,

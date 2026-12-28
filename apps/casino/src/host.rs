@@ -34,8 +34,8 @@ pub trait Phone: Send + 'static {
     fn buy(&self, dollars: u32) -> bool;
     fn cash_out(&self) -> bool;
     fn change(&self, by: i64, world: u32) -> bool;
-    fn feed(&self, bet: i64, world: u32);
-    fn take_pot(&self, pot: usize, world: u32) -> Option<i64>;
+    fn feed(&self, room: usize, bet: i64, world: u32);
+    fn take_pot(&self, room: usize, pot: usize, world: u32) -> Option<i64>;
     fn log(&self, line: &str);
 }
 
@@ -51,11 +51,11 @@ impl<P: Phone> House for Mart<P> {
     fn change(&mut self, by: i64, world: u32) -> bool {
         self.0.change(by, world)
     }
-    fn feed(&mut self, bet: i64, world: u32) {
-        self.0.feed(bet, world);
+    fn feed(&mut self, room: usize, bet: i64, world: u32) {
+        self.0.feed(room, bet, world);
     }
-    fn take_pot(&mut self, pot: usize, world: u32) -> Option<i64> {
-        self.0.take_pot(pot, world)
+    fn take_pot(&mut self, room: usize, pot: usize, world: u32) -> Option<i64> {
+        self.0.take_pot(room, pot, world)
     }
     fn close(&mut self) {
         self.0.close();

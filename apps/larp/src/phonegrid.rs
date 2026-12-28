@@ -146,8 +146,18 @@ pub(crate) fn prepare(image: usize, shared: bool) -> bool {
     let bad: Vec<String> = PROLOGUES
         .iter()
         .skip(if shared { 2 } else { 0 })
-        .filter(|(rva, bytes)| read::<20>((image + *rva) as u64).is_none_or(|b| &b[..bytes.len()] != *bytes))
-        .map(|(rva, _)| format!("{rva:#x}"))
+        .filter_map(|(rva, bytes)| {
+            let at = image + *rva;
+            // (Only called, never hooked by us: a port may have its own there.)
+            if [LOCK, UNLOCK].contains(rva) {
+                return crate::shopnames::callable(at, bytes).err().map(|found| format!("{rva:#x} ({found})"));
+            }
+            let found = read::<20>(at as u64);
+            if found.is_some_and(|b| &b[..bytes.len()] == *bytes) {
+                return None;
+            }
+            Some(format!("{rva:#x} ({found:02x?})"))
+        })
         .collect();
     if !bad.is_empty() {
         tracing::warn!("phone grid: off: this build differs at {bad:?}");

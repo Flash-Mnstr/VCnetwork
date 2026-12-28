@@ -32,10 +32,10 @@ fn dll_dir(module: usize) -> Option<PathBuf> {
 
 /// The settings read through [`larp_core::given`].
 #[cfg(target_os = "linux")]
-const SETTINGS: [&str; 11] = [
-    "LARP_SHOP", "LARP_SHOP_PICTURES", "LARP_PANDAMART_INI", "PHONEMOD_CRUISE_DECKS",
-    "PHONEMOD_CRUISE_WALKWAYS", "PHONEMOD_CRUISE_CAR", "PHONEMOD_CRUISE_FORE",
-    "PHONEMOD_CRUISE_NATIVE_WALK", "LARP_PANDAMART_LANG", "PHONEMOD_LANG", "LARP_GAME_LANGUAGE",
+const SETTINGS: [&str; 7] = [
+    "LARP_THE_WORLD_IS_YOURS",
+    "LARP_SHOP", "LARP_SHOP_PICTURES", "LARP_PANDAMART_INI",
+    "LARP_PANDAMART_LANG", "PHONEMOD_LANG", "LARP_GAME_LANGUAGE",
 ];
 
 /// `phonemod.ini` beside the DLL: `NAME=value` lines for the mod's
@@ -47,13 +47,14 @@ fn apply_settings(dir: &Path) {
     // surface and allow the normal environment or file overrides.
     // On Linux the host puts the page on the phone's own screen (phonelayer.rs).
     let mut pairs: Vec<(String, String)> = [
-        "LARP_SHOP", #[cfg(windows)] "PHONEMOD_PHONE_SCREEN", "PHONEMOD_CRUISE_DECKS",
-        "PHONEMOD_CRUISE_WALKWAYS", "PHONEMOD_CRUISE_CAR", "PHONEMOD_CRUISE_FORE",
+        "LARP_SHOP", #[cfg(windows)] "PHONEMOD_PHONE_SCREEN",
     ].into_iter().map(|key| (key.to_owned(), "1".to_owned())).collect();
     for (key, name) in [("LARP_SHOP_PICTURES", "catalog"), ("LARP_PANDAMART_INI", "pandamart.ini")] {
         let path = dir.join(name);
         if path.exists() { pairs.push((key.into(), path.to_string_lossy().into_owned())); }
     }
+    // Known from the start, however late that mod itself gets going (shopstory.rs).
+    if dir.join("TheWorldIsYours.dll").exists() { pairs.push(("LARP_THE_WORLD_IS_YOURS".into(), "1".into())); }
     if let Ok(text) = std::fs::read_to_string(dir.join("phonemod.ini")) {
         for line in text.lines() {
             let line = line.split('#').next().unwrap_or("").trim();

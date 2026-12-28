@@ -46,7 +46,7 @@ const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
             "Open Market and pick Sell a vehicle.",
             "Choose one that's parked in your garage.",
             "Press Sell it. It's gone for good.",
-        ], "You get half the price back if you bought it here. Empty the trunk first."),
+        ], "You get up to 70% of the price back if you bought it here. Empty the trunk first."),
     ]),
     (AppIcon::Garage, "Garage", "Everything you own, in one place", &[
         ("Cars, bikes and trucks", &[
@@ -57,6 +57,7 @@ const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
         ("Boats", &[
             "Go near the water.",
             "Open Garage, then Boats, and pick yours.",
+            "In a boat, Refuel is at the top of that list.",
             "Press Call it here and follow the mark on your map.",
         ], "It costs a fee each time. You can also move it or send it to storage."),
         ("Planes and helicopters", &[
@@ -165,7 +166,7 @@ const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
     (AppIcon::Casino, "Casino", "Slots, roulette, blackjack, horses", &[("", &[
         "Go to the Cashier and buy chips with your cash.",
         "Pick a game and bet.",
-        "Vice Millions: bet $2,500 for the big jackpots.",
+        "Vice Millions: bet the most to win the big jackpots.",
         "Go back to the Cashier to cash out.",
     ], "Three jackpot coins open the wheel.")]),
 ];

@@ -677,6 +677,11 @@ struct Empire {
     stash: Option<i64>,
     /// The whole stash being taken: (ticket, its worth, what he sold with it).
     drop: Option<(u64, i64, Goods)>,
+    /// A bag was just sold: until then the next one that comes on his back at
+    /// the buyer goes with it, without another Hold Y (the owner, 2026-12-27:
+    /// "it only sells the bag in my back at a time"). The game puts the bag
+    /// from his hand there 3 to 4 seconds later.
+    next_bag: Option<u64>,
 }
 
 /// What a bag job is for.
@@ -765,6 +770,7 @@ impl Empire {
             loot: false,
             stash: None,
             drop: None,
+            next_bag: None,
         }
     }
 
@@ -794,6 +800,7 @@ impl Empire {
         self.heaps = Default::default();
         self.stowed = None;
         self.at = None;
+        self.next_bag = None;
         self.said = None;
         self.next_rows_ms = 0;
     }
@@ -1488,6 +1495,14 @@ const PILES: [Pile; OPS.len()] = [
     // The first ones lay under the long counter, unseen.
     Pile { pickup: Some("prop_am_com_drugs_acid_bagged_01a"), show: "prop_am_com_drugs_acid_bagged_01a", offset: [1.33, -1.87] },
 ];
+/// How long after a bag's sale the next one goes by itself.
+const NEXT_BAG_MS: u64 = 15_000;
+
+/// Whether a bag on his back now goes with the one sold before it.
+fn sells_on(until: Option<u64>, now: u64) -> bool {
+    until.is_some_and(|t| now < t)
+}
+
 /// The most objects one pile shows (the script entity table: 400 entries, 120
 /// kept for the game; one pile at a time is near).
 const PILE_MOST: u32 = 50;
@@ -1718,6 +1733,7 @@ unsafe fn step(image: usize, handler: usize, e: &mut Empire, now: u64) {
                 }
                 carried_check(image, inventory, e);
                 if value > 0 {
+                    e.next_bag = Some(now + NEXT_BAG_MS);
                     let ticket = crate::shopbank::start(value.min(i64::from(u32::MAX)) as u32, "Cartel transfer");
                     e.job = Some(Job { ticket, what: Pending::Stash { value, goods } });
                 } else {
@@ -2846,6 +2862,7 @@ unsafe fn prompt(image: usize, me: [u64; 2], inventory: u32, pos: [f32; 3], e: &
             }
             e.at = spot;
             e.stash = if matches!(spot, Some((1, _))) && e.drop.is_none() { crate::shopfence::worth(image, inventory) } else { None };
+            e.next_bag = None;
             // A held Y from before this spot does not count here.
             pressed = false;
         }
@@ -2864,8 +2881,10 @@ unsafe fn prompt(image: usize, me: [u64; 2], inventory: u32, pos: [f32; 3], e: &
         // (The buyer's line before the garage door's own, for as long as he has
         // something to sell.)
         let dist = if kind == 0 { flat(stand(e, i)) } else { 0.0 };
+        // (The next bag does not wait for the last one's words to go.)
+        let next_bag = kind == 1 && e.stash.is_some() && sells_on(e.next_bag, now);
         if let Some((line, until)) = &e.said {
-            if Instant::now() < *until {
+            if Instant::now() < *until && !next_bag {
                 crate::shopprompt::offer(Source::Empire, Some((dist, line.clone())));
                 return;
             }
@@ -3013,7 +3032,7 @@ unsafe fn prompt(image: usize, me: [u64; 2], inventory: u32, pos: [f32; 3], e: &
         };
         let actionable = line.as_deref().is_some_and(|l| l.starts_with("Hold Y"));
         crate::shopprompt::offer(Source::Empire, line.map(|l| (dist, l)));
-        if !pressed || !actionable || e.job.is_some() || e.bag.is_some() || e.drop.is_some() {
+        if !(pressed || next_bag) || !actionable || e.job.is_some() || e.bag.is_some() || e.drop.is_some() {
             return;
         }
         let text = match (kind, e.load) {
@@ -3028,8 +3047,11 @@ unsafe fn prompt(image: usize, me: [u64; 2], inventory: u32, pos: [f32; 3], e: &
                     Err(why) => format!("Not loaded: {why}"),
                 }
             }
-            (1, _) if e.stash.is_some() => match crate::shopfence::start(image, me, inventory) {
+            (1, _) if e.stash.is_some() => match { e.next_bag = None; crate::shopfence::start(image, me, inventory) } {
                 Ok((ticket, worth)) => {
+                    if !pressed {
+                        tracing::info!("empire: the next bag is on his back: sold with the last one");
+                    }
                     e.drop = Some((ticket, worth, e.goods));
                     e.stash = None;
                     "Dropping off the stash.".to_owned()
@@ -3553,6 +3575,15 @@ mod tests {
         assert!(h.slots.is_empty());
         h.settle(1, true, &[], true, 9_200);
         assert_eq!(places(&h), [0]);
+    }
+
+    #[test]
+    fn the_next_bag_goes_with_the_one_just_sold() {
+        // No sale before it: only a Hold Y sells.
+        assert!(!sells_on(None, 5_000));
+        // The owner's sale: his second bag was on his back 3.7 s later.
+        let until = Some(1_000 + NEXT_BAG_MS);
+        assert!(sells_on(until, 4_700) && !sells_on(until, 1_000 + NEXT_BAG_MS));
     }
 
     #[test]

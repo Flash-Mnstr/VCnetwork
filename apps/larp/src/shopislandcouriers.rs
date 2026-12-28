@@ -450,7 +450,7 @@ impl Trip {
         }
         let [a, b] = self.ped;
         unsafe {
-            let counter = image + super::stretch::GET_FRAME_COUNT;
+            let counter = image + super::GET_FRAME_COUNT;
             if counter != 0 {
                 let id = call(counter, &[])[0] as u32;
                 if let Some(old) = self.last_frame.replace(id) {

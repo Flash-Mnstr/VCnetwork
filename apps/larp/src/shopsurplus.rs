@@ -388,7 +388,7 @@ mod tests {
                             bids += 1;
                         }
                         Phase::Won(p) => {
-                            // (The market gives half its price for it.)
+                            // (The market gives half its price for it: shopgarageui.rs, `resale`.)
                             assert!(p > w / 2 && f64::from(p) < f64::from(w) * 1.25, "{key:08x} {p} of {w}");
                             break;
                         }

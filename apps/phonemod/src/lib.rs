@@ -120,6 +120,31 @@ use windows_sys::Win32::System::LibraryLoader::DisableThreadLibraryCalls;
 #[cfg(windows)]
 use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
+/// For other mods (GetProcAddress): whether he lives in the home `key` by the
+/// mod's own lease: 1 if so, 0 if not, -1 while the state of the save in play
+/// is not read yet. The penthouse's lease is a rent only; bought, it is the
+/// title's deed. Any thread; it changes nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn vcn_lives_in(key: u32) -> i32 {
+    lives_in(modsave::ready(), shoplease::lives(key))
+}
+
+/// For other mods: this build tells a penthouse deed lent to a renter (the mark
+/// TheWorldIsYoursTowerLent, shoplease.rs) from a bought one.
+#[unsafe(no_mangle)]
+pub extern "C" fn vcn_knows_lent() -> i32 {
+    1
+}
+
+fn lives_in(ready: bool, lives: bool) -> i32 {
+    if ready { i32::from(lives) } else { -1 }
+}
+
+#[test]
+fn the_lease_is_told_only_once_the_save_is_read() {
+    assert_eq!([lives_in(false, true), lives_in(false, false), lives_in(true, false), lives_in(true, true)], [-1, -1, 0, 1]);
+}
+
 #[cfg(windows)]
 #[unsafe(no_mangle)]
 extern "system" fn DllMain(module: HINSTANCE, reason: u32, _: *mut c_void) -> i32 {

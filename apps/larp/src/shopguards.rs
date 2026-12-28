@@ -345,7 +345,7 @@ const CARBINE: u32 = 0x17f4_910c;
 const ASSAULT: u32 = 0xb718_0766;
 
 /// Models: vise's ped catalogue. The second and third are also the staff of
-/// the cruise ship and of Panda Key (posted_security, shopislandsecurity.rs);
+/// Panda Key (posted_security, shopislandsecurity.rs);
 /// the friends' numbers are those of their slots.
 pub(crate) static TIERS: [Tier; 8] = [
     person("Watchman", "watchman", &["s_m_x_aa_navycasual_00", "s_m_x_aa_navycombat_00", "s_m_x_aa_securityguard_00"], &[PISTOL, REVOLVER], 1.0, 35, false),
@@ -375,7 +375,7 @@ pub(crate) fn enabled() -> bool {
 static SETTLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Where the guards wait while the player is somewhere they do not follow:
-/// 0 nowhere, 1 a home, 2 his yacht, 3 the cruise ship, 4 a business's room
+/// 0 nowhere, 1 a home, 2 his yacht, 4 a business's room
 /// (the club). Set by the maker tick, read by the summary's lines.
 static OFF_PLACE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -384,8 +384,7 @@ pub(super) fn off_place_now() -> u8 {
 }
 
 /// The place the guards stay out of now (OFF_PLACE's numbers): a home or a
-/// business entered through its door, aboard his yacht (on its deck, inside its box), aboard or below on
-/// the cruise ship, or inside a business's room such as the club.
+/// business entered through its door, aboard his yacht (on its deck, inside its box), or inside a business's room such as the club.
 ///
 /// # Safety
 /// As `call`.
@@ -396,9 +395,6 @@ unsafe fn off_place(image: usize, me: [u64; 2], pos: [f32; 3]) -> u8 {
     // SAFETY: by contract.
     if unsafe { aboard_yacht(image, pos) } {
         return 2;
-    }
-    if super::cruise::aboard() {
-        return 3;
     }
     // Inside a business's room: within its radius and in an interior (the
     // club's radius reaches the street outside its door, where they stay;
@@ -1343,15 +1339,6 @@ unsafe fn arm(image: usize, ped: [u64; 2], t: usize, n: usize) -> u32 {
     }
 }
 
-/// Give a stationary employee the existing Security detail role without
-/// enrolling them in the player's following group or payroll.
-///
-/// # Safety
-/// On the maker thread, for a newly created member of our staff.
-pub(super) unsafe fn posted_security(image: usize, ped: [u64; 2]) {
-    unsafe { post_tier(image, ped, 1) }
-}
-
 /// Use the matching existing staff tier for a stationary or patrolling employee.
 /// Called by the maker thread with a validated member of our own staff.
 pub(super) unsafe fn post_tier(image: usize, ped: [u64; 2], tier: usize) {
@@ -1584,7 +1571,7 @@ pub(super) unsafe fn maker_tick(image: usize, me: [u64; 2], rooms: &mut Rooms, n
         let player_ok = !yes(call(image + DEAD_OR_DYING, &[me[0], me[1], 1])) && !yes(call(image + FADED_OUT, &[])) && !yes(call(image + SWITCHING, &[]));
         let place = off_place(image, me, pos);
         if OFF_PLACE.swap(place, std::sync::atomic::Ordering::Relaxed) != place && place != 0 {
-            tracing::info!("guards: the player is in {}: the guards wait there", ["", "a home", "his yacht", "the cruise ship", "a business's room"][usize::from(place)]);
+            tracing::info!("guards: the player is in {}: the guards wait there", ["", "a home", "his yacht", "", "a business's room"][usize::from(place)]);
         }
         let in_home = place != 0;
         s.away = away.is_some();
@@ -1848,7 +1835,7 @@ unsafe fn slot_step(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u
                 }
                 if !ok {
                     delete(image, b.ped);
-                    tracing::info!("guards: guard {} taken away (home, yacht, cruise ship, club, mission, load or the player down)", i + 1);
+                    tracing::info!("guards: guard {} taken away (home, yacht, club, mission, load or the player down)", i + 1);
                     s.bodies[i] = Body { retry_at: now + 1000, wait_at: b.wait_at, ..Body::none() };
                     return;
                 }

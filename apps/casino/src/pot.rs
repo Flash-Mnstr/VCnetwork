@@ -4,6 +4,8 @@
 //! them. Mega, Grand and Major grow by a part of every bet and by what other
 //! players of the state put in; they are kept with the save (shopchips.rs)
 //! and can be won at the largest bet only. Minor and Mini go by the bet.
+//! The High Roller room's machine takes that room's bets and has jackpots of
+//! its own, as many times larger as its largest bet (`TIMES`).
 //!
 //! Each stop is as likely as another and each unit of the wheel too, so the
 //! odds follow from the tables here; the tests work them out. The machine
@@ -45,9 +47,16 @@ pub const LINES: [[usize; REELS]; 10] = [
     [1, 1, 1, 1, 1], [0, 0, 0, 0, 0], [2, 2, 2, 2, 2], [0, 1, 2, 1, 0], [2, 1, 0, 1, 2],
     [0, 0, 1, 2, 2], [2, 2, 1, 0, 0], [1, 0, 0, 0, 1], [1, 2, 2, 2, 1], [1, 0, 1, 2, 1],
 ];
-pub const BETS: [i64; 5] = [100, 250, 500, 1_000, 2_500];
-/// Only this bet can win Major, Grand and Mega.
-pub const FULL_BET: i64 = BETS[BETS.len() - 1];
+/// On the main floor and in the High Roller room.
+pub const BETS: [&[i64]; 2] = [&[100, 250, 500, 1_000, 2_500], &[10_000, 25_000, 50_000, 100_000]];
+
+/// Only a room's largest bet can win Major, Grand and Mega.
+pub const fn full_bet(room: usize) -> i64 {
+    BETS[room][BETS[room].len() - 1]
+}
+
+/// The jackpots of each room to those of the main floor.
+pub const TIMES: [i64; 2] = [1, full_bet(1) / full_bet(0)];
 
 /// What three, four and five from the left pay, in tenths of the whole bet.
 pub const PAYS: [(Symbol, [i64; 3]); 10] = [
@@ -95,9 +104,9 @@ impl Prize {
     }
 }
 
-/// The prize on a unit of the wheel for this bet: the ones that grow are
-/// Minor below the largest.
-pub fn prize(unit: usize, bet: i64) -> Prize {
+/// The prize on a unit of the wheel, at the largest bet or not: the ones
+/// that grow are Minor below it.
+pub fn prize(unit: usize, full: bool) -> Prize {
     let mut left = unit % UNITS;
     let at = WHEEL.iter().find(|(_, wide)| {
         let here = left < *wide;
@@ -105,7 +114,7 @@ pub fn prize(unit: usize, bet: i64) -> Prize {
         here
     });
     let p = at.map_or(Prize::Mini, |w| w.0);
-    if bet < FULL_BET && p.grows().is_some() { Prize::Minor } else { p }
+    if !full && p.grows().is_some() { Prize::Minor } else { p }
 }
 
 pub fn spin(rng: &mut Rng) -> [usize; REELS] {
@@ -172,9 +181,9 @@ mod tests {
         }).sum::<f64>() / 10.0 * LINES.len() as f64
     }
 
-    fn back(bet: i64, pots: [f64; 3]) -> f64 {
+    fn back(room: usize, bet: i64, pots: [f64; 3]) -> f64 {
         let one: f64 = (0..UNITS).map(|u| {
-            let p = prize(u, bet);
+            let p = prize(u, bet == full_bet(room));
             p.grows().map_or(p.fixed(bet) as f64, |k| pots[k])
         }).sum::<f64>() / UNITS as f64;
         lines() + wheel() * one / bet as f64
@@ -182,9 +191,12 @@ mod tests {
 
     #[test]
     fn it_never_gives_back_more_than_it_takes() {
-        let (low, new, full) = (back(100, [0.0; 3]), back(FULL_BET, [100_000.0, 40_000.0, 15_000.0]), back(FULL_BET, [1_000_000.0, 120_000.0, 35_000.0]));
-        println!("vice millions: lines {:.2} %, small bets {:.2} %, full bet {:.2} % to {:.2} %; wheel 1 in {:.1}, mega 1 in {:.0}", lines() * 100.0, low * 100.0, new * 100.0, full * 100.0, 1.0 / wheel(), 60.0 / wheel());
-        assert!((0.78..0.84).contains(&low) && new > low && full < 0.965);
+        for room in 0..2 {
+            let times = |pots: [f64; 3]| pots.map(|p| p * TIMES[room] as f64);
+            let (low, new, full) = (back(room, BETS[room][0], [0.0; 3]), back(room, full_bet(room), times([100_000.0, 40_000.0, 15_000.0])), back(room, full_bet(room), times([1_000_000.0, 120_000.0, 35_000.0])));
+            println!("vice millions, room {room}: lines {:.2} %, small bets {:.2} %, full bet {:.2} % to {:.2} %; wheel 1 in {:.1}, mega 1 in {:.0}", lines() * 100.0, low * 100.0, new * 100.0, full * 100.0, 1.0 / wheel(), 60.0 / wheel());
+            assert!((0.78..0.84).contains(&low) && new > low && full < 0.965);
+        }
         assert!((50.0..70.0).contains(&(1.0 / wheel())));
     }
 
@@ -221,9 +233,9 @@ mod tests {
     fn the_wheel_is_whole_and_small_bets_win_no_big_one() {
         assert_eq!(WHEEL.iter().map(|w| w.1).sum::<usize>(), UNITS);
         let of = |bet, p| (0..UNITS).filter(|u| prize(*u, bet) == p).count();
-        assert_eq!(PRIZES.map(|p| of(FULL_BET, p)), [1, 2, 6, 17, 34]);
-        assert_eq!(PRIZES.map(|p| of(1_000, p)), [0, 0, 0, 26, 34]);
-        assert_eq!((prize(0, FULL_BET), prize(1, FULL_BET), prize(59, FULL_BET)), (Prize::Mega, Prize::Mini, Prize::Minor));
+        assert_eq!(PRIZES.map(|p| of(true, p)), [1, 2, 6, 17, 34]);
+        assert_eq!(PRIZES.map(|p| of(false, p)), [0, 0, 0, 26, 34]);
+        assert_eq!((prize(0, true), prize(1, true), prize(59, true)), (Prize::Mega, Prize::Mini, Prize::Minor));
     }
 
     #[test]
@@ -232,6 +244,6 @@ mod tests {
         assert_eq!(line([Bars, Wild, Wild, Wild, Bars]), (750, 5));
         assert_eq!(line([Ace, Bars, Bars, Bars, Bars]), (0, 0));
         assert_eq!(line([Coin, Wild, Wild, Bars, Bars]), (0, 0));
-        assert!(PAYS.iter().all(|p| p.1.iter().all(|n| BETS.iter().all(|b| n * b % 10 == 0))));
+        assert!(PAYS.iter().all(|p| p.1.iter().all(|n| BETS.concat().iter().all(|b| n * b % 10 == 0))));
     }
 }

@@ -189,7 +189,7 @@ pub(crate) fn is_deck_page(key: u32) -> bool {
 /// Rows the game's text must not rename (shopnames.rs): the yachts and their
 /// crew rows.
 pub(crate) fn keep_name(key: u32) -> bool {
-    is_ours(key) || YACHTS.iter().any(|y| y.key == key) || super::cruise::is_ours(key)
+    is_ours(key) || YACHTS.iter().any(|y| y.key == key)
 }
 
 /// The yachts' model keys as the vehicle pool holds them (shoprooms.rs
@@ -671,12 +671,12 @@ const IS_MISSION_ENTITY: Addr = Addr(0x3c0_d820);
 const POPULATION_TYPE: Addr = Addr(0x3c0_a5a0);
 /// GET_ENTITY_SCRIPT (entity 2) -> the owning script's hash (0: none).
 const ENTITY_SCRIPT: Addr = Addr(0x3c0_a820);
-/// CLEAR_PED_TASKS_IMMEDIATELY (ped 2, 0, 0) (as shopcruise.rs): out of a
+/// CLEAR_PED_TASKS_IMMEDIATELY (ped 2, 0, 0): out of a
 /// vehicle at once.
 const CLEAR_NOW: Addr = Addr(0x44b_d5c0);
 /// IS_PED_IN_ANY_VEHICLE (ped 2, at all, 0, 0) -> bool (as shopguards.rs).
 const IN_ANY_VEHICLE: Addr = Addr(0x4bf_5e90);
-/// SET_VEHICLE_FORWARD_SPEED (vehicle 2, speed, 0) (as shopcruise.rs).
+/// SET_VEHICLE_FORWARD_SPEED (vehicle 2, speed, 0).
 const FORWARD_SPEED: Addr = Addr(0x4a9_33c0);
 /// SET_VEHICLE_ENGINE_ON (vehicle 2, on, instantly, disable auto start).
 const ENGINE_ON: Addr = Addr(0x4a9_3160);
@@ -700,7 +700,7 @@ unsafe fn tests(image: usize, me: [u64; 2], s: &mut Rooms, w: &mut World, world:
             v.split('|').filter_map(|g| g.rsplit_once('@').and_then(|(a, t)| Some((a.trim().to_owned(), (t.trim().trim_start_matches('w').parse::<f64>().ok()? * 1000.0) as u64)))).collect()
         })
     };
-    // `push:<m/s>:<s>` running (CRUISE-SHIP-REAL.md E6: is a standing player
+    // `push:<m/s>:<s>` running (a test: is a standing player
     // carried by a moving boat?): his yacht's forward speed set every call,
     // and once a second his place in the yacht's frame and its speed.
     static PUSH: Mutex<Option<(f32, u64, u64)>> = Mutex::new(None);
@@ -1248,8 +1248,8 @@ unsafe fn drink(image: usize, me: [u64; 2], pos: [f32; 3], w: &mut World, now: u
         let bar = w.crew.iter().find(|m| m.role == BARTENDER && m.entity != [0; 2]).map(|m| unplace(&call(image + GET_COORDS, &[m.entity[0], m.entity[1], 1])));
         // (The deck rocks: 2.5 m up or down still counts as beside him.)
         let d = bar.filter(|b| (b[2] - pos[2]).abs() < 2.5).map(|b| flat(b, pos)).filter(|d| *d < DRINK_NEAR);
-        match (d, super::cruise::line(pos)) {
-            (Some(d), _) => {
+        match d {
+            Some(d) => {
                 crate::shopprompt::offer(Source::Yacht, Some((d, "Hold Y   Have a drink".to_owned())));
                 if crate::shopprompt::pressed(Source::Yacht) {
                     let text = crate::shophome::drink(image, me);
@@ -1257,18 +1257,9 @@ unsafe fn drink(image: usize, me: [u64; 2], pos: [f32; 3], w: &mut World, now: u
                     w.notice = Some((text, now + 4000));
                 }
             }
-            // The cruise ship's lines go through this source too: a notice,
-            // or the helm line on its deck (shopcruise.rs).
-            (None, Some((d, text, act))) => {
-                crate::shopprompt::offer(Source::Yacht, Some((d, text)));
-                if act != 0 && crate::shopprompt::pressed(Source::Yacht) {
-                    tracing::info!("yacht: the cruise ship's line held (action {act})");
-                    super::cruise::pressed(act);
-                }
-            }
             // A home's housekeeper's line goes through this source too
             // (shopstaff.rs).
-            (None, None) => match super::staff::line(pos) {
+            None => match super::staff::line(pos) {
                 Some((d, text, post)) => {
                     crate::shopprompt::offer(Source::Yacht, Some((d, text)));
                     if let Some(post) = post {
