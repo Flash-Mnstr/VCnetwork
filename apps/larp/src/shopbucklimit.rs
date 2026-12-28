@@ -29,7 +29,7 @@ const MAX_IN_SLOT: Addr = Addr(0x3e8_d940);
 
 /// The first box's item and its cash slot.
 pub(super) const BOX: u32 = 0x2645_7c8e;
-const SLOT: u32 = 0x0068_54cf;
+pub(super) const SLOT: u32 = 0x0068_54cf;
 const OWN: u32 = 15_000;
 /// Well under 2^31 with the other boxes and the wallet added.
 pub(super) const RAISED: u32 = 1_000_000_000;

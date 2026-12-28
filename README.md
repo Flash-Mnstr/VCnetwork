@@ -6,13 +6,17 @@ A phone network for GTA VI story mode on PC, for the unofficial ports [VODKA](ht
 
 > **This is a modified version of [PandaMart v7](https://github.com/Leering/PandaMart) by Leering.** It is not the original. Please don't report its problems to the original authors.
 
-**Status:** in development. The code here is version 1.7.0, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Status:** in development. The code here is version 1.7.1, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 **One download for both ports.** Made on VODKA. On LarpMoreBetter it is tested by players (0.9.1), so please report any problems. See [Install](#install).
 
 ## Chapter 1 Forever
 
 This source also holds **Chapter 1 Forever** 1.2 (`apps/chapter1forever`), a separate mod that opens later features on a Chapter 1 save. It needs [ViceHook](https://github.com/0x000NULL/vicehook) 0.31.0 or newer.
+
+## New in 1.7.1
+
+- Moving money from the Bank of Hialeah to BuckMe works again when BuckMe is almost empty. It said "Could not verify your bank account", for example with the save that comes with GTA: The World Is Yours. No money was lost: it is still in the Bank of Hialeah, so move it again after you update.
 
 ## New in 1.7.0
 

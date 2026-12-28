@@ -674,6 +674,73 @@ fn bank_reload_equal_balances() {
     assert_eq!(bank_pair_matches(0b01101, 0b10000, &items), None);
 }
 
+/// The item all of a character's bank accounts are in (its id, in the top
+/// item's `HOLDER_SLOT`): Jason's, Lucia's (read from the owner's save,
+/// 2026-12-28).
+const BANK_HOLDERS: [(u32, u32); 2] = [(0x072b_3ff4, 0x33d9_3b8c), (0xd058_819f, 0x3cc1_25de)];
+const HOLDER_SLOT: u32 = 0xc83a_e766;
+const ACCOUNT_SLOT: u32 = 0x58dd_14da;
+/// The native that tells who he plays (as shoprested.rs).
+const PLAYER_CHARACTER: Addr = Addr(0x450_0a90);
+
+/// The item with the accounts of him who is played.
+///
+/// # Safety
+/// As `call`.
+unsafe fn his_holder(image: usize) -> Option<u32> {
+    // SAFETY: by contract; the native only reads.
+    let who = unsafe { call(image + PLAYER_CHARACTER, &[0]) }[0] as u32;
+    BANK_HOLDERS.iter().find(|h| h.0 == who).map(|h| h.1)
+}
+
+/// The accounts in his holder that hold no money at all, the one without a
+/// limit first: an account at $0 has no cash item, so nothing in the cash
+/// tells of it. Each as the empty place its cash goes to.
+fn empty_accounts(holder: [u32; 4], children: &[Item], all: &[Item]) -> Vec<Item> {
+    [(limit::BOX, limit::SLOT), (buckme::ID, 0x9e5f_7b71), (0xdb44_180c, 0x33af_f5cf)].into_iter().filter_map(|(id, slot)| {
+        let mut found = children.iter().filter(|v| v.id == id);
+        let account = found.next().filter(|v| v.parent == holder && v.slot == ACCOUNT_SLOT && v.guid[0] == 0x8000_0000)?;
+        (found.next().is_none() && !all.iter().any(|c| c.parent == account.guid))
+            .then_some(Item { id: CASH, guid: [0; 4], parent: account.guid, slot, count: 0 })
+    }).collect()
+}
+
+/// All accounts of one character and the pending one, where they make up both
+/// buckets to the dollar. (Found by sums alone, eight accounts of a dollar or
+/// two each could make a $7 in dozens of ways: nobody's, 2026-12-28.) With
+/// `his` holder known only his, so the same sum for both is no matter.
+fn whole_holder([a, b]: [i64; 2], all: &[Item], parents: &[([u32; 4], u32)], cache: &[([u32; 4], Option<Item>)], his: Option<u32>) -> Option<Vec<[u32; 4]>> {
+    let sum = |g: [u32; 4]| all.iter().filter(|c| c.parent == g).map(|c| c.count).sum::<i64>();
+    let pending: Vec<_> = parents.iter().filter(|p| p.1 == PENDING).map(|p| p.0).collect();
+    if pending.iter().map(|&g| sum(g)).sum::<i64>() != b {
+        return None;
+    }
+    let item = |g: [u32; 4]| cache.iter().find(|c| c.0 == g).and_then(|c| c.1);
+    // Each holder: its item, its accounts, what they hold.
+    let mut holders: Vec<([u32; 4], Vec<[u32; 4]>, i64)> = Vec::new();
+    for &(g, id) in parents.iter().filter(|p| p.1 != WALLET && p.1 != PENDING) {
+        // (One that cannot be read, or is elsewhere: not told this way.)
+        let account = item(g).filter(|i| id != 0 && i.id == id && i.slot == ACCOUNT_SLOT && i.parent != [0; 4])?;
+        match holders.iter_mut().find(|h| h.0 == account.parent) {
+            Some(h) => {
+                h.1.push(g);
+                h.2 += sum(g);
+            }
+            None => holders.push((account.parent, vec![g], sum(g))),
+        }
+    }
+    holders.retain(|h| h.2 == a);
+    if his.is_some() {
+        holders.retain(|h| item(h.0).map(|i| i.id) == his);
+    }
+    if holders.len() != 1 {
+        return None;
+    }
+    let mut found = holders.remove(0).1;
+    found.extend(pending);
+    Some(found)
+}
+
 /// The accounts that make up the title's bank figure, one bucket at a time:
 /// the only choice that matches both buckets exactly. An account counts
 /// with all its stacks, or (an account of many stacks in one place) with the
@@ -683,10 +750,21 @@ fn bank_reload_equal_balances() {
 ///
 /// # Safety
 /// As `call`.
-unsafe fn by_bank_figure(image: usize, all: &[Item], parents: &[([u32; 4], u32)], cache: &[([u32; 4], Option<Item>)]) -> Option<(Vec<[u32; 4]>, String)> {
+unsafe fn by_bank_figure(image: usize, all: &[Item], parents: &[([u32; 4], u32)], cache: &[([u32; 4], Option<Item>)], his: Option<u32>) -> Option<(Vec<[u32; 4]>, String)> {
     // SAFETY: by contract.
     let [a, b] = unsafe { shown_bank(image) }?;
-    bank_accounts([a, b], all, parents, cache, false)
+    if let Some(found) = whole_holder([a, b], all, parents, cache, his) {
+        return Some((found, "by the bank figure: all the accounts of one character".into()));
+    }
+    let found = bank_accounts([a, b], all, parents, cache, false);
+    if found.is_none() {
+        static SAID: Mutex<Option<[i64; 2]>> = Mutex::new(None);
+        if SAID.lock().unwrap_or_else(|e| e.into_inner()).replace([a, b]) != Some([a, b]) {
+            tracing::warn!("money: no accounts told for the title's bank figure {} + {}: {:?}", money(a), money(b),
+                parents.iter().map(|p| (format!("{:08x}", p.1), all.iter().filter(|c| c.parent == p.0).map(|c| c.count).sum::<i64>())).collect::<Vec<_>>());
+        }
+    }
+    found
 }
 
 fn bank_accounts([a, b]: [i64; 2], all: &[Item], parents: &[([u32; 4], u32)], cache: &[([u32; 4], Option<Item>)], require_holder: bool) -> Option<(Vec<[u32; 4]>, String)> {
@@ -803,7 +881,14 @@ unsafe fn purse(image: usize, inventory: u32, all: &[Item]) -> Purse {
         let mut mine_parents: Vec<[u32; 4]> = Vec::new();
         let mut how = "no wallet found".to_owned();
         // 1. The accounts whose sum is the title's own bank figure.
-        if let Some(found) = by_bank_figure(image, all, &parents, &cache) {
+        let his = his_holder(image);
+        // (The holders' own items: whose they are.)
+        for (g, _) in &parents {
+            if let Some(i) = cache.iter().find(|c| c.0 == *g).and_then(|c| c.1).filter(|i| i.slot == ACCOUNT_SLOT) {
+                item_id(image, inventory, i.parent, &mut cache);
+            }
+        }
+        if let Some(found) = by_bank_figure(image, all, &parents, &cache, his) {
             how = found.1;
             mine_parents = found.0;
             if let Some(w) = wallet {
@@ -1881,7 +1966,18 @@ pub(crate) unsafe fn start(image: usize, inventory: u32, ask: Ask, who: &'static
                 return Ok(id);
             }
             Ask::Income(amount) => {
-                let destinations: Vec<_> = p.into.iter().copied().filter(|c| p.can_receive(c)).collect();
+                let mut destinations: Vec<_> = p.into.iter().copied().filter(|c| p.can_receive(c)).collect();
+                // His own accounts at $0 too, before his pocket.
+                if p.confirmed && who == "the bank"
+                    && let Some(top) = top_item(image, inventory)
+                    && let Some(holder) = his_holder(image).and_then(|id| find(image, inventory, top, id, HOLDER_SLOT)) {
+                    let empty = empty_accounts(holder, &crate::shop::children(image, inventory, holder), &all);
+                    if !empty.is_empty() {
+                        tracing::info!("money: {} of his accounts hold nothing", empty.len());
+                    }
+                    let at = destinations.iter().position(|c| Some(c.guid) == p.wallet).unwrap_or(destinations.len());
+                    destinations.splice(at..at, empty);
+                }
                 if destinations.is_empty() {
                     return Err(if p.confirmed { "Your accounts are full." } else { AMBIGUOUS }.into());
                 }
@@ -2414,6 +2510,64 @@ mod payment_tests {
         p.mine[1].count = 5401;
         p.mine[0].count = PRIMARY_CAP;
         assert!(primary_candidate(&p, Ask::Charge(1), shop).is_none());
+    }
+
+    // The owner's save of 2026-12-28: Jason's three accounts hold $7, Lucia's
+    // five $5, and the phone says $7.
+    #[test]
+    fn a_nearly_empty_bank_is_told_apart_by_its_holder() {
+        const JASONS: u32 = 0x33d9_3b8c;
+        const LUCIAS: u32 = 0x3cc1_25de;
+        let (mut all, mut parents, mut cache) = (Vec::new(), Vec::new(), Vec::new());
+        for (n, (id, count, holder)) in [
+            (WALLET, 9092, 9), (0x2645_7c8e, 3, 1), (buckme::ID, 2, 1), (0xdb44_180c, 2, 1), (0xcfef_dcf1, 1, 2),
+            (0xb84a_2da6, 1, 2), (0xa61b_8949, 1, 2), (0x6ab8_1283, 1, 2), (0x88e6_4edf, 1, 2), (WALLET, 20_000, 8),
+        ].into_iter().enumerate() {
+            let parent = [0x8000_0000, 0, 2, n as u32];
+            all.push(Item { parent, ..cash(n as u32, count) });
+            parents.push((parent, id));
+            cache.push((parent, Some(Item { guid: parent, id, parent: [holder; 4], slot: ACCOUNT_SLOT, count: 1 })));
+        }
+        for (n, id) in [(1, JASONS), (2, LUCIAS)] {
+            cache.push(([n; 4], Some(Item { guid: [n; 4], id, parent: [7; 4], slot: 0xc83a_e766, count: 1 })));
+        }
+        let ids = |found: Option<Vec<[u32; 4]>>| found.map(|f| f.iter().map(|g| g[3]).collect::<Vec<_>>());
+        // By sums alone: too many ways.
+        assert!(bank_accounts([7, 0], &all, &parents, &cache, false).is_none());
+        assert_eq!(ids(whole_holder([7, 0], &all, &parents, &cache, None)), Some(vec![1, 2, 3]));
+        assert_eq!(ids(whole_holder([5, 0], &all, &parents, &cache, None)), Some(vec![4, 5, 6, 7, 8]));
+        assert_eq!(ids(whole_holder([7, 0], &all, &parents, &cache, Some(JASONS))), Some(vec![1, 2, 3]));
+        assert_eq!(whole_holder([6, 0], &all, &parents, &cache, Some(JASONS)), None);
+        // Never the other's, even if only theirs make the sum.
+        assert_eq!(whole_holder([5, 0], &all, &parents, &cache, Some(JASONS)), None);
+        assert_eq!(whole_holder([5, 2], &all, &parents, &cache, None), None);
+        // The same sum for both: who is played decides, or nobody.
+        all[1].count = 1;
+        assert_eq!(whole_holder([5, 0], &all, &parents, &cache, None), None);
+        assert_eq!(ids(whole_holder([5, 0], &all, &parents, &cache, Some(JASONS))), Some(vec![1, 2, 3]));
+        assert_eq!(ids(whole_holder([5, 0], &all, &parents, &cache, Some(LUCIAS))), Some(vec![4, 5, 6, 7, 8]));
+        // An account that cannot be read: not told.
+        cache[4].1 = None;
+        assert_eq!(whole_holder([5, 0], &all, &parents, &cache, Some(JASONS)), None);
+    }
+
+    #[test]
+    fn accounts_at_nothing_can_still_receive() {
+        let holder = [0x8000_0000, 0, 1, 1];
+        let account = |id, n| Item { id, guid: [0x8000_0000, 0, 2, n], parent: holder, slot: ACCOUNT_SLOT, count: 1 };
+        let children = [account(buckme::ID, 1), account(0xdb44_180c, 2), account(limit::BOX, 3)];
+        // All empty: every one, the one without a limit first.
+        let found = empty_accounts(holder, &children, &[]);
+        assert_eq!(found.iter().map(|c| (c.parent[3], c.slot, c.count)).collect::<Vec<_>>(), [(3, limit::SLOT, 0), (1, 0x9e5f_7b71, 0), (2, 0x33af_f5cf, 0)]);
+        // A dollar in one: that one is no empty place.
+        let dollar = Item { parent: children[2].guid, ..cash(9, 1) };
+        assert_eq!(empty_accounts(holder, &children, &[dollar]).iter().map(|c| c.parent[3]).collect::<Vec<_>>(), [1, 2]);
+        // Another's account, and one that is there twice: not used.
+        assert!(empty_accounts([1; 4], &children, &[]).is_empty());
+        assert!(empty_accounts(holder, &[children[0], children[0]], &[]).is_empty());
+        // The title's figure is $0 then: nobody's accounts, and that is sure.
+        let (cash_of_her, hers) = (Item { parent: [0x8000_0000, 0, 5, 5], ..cash(1, 5) }, ([0x8000_0000, 0, 5, 5], 0xcfef_dcf1));
+        assert_eq!(bank_accounts([0, 0], &[cash_of_her], &[hers], &[], false).map(|f| f.0), Some(vec![]));
     }
 
     #[test]

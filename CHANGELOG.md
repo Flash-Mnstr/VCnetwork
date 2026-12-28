@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+
+### Fixed
+- **Moving money from the Bank of Hialeah to BuckMe works again when BuckMe is almost empty.** It said "Could not verify your bank account", for example with the save that comes with GTA: The World Is Yours. No money was lost: it is still in the Bank of Hialeah, so move it again after you update. Your accounts are found by whose bank they are in now, not by their amounts.
+
 ## 1.7.0
 
 ### Fixed
