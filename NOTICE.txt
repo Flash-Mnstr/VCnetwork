@@ -80,7 +80,6 @@ Leering.
 VODKA
 
 PandaMart uses code from VODKA v0.7.0 (commit ad61e45) by skuza.
-https://github.com/skuza-oss/vodka
 
 VODKA is a fork of larp, which is a modified version of VIctory by Marvisak and
 its contributors. VODKA's README states: "VODKA is licensed under
@@ -104,12 +103,11 @@ Community contributions adapted for this version
 
 Credits
 
-  VODKA, by skuza (GPL-3.0-or-later): https://github.com/skuza-oss/vodka
+  VODKA, by skuza (GPL-3.0-or-later)
       VODKA itself credits VIctory, XCL, Darner, larp (CNF build), Community
       Enhanced larp, VI-Ultrawide, Universal MFG-Unlocker, OceanDrive, upstream
       larpcity/larp, GIMZZY, DropItLikeItsHot, MiniXS and Boxon (its README).
-  VIctory, by Marvisak and contributors (GPL-3.0-or-later):
-      https://github.com/Marvisak/VIctory
+  VIctory, by Marvisak and contributors (GPL-3.0-or-later)
   XCL, by ivall and contributors (GPL-2.0-only): used as a reference only.
       Fixes inspired by it were written anew.
   CptnTrainer: parts of PandaMart are adapted from his work, with his permission.
@@ -136,7 +134,7 @@ Wardrobe compatibility
 
 The live clothing interface and numeric garment classifications draw on
 VISE (https://github.com/letilav0/VISE). Its wardrobe catalog derives from
-ACDevkit/Kerosene (https://github.com/ACDevkit/Kerosene).
+ACDevkit/Kerosene.
 
 MIT License
 

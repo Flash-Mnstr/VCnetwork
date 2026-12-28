@@ -2,7 +2,7 @@
 
 ![VC Network](docs/images/cover.jpg)
 
-A phone network for GTA VI story mode on PC, for the unofficial ports [VODKA](https://github.com/skuza-oss/vodka) and [LarpMoreBetter](https://github.com/larp-more-better/larp-more-better). Open your phone, pick **VC Network**, and run half the city from it.
+A phone network for GTA VI story mode on PC, for the unofficial ports VODKA and LarpMoreBetter. Open your phone, pick **VC Network**, and run half the city from it.
 
 > **This is a modified version of [PandaMart v7](https://github.com/Leering/PandaMart) by Leering.** It is not the original. Please don't report its problems to the original authors.
 
@@ -90,7 +90,7 @@ This repository is the source code. To play, download the mod's zip.
 ### What you need
 
 - Your own copy of the game, build 1.0.2.1 (1794606036). Offline story mode only.
-- [VODKA](https://github.com/skuza-oss/vodka) or [LarpMoreBetter](https://github.com/larp-more-better/larp-more-better). LarpMoreBetter 0.9 needs VC Network 1.7.0 or newer.
+- VODKA or LarpMoreBetter. LarpMoreBetter 0.9 needs VC Network 1.7.0 or newer.
 - You **don't** need VISE or ViceHook.
 
 The only thing you install is the `mods` folder. The `Credits and source` folder is just licences and source code. Nothing in the zip replaces your game or port files.
@@ -174,12 +174,8 @@ I spent hours building and debugging this with vibe coding.
 
 ## Credits and license
 
-- [PandaMart](https://github.com/Leering/PandaMart) by Leering
-- [VODKA](https://github.com/skuza-oss/vodka) by skuza
-- [VISE](https://github.com/letilav0/VISE) by letilav0 and [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit
-- Merge Da Bags by NaveeleaL, for how stash bags work
-- "Open GTA 6 Map" by fbritoferreira (CC BY 4.0), for the coast places
+Based on PandaMart by Leering and VODKA by skuza. Everyone else is in [NOTICE.txt](NOTICE.txt).
 
-Licensed under [GPL-3.0-or-later](LICENSE). PandaMart's own files are MIT ([LICENSE-PandaMart-MIT.txt](LICENSE-PandaMart-MIT.txt)). Full credits are in [NOTICE.txt](NOTICE.txt).
+Licensed under [GPL-3.0-or-later](LICENSE). PandaMart's own files are MIT ([LICENSE-PandaMart-MIT.txt](LICENSE-PandaMart-MIT.txt)).
 
 Not connected with or approved by Rockstar Games or Take-Two. No game files are included.

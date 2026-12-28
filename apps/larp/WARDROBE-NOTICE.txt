@@ -2,7 +2,7 @@ Wardrobe compatibility
 
 The live clothing interface and numeric garment classifications draw on
 VISE (https://github.com/letilav0/VISE). Its wardrobe catalog derives from
-ACDevkit/Kerosene (https://github.com/ACDevkit/Kerosene).
+ACDevkit/Kerosene.
 
 MIT License
 
