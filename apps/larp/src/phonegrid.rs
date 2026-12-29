@@ -33,13 +33,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 pub(crate) const CLEARED: Addr = Addr(0x44c_c860);
 pub(crate) const CREATE_TEXT: Addr = Addr(0x375_89b0);
-const NEW: Addr = Addr(0x7c_d470);
-const ARRAY_STORE: Addr = Addr(0x3df_dbb0);
-const FIELD_NOTIFY: Addr = Addr(0x151_7f10);
-const APPENDED_NOTIFY: Addr = Addr(0x44d_1310);
-const LOCK: Addr = Addr(0x4b40);
-const UNLOCK: Addr = Addr(0x4d9_dab0);
-const LOCK_OBJECT: Addr = Addr(0xaad_44e0);
+pub(crate) const NEW: Addr = Addr(0x7c_d470);
+pub(crate) const ARRAY_STORE: Addr = Addr(0x3df_dbb0);
+pub(crate) const FIELD_NOTIFY: Addr = Addr(0x151_7f10);
+pub(crate) const APPENDED_NOTIFY: Addr = Addr(0x44d_1310);
+pub(crate) const LOCK: Addr = Addr(0x4b40);
+pub(crate) const UNLOCK: Addr = Addr(0x4d9_dab0);
+pub(crate) const LOCK_OBJECT: Addr = Addr(0xaad_44e0);
 
 /// First bytes of each function (VISE's table, `phone_symbols`).
 const PROLOGUES: [(Addr, &[u8]); 8] = [
@@ -89,7 +89,7 @@ unsafe extern "system" {
     fn ReadProcessMemory(process: isize, at: usize, to: *mut u8, len: usize, read: *mut usize) -> i32;
 }
 
-fn read<const N: usize>(at: u64) -> Option<[u8; N]> {
+pub(crate) fn read<const N: usize>(at: u64) -> Option<[u8; N]> {
     if at < 0x1_0000 || at >> 47 != 0 {
         return None;
     }
@@ -100,11 +100,11 @@ fn read<const N: usize>(at: u64) -> Option<[u8; N]> {
     (ok != 0 && got == N).then_some(b)
 }
 
-fn r64(at: u64) -> Option<u64> {
+pub(crate) fn r64(at: u64) -> Option<u64> {
     read::<8>(at).map(u64::from_le_bytes)
 }
 
-fn r32(at: u64) -> Option<u32> {
+pub(crate) fn r32(at: u64) -> Option<u32> {
     read::<4>(at).map(u32::from_le_bytes)
 }
 
@@ -112,7 +112,7 @@ fn r32(at: u64) -> Option<u32> {
 ///
 /// # Safety
 /// `at` must be a field of a live object of the grid.
-unsafe fn w<T: Copy>(at: u64, v: T) {
+pub(crate) unsafe fn w<T: Copy>(at: u64, v: T) {
     // SAFETY: by contract.
     unsafe { std::ptr::write_unaligned(at as *mut T, v) };
 }
@@ -371,7 +371,7 @@ fn vise_tile_follows_its_id_not_another_app_or_the_page_button() {
 ///
 /// # Safety
 /// On the script thread; `field` a field of the home object's grid.
-unsafe fn notify(image: usize, rva: Addr, field: u64) {
+pub(crate) unsafe fn notify(image: usize, rva: Addr, field: u64) {
     // SAFETY: by contract; the functions' shapes are VISE's
     // (`phone_notify_one`, `phone_take_lock`).
     unsafe {

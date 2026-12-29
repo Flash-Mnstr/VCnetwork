@@ -16,6 +16,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use crate::shop::call;
+use larp_hle::settings::shop::wait;
 
 /// VI_GET_CLOCK_EPOCH_SECONDS, GET_CLOCK_HOURS / _MINUTES / _DAY_OF_MONTH,
 /// GET_MILLISECONDS_PER_GAME_MINUTE (no argument), ADD_TO_CLOCK_TIME (h, m,
@@ -27,6 +28,192 @@ const CLOCK_MINUTES: Addr = Addr(0x3cd_0e60);
 const CLOCK_DAY: Addr = Addr(0x3cd_0d70);
 const MS_PER_MINUTE: Addr = Addr(0x3cd_24f0);
 const ADD_TO_CLOCK: Addr = Addr(0x3cc_d6d0);
+/// _SET_MILLISECONDS_PER_GAME_MINUTE (i32), VI_RESET_ of it (back to 5,000),
+/// VI_IS_CLOCK_PAUSED.
+const SET_MS_PER_MINUTE: Addr = Addr(0x3cd_7780);
+const RESET_MS_PER_MINUTE: Addr = Addr(0x3cd_62d0);
+const IS_CLOCK_PAUSED: Addr = Addr(0x3cd_3e10);
+
+/// Real time (a switch in Weather & Time, kept with the save, tag `clock`):
+/// the title's clock shows the computer's time and goes as fast as it. What
+/// the mod itself does by the hour (takings, labs, buyers, rents) goes on at
+/// the title's normal speed: its own count, [`epoch`], runs ahead by `lead`.
+struct Pace {
+    on: bool,
+    /// The title's clock goes at the computer's speed now.
+    slow: bool,
+    lead: i64,
+    /// Parts of a second not in `lead` yet.
+    part: f64,
+    last: Option<i64>,
+    /// The time does not match: since when. And until when a mission has its own.
+    off_since: Option<Instant>,
+    mission: Option<Instant>,
+    next: u64,
+}
+
+static PACE: Mutex<Pace> = Mutex::new(Pace { on: false, slow: false, lead: 0, part: 0.0, last: None, off_since: None, mission: None, next: 0 });
+/// Seconds in one step of the clock that are its running, not a skip.
+const STEP: i64 = 5;
+const DAY: i64 = 86_400;
+/// So far ahead of the computer it waits for it; else it goes on to the next day.
+const WAITS: i64 = 600;
+
+impl Pace {
+    /// The mod's own count at the title's `raw`.
+    fn count(&mut self, raw: i64, minute_ms: u32) -> i64 {
+        if let Some(d) = self.last.replace(raw).map(|l| raw - l)
+            && self.slow && (1..=STEP).contains(&d)
+        {
+            self.part += d as f64 * (60_000.0 / f64::from(minute_ms.max(1_000)) - 1.0);
+            self.lead += self.part.trunc() as i64;
+            self.part = self.part.fract();
+        }
+        raw + self.lead
+    }
+
+    /// The clock is moved on by `d` to match: no time for the mod.
+    fn moved(&mut self, d: i64) {
+        self.lead -= d;
+        self.last = self.last.map(|l| l + d);
+    }
+}
+
+fn pace() -> std::sync::MutexGuard<'static, Pace> {
+    PACE.lock().unwrap_or_else(|x| x.into_inner())
+}
+
+/// Whether Real time is on.
+pub(crate) fn real() -> bool {
+    pace().on
+}
+
+pub(crate) fn save_lines() -> Vec<String> {
+    let p = pace();
+    let mut lines = Vec::new();
+    if p.on {
+        lines.push("clock real".to_owned());
+    }
+    if p.lead != 0 {
+        lines.push(format!("clock lead {}", p.lead));
+    }
+    lines
+}
+
+pub(crate) fn restore(lines: &[String]) {
+    let mut p = pace();
+    (p.on, p.lead, p.part, p.last, p.off_since) = (false, 0, 0.0, None, None);
+    for w in crate::modsave::tagged(lines, "clock") {
+        match w[..] {
+            ["real"] => p.on = true,
+            ["lead", n] => p.lead = n.parse().unwrap_or(0),
+            _ => {}
+        }
+    }
+    wait::set_real(p.on);
+}
+
+/// Seconds of the day by the computer's clock.
+fn computer() -> i64 {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetLocalTime(to: *mut [u16; 8]);
+        }
+        let mut t = [0u16; 8];
+        // SAFETY: a SYSTEMTIME is eight u16.
+        unsafe { GetLocalTime(&mut t) };
+        i64::from(t[4]) * 3_600 + i64::from(t[5]) * 60 + i64::from(t[6])
+    }
+    #[cfg(not(windows))]
+    {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64 % DAY)
+    }
+}
+
+/// What is to be added to a clock at `clock` (seconds of the day) to show `wants`.
+fn behind(clock: i64, wants: i64) -> i64 {
+    match (wants - clock).rem_euclid(DAY) {
+        d if d > DAY - WAITS => 0,
+        d => d,
+    }
+}
+
+/// Real time's own step: the switch, the clock's speed, and the time itself.
+/// Never in a mission, which has its own.
+///
+/// # Safety
+/// As [`epoch`].
+unsafe fn follow(image: usize, now_ms: u64) {
+    let asked = wait::take_real();
+    {
+        let mut p = pace();
+        if !asked && !p.on && !p.slow {
+            return;
+        }
+        if !asked && now_ms < p.next || !crate::modsave::ready() {
+            return;
+        }
+        p.next = now_ms + 500;
+        if asked {
+            p.on = !p.on;
+            (p.off_since, p.mission) = (None, None);
+            wait::set_real(p.on);
+            tracing::info!("clock: real time {}", p.on);
+        }
+    }
+    // (Not while PACE is held: the weather asks for the time under its own lock.)
+    let mission = crate::shopweather::mission();
+    let at = Instant::now();
+    let mut p = pace();
+    if mission {
+        p.mission = Some(at);
+    }
+    let rests = !p.on || p.mission.is_some_and(|t| at - t < std::time::Duration::from_secs(20));
+    // SAFETY: by contract, throughout; natives of plain numbers.
+    unsafe {
+        if rests {
+            if std::mem::take(&mut p.slow) {
+                call(image + RESET_MS_PER_MINUTE, &[]);
+                tracing::info!("clock: back at the game's speed, {} ms a minute", ms_per_minute(image));
+            }
+            p.off_since = None;
+            return;
+        }
+        if call(image + IS_CLOCK_PAUSED, &[])[0] & 0xff != 0 {
+            return;
+        }
+        if ms_per_minute(image) != 60_000 {
+            call(image + SET_MS_PER_MINUTE, &[60_000]);
+            tracing::info!("clock: at the computer's speed, {} ms a minute", ms_per_minute(image));
+        }
+        p.slow = true;
+        let raw = raw_epoch(image);
+        p.count(raw, minute_ms());
+        if standing_for(2_500) {
+            return;
+        }
+        let clock = i64::from(call(image + CLOCK_HOURS, &[])[0] as i32) * 3_600 + i64::from(call(image + CLOCK_MINUTES, &[])[0] as i32) * 60 + raw.rem_euclid(60);
+        let d = behind(clock, computer());
+        if d <= STEP {
+            p.off_since = None;
+            if d > 0 {
+                call(image + ADD_TO_CLOCK, &[0, 0, d as u64]);
+            }
+            return;
+        }
+        // (He slept, or came out of the pause menu: a moment later. Switched on: now.)
+        let since = *p.off_since.get_or_insert(at);
+        if asked || at - since > std::time::Duration::from_secs(8) {
+            p.off_since = None;
+            call(image + ADD_TO_CLOCK, &[(d / 3_600) as u64, (d / 60 % 60) as u64, (d % 60) as u64]);
+            let after = raw_epoch(image);
+            p.moved(after - raw);
+            tracing::info!("clock: moved on {d} s to match the computer ({raw} -> {after}, lead {})", p.lead);
+        }
+    }
+}
 
 /// The in-game time.
 #[derive(Clone, Copy, Debug)]
@@ -41,11 +228,22 @@ pub(crate) struct Clock {
 /// The epoch last read and when it last changed (for [`standing`]).
 static SEEN: Mutex<Option<(i64, Instant)>> = Mutex::new(None);
 
+/// The mod's time in seconds since 1970: the title's clock, or with Real time
+/// what it would have come to at its normal speed.
+///
+/// # Safety
+/// As [`raw_epoch`].
+pub(crate) unsafe fn epoch(image: usize) -> i64 {
+    // SAFETY: by contract.
+    let raw = unsafe { raw_epoch(image) };
+    if raw <= 0 { raw } else { pace().count(raw, minute_ms()) }
+}
+
 /// The title's clock in seconds since 1970.
 ///
 /// # Safety
 /// On a script thread of the title, inside a native call (as `shop::call`).
-pub(crate) unsafe fn epoch(image: usize) -> i64 {
+pub(crate) unsafe fn raw_epoch(image: usize) -> i64 {
     // SAFETY: by contract; a native with no argument.
     let e = i64::from(unsafe { call(image + CLOCK_EPOCH, &[]) }[0] as i32);
     let mut seen = SEEN.lock().unwrap_or_else(|x| x.into_inner());
@@ -65,6 +263,9 @@ pub(crate) fn minute_ms() -> u32 {
 
 /// The epoch `e` read at `now` (ms): measured over an in-game minute at a time.
 pub(crate) fn learn(e: i64, now: u64) {
+    if pace().slow {
+        return;
+    }
     static FROM: Mutex<Option<(i64, u64)>> = Mutex::new(None);
     let mut from = FROM.lock().unwrap_or_else(|x| x.into_inner());
     match *from {
@@ -114,7 +315,13 @@ pub(crate) unsafe fn ms_per_minute(image: usize) -> i64 {
 /// Whether the clock has stood still for 1.5 s while being read (the
 /// title's pause menu): the mod shows no line then and takes no Y.
 pub(crate) fn standing() -> bool {
-    SEEN.lock().unwrap_or_else(|x| x.into_inner()).is_some_and(|s| s.1.elapsed().as_millis() > 1500)
+    // (With Real time a second of it takes one, or a little more.)
+    let slow = pace().slow;
+    standing_for(if slow { 2_500 } else { 1_500 })
+}
+
+fn standing_for(ms: u128) -> bool {
+    SEEN.lock().unwrap_or_else(|x| x.into_inner()).is_some_and(|s| s.1.elapsed().as_millis() > ms)
 }
 
 /// Moves the title's clock on `hours` (a test's time advance); logged.
@@ -173,6 +380,8 @@ fn advances() -> Vec<(i64, u64, bool)> {
 /// # Safety
 /// As [`epoch`].
 pub(crate) unsafe fn tick(image: usize, now_ms: u64) {
+    // SAFETY: by contract.
+    unsafe { follow(image, now_ms) };
     let mut guard = ADVANCES.lock().unwrap_or_else(|x| x.into_inner());
     let list = guard.get_or_insert_with(|| {
         let v = advances();
@@ -191,6 +400,26 @@ pub(crate) unsafe fn tick(image: usize, now_ms: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn real_time_leaves_the_mods_own_time_as_fast_as_ever() {
+        let mut p = Pace { on: true, slow: true, lead: 0, part: 0.0, last: None, off_since: None, mission: None, next: 0 };
+        p.count(1_000, 7_100);
+        // A minute of the computer's: 507 seconds at the title's speed.
+        let mut at = 0;
+        for s in 1..=60 {
+            at = p.count(1_000 + s, 7_100);
+        }
+        assert!((506..=508).contains(&(at - 1_000)), "{at}");
+        // The clock put right is no time, a night's sleep is what it was.
+        p.moved(3_600);
+        assert_eq!(p.count(1_060 + 3_600, 7_100), at);
+        assert_eq!(p.count(1_060 + 3_600 + 28_800, 7_100), at + 28_800);
+        // Off again: second by second, and never back.
+        p.slow = false;
+        assert_eq!(p.count(1_060 + 3_600 + 28_803, 7_100), at + 28_803);
+        assert_eq!([behind(10, 13), behind(13, 10), behind(80_000, 3_600), behind(3_600, 3_600)], [3, 0, 10_000, 0]);
+    }
 
     #[test]
     fn a_pause_or_a_nights_sleep_does_not_count_for_the_minute() {

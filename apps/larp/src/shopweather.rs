@@ -444,6 +444,15 @@ pub(crate) fn mission() -> bool {
     s.signs.since.is_some() && !s.signs.force && s.auto.busy.is_some_and(|t| Instant::now() < t)
 }
 
+/// A mission or a cutscene by the title's own marks, read now.
+///
+/// # Safety
+/// As `call`, on the script thread.
+pub(crate) unsafe fn story_now(image: usize) -> bool {
+    // SAFETY: by contract; a native without an argument.
+    image + ON_MISSION != 0 && read(image + ON_MISSION, 1).is_some_and(|b| b[0] == 1) || image + CUTSCENE != 0 && unsafe { call(image + CUTSCENE, &[]) }[0] & 0xff != 0
+}
+
 pub(crate) fn save_lines() -> Vec<String> {
     let s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     [(s.auto.on, "weather dynamic"), (s.haarp, "weather haarp")].into_iter().filter(|l| l.0).map(|l| l.1.to_owned()).collect()
@@ -532,7 +541,7 @@ unsafe fn dynamic(image: usize, s: &mut State, has: &[bool], now: Instant) {
 pub(crate) unsafe fn tick(image: usize) {
     let asked = weather::take_ask();
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    if asked.is_none() && s.pending.is_none() && !s.auto.on && s.surge.still() && s.hold.kind.is_none() && !s.hold.frozen && !weather::watched() {
+    if asked.is_none() && s.pending.is_none() && !s.auto.on && s.surge.still() && s.hold.kind.is_none() && !s.hold.frozen && !weather::watched() && !crate::shopclock::real() {
         return;
     }
     if !crate::modsave::ready() {

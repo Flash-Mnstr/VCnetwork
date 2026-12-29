@@ -234,11 +234,44 @@ unsafe fn empty(image: usize, [a, b]: Entity) -> bool {
     }
 }
 
+/// The one a load is in (shopflight.rs): it isn't let go.
+static HELD: Mutex<Entity> = Mutex::new([0; 2]);
+
+pub(crate) fn hold(e: Entity) {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = e;
+}
+
+/// His nearest aircraft that is out, and how far off it is.
+///
+/// # Safety
+/// As `call`, on the script thread.
+pub(crate) unsafe fn beside(image: usize, pos: Pos) -> Option<(Entity, f32)> {
+    let d = DISPATCH.try_lock().ok()?;
+    if d.generation != modsave::generation() {
+        return None;
+    }
+    let far = |e: Entity| {
+        // SAFETY: by contract.
+        let p = unplace(&unsafe { call(image + rooms::GET_ENTITY_COORDS, &[e[0], e[1], 1]) });
+        (p[0] - pos[0]).hypot(p[1] - pos[1])
+    };
+    // SAFETY: by contract.
+    d.out.iter().filter(|x| unsafe { matches_model(image, x.entity, x.model) }).map(|x| (x.entity, far(x.entity))).min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
 // Aircraft have no garage GUID. Check only a successful pickup from this
 // save's own creation task, for as long as that exact aircraft is there:
 // after its release too, or a jet he came back to had its tracker again.
 unsafe fn maintain(image: usize, generation: u64, out: &mut [Delivery], now: u64) {
+    let held = *HELD.lock().unwrap_or_else(|e| e.into_inner());
     for item in out {
+        if held != [0; 2] && item.entity == held {
+            // (Let go already: the mod's again, till the load is out of it.)
+            if item.release_at.is_none() && unsafe { matches_model(image, held, item.model) } {
+                unsafe { call(image + rooms::SET_ENTITY_AS_MISSION_ENTITY, &[held[0], held[1], 1, 1]) };
+            }
+            item.release_at = Some(now + 5000);
+        }
         let release = item.release_at.is_some_and(|at| now >= at);
         let (entity, model, spec) = (item.entity, item.model, item.spec);
         if item.kept.is_none() && !release {

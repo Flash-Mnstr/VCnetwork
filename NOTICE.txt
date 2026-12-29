@@ -27,12 +27,20 @@ ZitBuySell, Underworld, Messages, Weather & Time, Bank, Help, Casino), homes,
 boats, aircraft, weather, jobs, prices and pictures.
 Added: apps/casino, crates/bcpack, apps/larp/src/shopdock.rs, shopgrouper.rs,
 shopweather.rs, shopcost.rs, shopfence.rs, shopalley.rs, shopraid.rs,
-shopbrian.rs, shophits.rs, hitplaces.rs, shopestate.rs, shopcontacts.rs, shopsurplus.rs, shopdepot.rs, vehiclenames.tsv, shopparked.rs
+shopbrian.rs, shophits.rs, hitplaces.rs, shopestate.rs, shopcontacts.rs, shopsurplus.rs, shopdepot.rs, vehiclenames.tsv, shopparked.rs,
+shopbooks.rs, shopcasita.rs, shopchair.rs, shopcook.rs, shopflight.rs, shopgang.rs,
+shophands.rs, shophotel.rs, shophotelway.rs, shoplucia.rs, shoppopup.rs, shoptrap.rs,
+shopwhole.rs, shopworn.rs
 and the phone pages that go with them.
 The furniture shop of the original (Pandakea) is not included.
 
 The coast places for boats come from "Open GTA 6 Map" by fbritoferreira
 (CC BY 4.0), changed into a list of points.
+
+The photos of drugs in Silk Alley come from the media gallery of the U.S. Drug
+Enforcement Administration (dea.gov), cut to size. The DEA has nothing to do with
+this mod. How the game puts a duffle bag on a character's back was learned by reading
+VICEHUSTLING by sylvester. None of its code is used.
 
 The whole work is under the GPL-3.0-or-later (LICENSE-GPL-3.0.txt). Its
 complete source is this repository. The original notices follow.

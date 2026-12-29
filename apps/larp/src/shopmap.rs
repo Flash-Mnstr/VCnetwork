@@ -76,7 +76,7 @@ const OBJECTIVE_STYLE: u32 = crate::shop::joaat(b"blip_style_objective");
 const RESERVE: usize = 32;
 // All homes, partnerships, operations, buyers, the airfield and a marked
 // bay can be present together. Keep the title's own reserve unchanged.
-fn limit() -> usize { 44 + shopisland::listed() as usize + 14 }
+fn limit() -> usize { 46 + shopisland::listed() as usize + 14 }
 const BATCH: usize = 6;
 
 // One vehicle awaiting collection: a new request replaces its icon.
@@ -91,8 +91,14 @@ fn friend_markers() -> Vec<Marker> {
     }).collect()
 }
 
+/// The markers that go with a person every frame: his target's skull and the
+/// buyer of Silk Alley.
+fn follows(key: u32) -> bool {
+    crate::shoprooms::hits::is_marker(key) || crate::shoprooms::alley::is_marker(key)
+}
+
 fn pickup(key: u32) -> bool {
-    key == COLLECTION || key & 0xffff_ff00 == FRIEND || crate::shoprooms::hits::is_marker(key)
+    key == COLLECTION || key & 0xffff_ff00 == FRIEND || follows(key)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,6 +153,8 @@ impl Marker {
         let name = match (pin.key, status) {
             // The named vacation home uses the exact title on the deed.
             (crate::shopentry::BELVILLE, _) | (_, Status::Destination) => name.to_owned(),
+            (crate::shopentry::HOTEL, Status::Owned) => format!("{name} (Rented)"),
+            (crate::shopentry::HOTEL, Status::ForSale) => format!("{name} (For rent)"),
             (_, Status::Owned) => format!("{name} (Owned)"),
             (_, Status::ForSale) => format!("{name} (For sale)"),
             (_, Status::Locked) => format!("{name} (Locked)"),
@@ -167,7 +175,7 @@ impl Marker {
     fn style(&self) -> u32 {
         // The marked bay is a single explicit selection. The six possible
         // buyers shown while carrying a load are alternatives, not six goals.
-        if self.status == Status::Destination && (self.pin.key == crate::shoprooms::lot::LOT || pickup(self.pin.key) || crate::shoprooms::grouper::is_marker(self.pin.key) || crate::shoprooms::alley::is_marker(self.pin.key)) {
+        if self.status == Status::Destination && (self.pin.key == crate::shoprooms::lot::LOT || pickup(self.pin.key) || crate::shoprooms::grouper::is_marker(self.pin.key) || crate::shoprooms::flight::is_marker(self.pin.key)) {
             OBJECTIVE_STYLE
         } else {
             PROPERTY_STYLE
@@ -232,6 +240,14 @@ fn airfield_marker(owned: bool) -> Marker {
     use crate::shoprooms::hangar::{AIRFIELD, PICKUP};
     let pin = Want { key: AIRFIELD, at: PICKUP, sprite: crate::shop::joaat(b"blip_plane"), label: 0 };
     Marker::new(pin, "Southpoint Airfield", if owned { Status::Owned } else { Status::ForSale })
+}
+
+/// None while the game has its own icon there, nor while the story keeps it.
+fn hotel_marker(his: bool, game_marks: bool) -> Option<Marker> {
+    use crate::shopentry::{HOTEL, switched_on};
+    if game_marks || !switched_on(HOTEL) { return None; }
+    let pin = Want { key: HOTEL, at: crate::shopestate::hotel::LOBBY, sprite: HOME_SPRITE, label: 0 };
+    Some(Marker::new(pin, "Y Hotel", if his { Status::Owned } else { Status::ForSale }))
 }
 
 // Keep the island pin distinct from the pilot's waypoint. Only read the deed
@@ -443,6 +459,8 @@ pub(crate) fn tick(image: usize) {
         return;
     }
     let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
+    // SAFETY: as below.
+    unsafe { follow(image, now) };
     if now < NEXT_MS.load(Ordering::Relaxed) || BUSY.swap(true, Ordering::Acquire) {
         return;
     }
@@ -454,6 +472,50 @@ pub(crate) fn tick(image: usize) {
     NEXT_MS.store(now + rest, Ordering::Relaxed);
     BUSY.store(false, Ordering::Release);
 }
+
+/// The skull over his target goes with them every frame: at the pace of the
+/// other markers it lagged behind (the owner, 2026-12-28).
+///
+/// # Safety
+/// As `call`, on a script thread.
+unsafe fn follow(image: usize, now: u64) {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    // (Several calls come in one frame.)
+    if !SKULL.load(Ordering::Relaxed) || now < LAST.load(Ordering::Relaxed) + 8 {
+        return;
+    }
+    let Ok(mut s) = STATE.try_lock() else { return };
+    LAST.store(now, Ordering::Relaxed);
+    let State { have, wanted, .. } = &mut *s;
+    let mut any = false;
+    for live in have.iter_mut().filter(|l| follows(l.marker.pin.key)) {
+        any = true;
+        // SAFETY: by contract; the handle is checked to be ours still.
+        let at = unsafe {
+            let at = if crate::shoprooms::hits::is_marker(live.marker.pin.key) { crate::shoprooms::hits::skull(image) } else { crate::shoprooms::alley::over_him(image) };
+            let Some(at) = at else { continue };
+            if image + SET_BLIP_COORDS == 0 || at == live.marker.pin.at || in_pool(image, live.handle) != Some(true) {
+                continue;
+            }
+            let [xy, z] = place(at);
+            if call(image + SET_BLIP_COORDS, &[u64::from(live.handle), xy, z])[0] & 255 == 0 {
+                continue;
+            }
+            at
+        };
+        // (Nothing left to move for `step`.)
+        if let Some(m) = wanted.iter_mut().find(|m| same_pickup(m, &live.marker)) {
+            m.pin.at = at;
+        }
+        (live.marker.pin.at, live.moved_at) = (at, now);
+    }
+    if !any {
+        SKULL.store(false, Ordering::Relaxed);
+    }
+}
+
+/// There is a skull on the map.
+static SKULL: AtomicBool = AtomicBool::new(false);
 
 /// The script thread the mod's blips are made on, if one is chosen (the
 /// HUD's prompts are made there too: shophud.rs).
@@ -567,11 +629,13 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
                 wanted.extend(home_markers(&s.homes, crate::shopestate::on_the_map()));
             }
             wanted.extend(island_marker(crate::shopentry::owned));
+            wanted.extend(hotel_marker(crate::shoplease::lives(crate::shopentry::HOTEL), crate::shopestate::hotel::on_the_map()));
             wanted.push(airfield_marker(crate::shoprooms::hangar::owned()));
             wanted.extend(crate::business::wanted_blips());
             wanted.extend(crate::shopempire::wanted_blips());
+            wanted.push(crate::shoprooms::trap::marker());
             wanted.extend(crate::shoprooms::grouper::markers());
-            wanted.extend(crate::shoprooms::alley::markers());
+            wanted.extend(crate::shoprooms::flight::markers());
             if let Some(pin) = crate::shoprooms::lot::marked_bay() {
                 if let Some(name) = crate::shoprooms::lot::marked_name() {
                     wanted.push(Marker::new(pin, &name, Status::Destination));
@@ -584,7 +648,13 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             s.pickup_at = now + 300;
             let mut pins = pickup_markers(crate::shoprooms::dock::marker().or_else(crate::shoprooms::depot::marker).or_else(crate::shopvalet::pickup_marker));
             pins.extend(friend_markers());
-            pins.extend(crate::shoprooms::hits::marker());
+            pins.extend(crate::shoprooms::hits::marker().into_iter().chain(crate::shoprooms::alley::marker()).map(|mut m| {
+                // (`follow` is ahead of what is known here.)
+                if let Some(l) = s.have.iter().find(|l| same_pickup(&l.marker, &m) && now < l.moved_at + 250) {
+                    m.pin.at = l.marker.pin.at;
+                }
+                m
+            }));
             update_pickups(s, pins);
         }
         if now >= s.checked && !s.have.is_empty() {
@@ -695,6 +765,9 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             }
             crate::shophud::name_blip(image, h, &marker.name);
             tracing::info!("shop map: blip {h:#x} made for {:08x} at ({:.2} {:.2} {:.2}), sprite {:08x} label {:08x}; pool before batch {pool:?}, style {:08x}", w.key, w.at[0], w.at[1], w.at[2], w.sprite, w.label, args[0]);
+            if follows(marker.pin.key) {
+                SKULL.store(true, Ordering::Relaxed);
+            }
             s.have.push(Live { marker, handle: h, thread, moved_at: now });
         }
         s.checked = now + 1000;
@@ -794,6 +867,13 @@ mod tests {
     }
 
     #[test]
+    fn the_hotel_has_one_icon() {
+        assert_eq!(hotel_marker(false, false).unwrap().name, "Y Hotel (For rent)");
+        assert_eq!(hotel_marker(true, false).unwrap().name, "Y Hotel (Rented)");
+        assert!(hotel_marker(true, true).is_none() && hotel_marker(false, true).is_none());
+    }
+
+    #[test]
     fn a_home_turned_off_has_no_pin() {
         let off = crate::shopentry::STAR_POINT;
         let all = home_markers(&[], false).len();
@@ -846,7 +926,7 @@ mod tests {
         }
         assert!(crate::business::business_markers(&vec![true; businesses.len()]).iter().all(|m| m.pin.sprite == crate::business::SPRITE));
         markers.extend(businesses);
-        let empire = crate::shopempire::empire_markers(true, true, |i| i == 5);
+        let empire = crate::shopempire::empire_markers(true, true, |i| i == 7);
         let buyers = crate::shopempire::SELL_POINTS.len();
         assert_eq!(empire.iter().filter(|m| m.status == Status::Destination).count(), buyers);
         assert_eq!(empire[0].status, Status::Owned);

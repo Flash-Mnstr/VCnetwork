@@ -1866,6 +1866,37 @@ impl PhotoCache {
     }
 }
 
+/// `img` made to cover `w` x `h`.
+fn cover(img: &super::png::Image, w: u32, h: u32) -> super::png::Image {
+    // Cover: the larger scale, centred; each target pixel the average
+    // of the source pixels it covers (area), so thumbnails stay sharp
+    // without shimmer.
+    let s = (w as f32 / img.width as f32).max(h as f32 / img.height as f32);
+    let (ox, oy) = ((img.width as f32 * s - w as f32) / 2.0, (img.height as f32 * s - h as f32) / 2.0);
+    let mut pixels = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let sx0 = ((x as f32 + ox) / s).floor().max(0.0) as u32;
+            let sy0 = ((y as f32 + oy) / s).floor().max(0.0) as u32;
+            let sx1 = (((x + 1) as f32 + ox) / s).ceil().min(img.width as f32) as u32;
+            let sy1 = (((y + 1) as f32 + oy) / s).ceil().min(img.height as f32) as u32;
+            let (mut acc, mut n) = ([0u32; 3], 0u32);
+            for sy in sy0.min(img.height - 1)..sy1.max(sy0 + 1).min(img.height) {
+                for sx in sx0.min(img.width - 1)..sx1.max(sx0 + 1).min(img.width) {
+                    let p = img.pixels[(sy * img.width + sx) as usize];
+                    for k in 0..3 {
+                        acc[k] += u32::from(p[k]);
+                    }
+                    n += 1;
+                }
+            }
+            let n = n.max(1);
+            pixels.push([(acc[0] / n) as u8, (acc[1] / n) as u8, (acc[2] / n) as u8]);
+        }
+    }
+    super::png::Image { width: w, height: h, pixels }
+}
+
 fn scaled_photo(path: PathBuf, w: u32, h: u32) -> Option<Photo> {
     static CACHE: std::sync::LazyLock<std::sync::Mutex<PhotoCache>> = std::sync::LazyLock::new(Default::default);
     let key = (path, w, h);
@@ -1873,35 +1904,7 @@ fn scaled_photo(path: PathBuf, w: u32, h: u32) -> Option<Photo> {
         return hit;
     }
     let image = std::fs::read(&key.0).ok().and_then(|bytes| super::png::decode(&bytes).ok());
-    let made = image.map(|img| {
-        // Cover: the larger scale, centred; each target pixel the average
-        // of the source pixels it covers (area), so thumbnails stay sharp
-        // without shimmer.
-        let s = (w as f32 / img.width as f32).max(h as f32 / img.height as f32);
-        let (ox, oy) = ((img.width as f32 * s - w as f32) / 2.0, (img.height as f32 * s - h as f32) / 2.0);
-        let mut pixels = Vec::with_capacity((w * h) as usize);
-        for y in 0..h {
-            for x in 0..w {
-                let sx0 = ((x as f32 + ox) / s).floor().max(0.0) as u32;
-                let sy0 = ((y as f32 + oy) / s).floor().max(0.0) as u32;
-                let sx1 = (((x + 1) as f32 + ox) / s).ceil().min(img.width as f32) as u32;
-                let sy1 = (((y + 1) as f32 + oy) / s).ceil().min(img.height as f32) as u32;
-                let (mut acc, mut n) = ([0u32; 3], 0u32);
-                for sy in sy0.min(img.height - 1)..sy1.max(sy0 + 1).min(img.height) {
-                    for sx in sx0.min(img.width - 1)..sx1.max(sx0 + 1).min(img.width) {
-                        let p = img.pixels[(sy * img.width + sx) as usize];
-                        for k in 0..3 {
-                            acc[k] += u32::from(p[k]);
-                        }
-                        n += 1;
-                    }
-                }
-                let n = n.max(1);
-                pixels.push([(acc[0] / n) as u8, (acc[1] / n) as u8, (acc[2] / n) as u8]);
-            }
-        }
-        std::sync::Arc::new(super::png::Image { width: w, height: h, pixels })
-    });
+    let made = image.map(|img| std::sync::Arc::new(cover(&img, w, h)));
     CACHE.lock().unwrap_or_else(|e| e.into_inner()).put(key, made.clone());
     made
 }

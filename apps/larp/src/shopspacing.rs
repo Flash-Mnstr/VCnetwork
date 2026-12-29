@@ -55,6 +55,8 @@ fn new_listings_respect_the_property_spacing_policy() {
                 ("The Vault", "Little Cuba Upstairs") => 440.,
                 // The owner's place (2026-12-24), in the same small town as the trailer.
                 ("Acid Lab", _) => 200.,
+                // The owner's pick too (2026-12-29), up the road from the garage.
+                ("Thorpe Adventures", "Paradise Garage") => 300.,
                 _ => 500.,
             };
             assert!(metres >= minimum, "{name} and {other} are only {metres:.1} m apart");

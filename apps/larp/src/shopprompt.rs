@@ -41,9 +41,15 @@ pub(crate) enum Source {
     Alley = 11,
     /// The Assassination Market: what came of a job (shophits.rs).
     Hits = 12,
+    /// La Casita: the cook at the bench (shopcasita.rs).
+    Casita = 13,
+    /// The lawn chair before it (shopchair.rs).
+    Chair = 14,
+    /// The drug flights (shopflight.rs).
+    Flight = 15,
 }
 
-const SOURCES: [Source; 13] = [Source::Door, Source::Business, Source::Empire, Source::Home, Source::Stash, Source::Yacht, Source::Guards, Source::Bribes, Source::Lot, Source::IslandSafe, Source::Pete, Source::Alley, Source::Hits];
+const SOURCES: [Source; 16] = [Source::Door, Source::Business, Source::Empire, Source::Home, Source::Stash, Source::Yacht, Source::Guards, Source::Bribes, Source::Lot, Source::IslandSafe, Source::Pete, Source::Alley, Source::Hits, Source::Casita, Source::Chair, Source::Flight];
 
 /// An offer older than this is no longer shown (each source offers every
 /// 100-150 ms while it runs).
@@ -94,6 +100,11 @@ fn clear_phone_actions(s: &mut State) {
 
 fn phone_active() -> bool {
     menu::phone() || menu::screen() != menu::Screen::Away
+}
+
+/// B, to stop what he is at. (In the phone it only goes back a page.)
+pub(crate) fn b_stops() -> bool {
+    menu::b_down() && !phone_active()
 }
 
 /// The nearest fresh offer becomes the line.

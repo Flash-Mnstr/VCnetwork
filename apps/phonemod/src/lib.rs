@@ -37,6 +37,8 @@ mod shopempire;
 mod shopentry;
 #[path = "../../larp/src/shopgoto.rs"]
 mod shopgoto;
+#[path = "../../larp/src/shoppopup.rs"]
+mod shoppopup;
 #[path = "../../larp/src/shopsound.rs"]
 mod shopsound;
 #[path = "../../larp/src/shopmap.rs"]

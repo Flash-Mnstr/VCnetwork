@@ -112,6 +112,7 @@ tunables! {
     HOME_KEY_LENTO_BEACH_HOUSE: "homes" "key_lento_beach_house" 650_000 [0, MONEY] 0 "dollars" "Key Lento Beach House.";
     HOME_VICE_SEVEN_CONDO: "homes" "vice_seven_condo" 850_000 [0, MONEY] 0 "dollars" "Vice Seven Condo.";
     HOME_PEGASSI_PENTHOUSE: "homes" "pegassi_penthouse" 25_000_000 [0, MONEY] 0 "dollars" "Pegassi Penthouse.";
+    RENT_Y_HOTEL: "homes" "y_hotel_rent" 3_000 [0, MONEY] 0 "dollars an in-game day" "Y Hotel suite, rent for one in-game day. No deposit. It is not for sale.";
 
     SWITCH_KEY_LENTO_HOUSE: "home_switches" "key_lento_house_on" 0 [0, 1] 0 "1 on, 0 off" "Key Lento House.";
     SWITCH_KEY_LENTO_BEACH_HOUSE: "home_switches" "key_lento_beach_house_on" 0 [0, 1] 0 "1 on, 0 off" "Key Lento Beach House.";
@@ -128,6 +129,7 @@ tunables! {
     SWITCH_STAR_POINT: "home_switches" "star_point_house_on" 0 [0, 1] 0 "1 on, 0 off" "Star Point House.";
     SWITCH_SKY_LOFT: "home_switches" "sky_loft_on" 0 [0, 1] 0 "1 on, 0 off" "Vice Seven Sky Loft.";
     SWITCH_PEGASSI_PENTHOUSE: "home_switches" "pegassi_penthouse_on" 1 [0, 1] 0 "1 on, 0 off" "Pegassi Penthouse.";
+    SWITCH_Y_HOTEL: "home_switches" "y_hotel_on" 1 [0, 1] 0 "1 on, 0 off" "Y Hotel suite, for rent from Chapter 5 on.";
     SWITCH_PRIVATE_ISLAND: "home_switches" "private_island_on" 0 [0, 1] 0 "1 on, 0 off" "Panda Key Private Island, with its mansion and other upgrades.";
     DOOR_PROMPTS: "home_switches" "door_prompts" 0 [0, 1] 0 "1 on, 0 off" "Hold Y to enter and leave homes that have a door of their own to walk through.";
 
@@ -159,11 +161,11 @@ tunables! {
     YACHT_YAKURUNA: "yachts" "yakuruna_yacht" 7_500_000 [0, MONEY] 0 "dollars" "The Yakuruna yacht.";
     YACHT_DIBNAH: "yachts" "dibnah_yacht" 6_000_000 [0, MONEY] 0 "dollars" "The Dibnah yacht.";
     HAARP: "yachts" "haarp" 5_000_000 [0, MONEY] 0 "dollars" "HAARP, which lets you choose the weather in the Weather app. Paid from the Bank of Hialeah.";
-    PETE_PAY: "yachts" "pete_run_pays" 60_000 [0, 10_000_000] 0 "dollars" "About what a full run for Brian pays, from a quarter less to a third more each time: 4 bales fetched off the coast within a day and sold to Skeeter.";
+    PETE_PAY: "yachts" "pete_run_pays" 30_000 [0, 10_000_000] 0 "dollars" "About what a full run for Brian pays, from a quarter less to a third more each time: 4 bales fetched off the coast within a day and sold to Skeeter.";
     PETE_COPS: "yachts" "pete_cops_per_bale_percent" 10 [0, 100] 0 "percent" "On a run for Brian: how often each bale you pick up brings the police (3 stars), once per run. 0 is never.";
     PETE_BIG_COPS: "yachts" "pete_cocaine_cops_per_bale_percent" 15 [0, 100] 0 "percent" "The same on a cocaine run (4 stars).";
     PETE_GANG: "yachts" "pete_rivals_percent" 100 [0, 100] 0 "percent" "How often a Kingfisher airboat comes after you on a run for Brian, after one of the bales, any of them. How many come differs. 0 is never.";
-    PETE_BIG_PAY: "yachts" "pete_cocaine_run_pays" 150_000 [0, 10_000_000] 0 "dollars" "About what a cocaine run for Brian pays, from a quarter less to a third more each time: 6 bales. He offers it after 5 runs.";
+    PETE_BIG_PAY: "yachts" "pete_cocaine_run_pays" 75_000 [0, 10_000_000] 0 "dollars" "About what a cocaine run for Brian pays, from a quarter less to a third more each time: 6 bales. He offers it after 5 runs.";
     PETE_BIG_GANG: "yachts" "pete_cocaine_rivals_percent" 100 [0, 100] 0 "percent" "The same on a cocaine run (more of them). 0 is never.";
     FLOOD: "yachts" "hurricane_flood_feet" 8 [0, 40] 0 "feet" "How high the sea rises in a hurricane. The game has water only where it was drawn, so a high flood ends in a straight edge on some shores: lower it if you see that.";
     DOCK_FEE: "yachts" "dock_tease_fee" 150 [0, MONEY] 0 "dollars" "The handling fee each time a boat of yours is put in the water.";
@@ -258,6 +260,8 @@ tunables! {
     BIZ_PEEWEES_DAY: "businesses" "peewees_belville_per_day" 4_200 [0, DAILY] 0 "dollars a day" "Peewees - Belville partnership takings.";
     BIZ_SALON_PRICE: "businesses" "salon_belle_price" 50_000 [0, MONEY] 0 "dollars" "Salon Belle partnership.";
     BIZ_SALON_DAY: "businesses" "salon_belle_per_day" 1_600 [0, DAILY] 0 "dollars a day" "Salon Belle partnership takings.";
+    BIZ_THORPE_PRICE: "businesses" "thorpe_adventures_price" 160_000 [0, MONEY] 0 "dollars" "Thorpe Adventures.";
+    BIZ_THORPE_DAY: "businesses" "thorpe_adventures_per_day" 4_600 [0, DAILY] 0 "dollars a day" "Thorpe Adventures' takings.";
     BIZ_PANDAMART_PRICE: "businesses" "pandamart_price" 500_000_000 [0, MONEY] 0 "dollars" "Buy PandaMart outright.";
     BIZ_PANDAMART_DAY: "businesses" "pandamart_per_day" 2_500_000 [0, DAILY] 0 "dollars a day" "VC Network's dividend, paid into your bank.";
     BUCKME_NO_LIMIT: "businesses" "buckme_no_limit" 1 [0, 1] 0 "1 on, 0 off" "No limit on your BuckMe account (it holds up to $1,000,000,000). If you turn this off or remove the mod, the game cuts BuckMe back to its own limit.";
@@ -291,6 +295,8 @@ tunables! {
     UP_PEEWEES_2: "business_upgrades" "peewees_belville_upgrade_2" 18_900 [0, MONEY] 0 "dollars" "Peewees - Belville: Catering orders.";
     UP_SALON_1: "business_upgrades" "salon_belle_upgrade_1" 6_000 [0, MONEY] 0 "dollars" "Salon Belle: Hair care products.";
     UP_SALON_2: "business_upgrades" "salon_belle_upgrade_2" 7_200 [0, MONEY] 0 "dollars" "Salon Belle: Bridal packages.";
+    UP_THORPE_1: "business_upgrades" "thorpe_adventures_upgrade_1" 17_250 [0, MONEY] 0 "dollars" "Thorpe Adventures: Gator tours.";
+    UP_THORPE_2: "business_upgrades" "thorpe_adventures_upgrade_2" 20_700 [0, MONEY] 0 "dollars" "Thorpe Adventures: Fresh bait.";
     TAKINGS_RISE_PERCENT: "business_upgrades" "takings_rise_percent" 25 [0, 400] 0 "percent" "Each of a business's two upgrades raises its takings by this share of the base takings.";
 
     OP_TRAILER_PRICE: "operations" "sunrise_trailer_price" 150_000 [0, MONEY] 0 "dollars" "Sunrise RV Park Trailer (pills).";
@@ -335,19 +341,19 @@ tunables! {
     OP_NORTHWOOD_SUPPLY_CAP: "operations" "northwood_sawmill_supplies_most" 80 [1, 1000] 0 "units" "Most supplies it holds.";
     OP_NORTHWOOD_SUPPLY_COST: "operations" "northwood_sawmill_supply_price" 625 [0, 1_000_000] 0 "dollars a unit" "Price of one supply.";
     OP_NORTHWOOD_UNIT: "operations" "northwood_sawmill_sell_price" 2_500 [0, 1_000_000] 0 "dollars a unit" "What a buyer pays for one skimmed brick, before the distance bonus.";
-    OP_COTTON_PRICE: "operations" "cottonmouth_lab_price" 80_000 [0, MONEY] 0 "dollars" "Cottonmouth Meth Lab (bags of crystal).";
-    OP_COTTON_RATE: "operations" "cottonmouth_lab_per_hour" 100.0 [0.1, 1000] 1 "units an in-game hour" "Bags of crystal done in an hour of cooking.";
+    OP_COTTON_PRICE: "operations" "cottonmouth_lab_price" 150_000 [0, MONEY] 0 "dollars" "Cottonmouth Meth Lab (bags of crystal).";
+    OP_COTTON_RATE: "operations" "cottonmouth_lab_per_hour" 50.0 [0.1, 1000] 1 "units an in-game hour" "Bags of crystal done in an hour of cooking.";
     OP_COTTON_CAP: "operations" "cottonmouth_lab_stock_most" 20 [1, 1000] 0 "units" "Most bags of crystal one cook makes.";
     OP_COTTON_SUPPLY_CAP: "operations" "cottonmouth_lab_supplies_most" 20 [1, 1000] 0 "units" "Most supplies it holds.";
-    OP_COTTON_SUPPLY_COST: "operations" "cottonmouth_lab_supply_price" 300 [0, 1_000_000] 0 "dollars a unit" "Price of one supply.";
-    OP_COTTON_UNIT: "operations" "cottonmouth_lab_sell_price" 1_500 [0, 1_000_000] 0 "dollars a unit" "What a buyer pays for one bag of crystal, before the distance bonus.";
+    OP_COTTON_SUPPLY_COST: "operations" "cottonmouth_lab_supply_price" 400 [0, 1_000_000] 0 "dollars a unit" "Price of one supply.";
+    OP_COTTON_UNIT: "operations" "cottonmouth_lab_sell_price" 1_500 [0, 1_000_000] 0 "dollars a unit" "What one bag of meth (10 g) brings on Silk Alley, before the distance bonus.";
     OP_ACID_PRICE: "operations" "acid_lab_price" 100_000 [0, MONEY] 0 "dollars" "Acid Lab (sheets of acid).";
     OP_ACID_RENT: "operations" "acid_lab_rent_per_day" 5_000 [0, MONEY] 0 "dollars an in-game day" "What Brian takes for the acid lab when you rent it.";
-    OP_ACID_RATE: "operations" "acid_lab_per_hour" 10.0 [0.1, 1000] 1 "units an in-game hour" "Sheets of acid it makes while supplies last.";
+    OP_ACID_RATE: "operations" "acid_lab_per_hour" 15.0 [0.1, 1000] 1 "units an in-game hour" "Sheets of acid it makes while supplies last.";
     OP_ACID_CAP: "operations" "acid_lab_stock_most" 20 [1, 1000] 0 "units" "Most sheets of acid it holds.";
     OP_ACID_SUPPLY_CAP: "operations" "acid_lab_supplies_most" 20 [1, 1000] 0 "units" "Most supplies it holds.";
-    OP_ACID_SUPPLY_COST: "operations" "acid_lab_supply_price" 200 [0, 1_000_000] 0 "dollars a unit" "Price of one supply.";
-    OP_ACID_UNIT: "operations" "acid_lab_sell_price" 1_000 [0, 1_000_000] 0 "dollars a unit" "What a buyer pays for one sheet of acid, before the distance bonus.";
+    OP_ACID_SUPPLY_COST: "operations" "acid_lab_supply_price" 250 [0, 1_000_000] 0 "dollars a unit" "Price of one supply.";
+    OP_ACID_UNIT: "operations" "acid_lab_sell_price" 1_100 [0, 1_000_000] 0 "dollars a unit" "What a buyer pays for one sheet of acid, before the distance bonus.";
 
     UP_TRAILER_BULK: "operation_upgrades" "sunrise_trailer_bulk_supplier" 7_000 [0, MONEY] 0 "dollars" "Sunrise RV Park Trailer: Bulk supplier.";
     UP_TRAILER_PREMIUM: "operation_upgrades" "sunrise_trailer_premium_product" 15_000 [0, MONEY] 0 "dollars" "Sunrise RV Park Trailer: Premium product.";
@@ -397,6 +403,7 @@ tunables! {
     LAB_RAID_LEAST: "empire" "lab_trouble_least_sheets" 5 [1, 100] 0 "sheets" "Nobody comes for less acid than this.";
     LAB_RAID_STARS: "empire" "lab_trouble_stars" 3 [1, 5] 0 "stars" "The wanted level when the police find you at the lab.";
     LAB_SHUT_HOURS: "empire" "lab_shut_after_raid_hours" 24 [0, 720] 0 "in-game hours" "After a police raid the acid lab stays shut this long.";
+    STOVE_BLAST: "empire" "stove_explosion_percent" 2 [0, 100] 0 "percent" "Chance that the stove at the Cottonmouth Meth Lab blows up during a cook. It beeps first. 0: never.";
     HEAT_PERCENT: "empire" "heat_chance_percent" 20 [0, 100] 0 "percent" "Chance of a wanted level at a sale to a buyer. Security halves it. 0: never.";
     HEAT_STARS: "empire" "heat_stars" 1 [1, 5] 0 "stars" "The wanted level a sale can bring.";
 
@@ -409,6 +416,15 @@ tunables! {
 
 
 }
+
+/// What Brian's runs paid before 2026-12-28 (the owner: "reduce payouts"), and
+/// the two labs' numbers before that evening ("rework the economy for the meth
+/// lab and acid lab").
+const WAS: [(&str, u32); 8] = [
+    ("pete_run_pays", 60_000), ("pete_cocaine_run_pays", 150_000),
+    ("cottonmouth_lab_price", 80_000), ("cottonmouth_lab_per_hour", 100), ("cottonmouth_lab_supply_price", 300),
+    ("acid_lab_per_hour", 10), ("acid_lab_supply_price", 200), ("acid_lab_sell_price", 1_000),
+];
 
 /// Every number's built-in value, in TABLE's order.
 pub(crate) fn defaults() -> Vec<f64> {
@@ -590,6 +606,11 @@ pub(crate) fn parse(text: &str) -> Read {
             faults.push(format!("line {n}: '{}' is above {}, the highest allowed; using {}", quoted(body), shown(t, t.max), shown(t, t.max)));
             v = t.max;
         }
+        // (Every settings file holds every number: one that was only the
+        // mod's own then goes along with it now.)
+        if WAS.iter().any(|w| w.0 == t.key && f64::from(w.1) == v) {
+            v = t.default;
+        }
         if let Some(m) = seen[i] {
             faults.push(format!("line {n}: '{key}' was set on line {m} too; using line {n}"));
         }
@@ -755,6 +776,15 @@ pub(crate) fn clock(minutes: i64) -> [u64; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_pay_of_brians_runs_goes_along_with_the_new() {
+        let at = |key: &str| TABLE.iter().position(|t| t.key == key).unwrap();
+        let read = |text: &str, key| parse(text).values[at(key)];
+        assert_eq!(read("pete_run_pays = 60000", "pete_run_pays"), 30_000.0);
+        assert_eq!(read("pete_cocaine_run_pays = 150000", "pete_cocaine_run_pays"), 75_000.0);
+        assert_eq!(read("pete_run_pays = 45000", "pete_run_pays"), 45_000.0);
+    }
 
     #[test]
     fn the_table_is_whole() {

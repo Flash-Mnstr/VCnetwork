@@ -13,7 +13,7 @@
 //! it is never for sale (the owner's word, 2026-12-25). On a save past that
 //! chapter that mod does nothing, and the story decides as ever.
 
-use super::{call, KEYS_TRAILER, PENTHOUSE};
+use super::{call, HOTEL, KEYS_TRAILER, PENTHOUSE};
 use crate::modaddr::Addr;
 use crate::shoprooms::fitness;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,6 +51,7 @@ static SEEN: Mutex<Seen> = Mutex::new(Seen { save: u64::MAX, since: 0, text: Str
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn shut(key: u32) -> bool {
     key == KEYS_TRAILER && !OPEN.load(Ordering::Relaxed) || key == PENTHOUSE && !tower_here()
+        || key == HOTEL && !crate::shopestate::hotel::offered()
 }
 
 /// The Pegassi tower is in this mod only beside The World Is Yours, which has
@@ -71,7 +72,7 @@ pub(crate) fn tower_here() -> bool {
 
 /// The app's rows to leave out for now.
 pub(crate) fn hidden() -> Vec<u32> {
-    [KEYS_TRAILER, PENTHOUSE].into_iter().filter(|&k| shut(k)).collect()
+    [KEYS_TRAILER, PENTHOUSE, HOTEL].into_iter().filter(|&k| shut(k)).collect()
 }
 
 /// `he_died`: any sign of it. `earlier`: anything read of the missions before.

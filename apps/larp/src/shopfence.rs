@@ -28,7 +28,7 @@ const DELETE_CARRIABLE: Addr = Addr(0x3c0_6f40);
 const DELETE_OBJECT: Addr = Addr(0x4c1_2de0);
 const DOES_EXIST: Addr = Addr(0x3c0_7510);
 /// Where a Stash Bag hangs on a character.
-const ON_BACK: u32 = crate::shop::joaat(b"human_duffle_back");
+pub(crate) const ON_BACK: u32 = crate::shop::joaat(b"human_duffle_back");
 
 /// (item, name, price): the game keeps no price in an item's records (looked
 /// for in all of them, 2026-12-23). Pills, cocaine and the jewelry as the
@@ -38,12 +38,12 @@ const PRICES: [(u32, &str, i64); 24] = [
     (0x8f9d_8cfa, "Pills", 790),
     (0xe60d_02f5, "Cocaine", 1200),
     (0xc406_8de5, "Half Brick Cocaine", 600),
-    (0xd298_fd10, "Skimmed Brick of Cocaine", 900),
+    (0xd298_fd10, "Skimmed Brick of Cocaine", 500),
     (0xbefb_879f, "Weed", 500),
     (0x2344_ad8c, "Purple Dank", 500),
     (0xed5f_ee9f, "Ecstasy", 600),
     (0xb090_43fb, "Cannabis Vape Oil", 500),
-    (0x446b_2ffd, "Crystal", 900),
+    (0x446b_2ffd, "Crystal", 700),
     (0xf7e3_4c21, "Molly", 600),
     (0x849e_fa14, "Shrooms", 500),
     (0x1447_376b, "Acid", 500),
@@ -70,7 +70,7 @@ fn unit(id: u32) -> i64 {
 /// What he gets for one: never less than the phone says for what his own
 /// operations make. (The list alone paid $500 for the vape oil the phone puts
 /// at $2,000 and Premium product did nothing, 2026-12-23.)
-fn pays(id: u32) -> i64 {
+pub(crate) fn pays(id: u32) -> i64 {
     unit(id).max(crate::shopempire::fetches(id).unwrap_or(0))
 }
 
@@ -193,7 +193,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 ///
 /// # Safety
 /// As `worn`.
-unsafe fn on_back(image: usize, me: [u64; 2]) -> Vec<[u64; 2]> {
+pub(crate) unsafe fn on_back(image: usize, me: [u64; 2]) -> Vec<[u64; 2]> {
     let mut out: Vec<[u64; 2]> = Vec::new();
     for kind in 0..8u64 {
         // SAFETY: by contract; the native reads.

@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.8.0
+
+### New
+- **La Casita.** A trap house in Underworld for $60,000. Cook crack by hand, 28 g a batch, with supplies from Juan. Tyrone sells it and leaves the cash on the kitchen counter, buyers walk up to the front door, or you deliver it all over the map.
+- **Drug flights.** Fly crack, meth, acid or anything from Juan from Southpoint Airfield to Wild Hog Airfield or Lummox. One sale a day. The more the load pays, the lower you must fly (250, 200 or 150 feet, or 4 stars) and the likelier it is a robbery (1 in 4, 1 in 3 or 1 in 2).
+- **Wholesale.** Lab stock goes in a bag at the lab and sells all at once at the Key Lento garage.
+- **Meth is cooked by hand**, 40 g a batch, and can be sold on Silk Alley.
+- **Thorpe Adventures**, an airboat tour business: $160,000, $4,600 a day.
+- **The Accountant** texts every morning what each business paid.
+- **The Y Hotel suite** for rent from Chapter 5 on, $3,000 per in-game day.
+- **Real time** in Weather & Time: the game clock follows the computer's.
+- New messages show as bubbles, and friends text by themselves.
+- Lucia texts when the mod GTA: The World Is Yours is installed.
+
+### Changed
+- Silk Alley has a new market look with photos, and each drug's page says how it is sold.
+- Street prices, both labs' prices, and the risk of a deal, which goes up with its pay. Robbers bring armed friends.
+- Friends are the game's own companions. Knocked out ones go to the hospital.
+- RydeMe and taxi drivers put you out while you carry drugs.
+- Brian's runs pay half.
+- Southpoint Airfield has its own tab in Homes & Storage.
+
+### Fixed
+- "Startup check failed" on LarpMoreBetter together with VISE.
+- Targets in the Assassination Market changed clothes in plain sight.
+- A knocked out robber kept your drugs.
+- Friends drowned.
+
+### Removed
+- Westline Warehouse and Northwood Sawmill. Their price, upgrades, stock and supplies are paid back when you load your save.
+
 ## 1.7.1
 
 ### Fixed

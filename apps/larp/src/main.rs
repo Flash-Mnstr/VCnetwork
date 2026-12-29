@@ -33,6 +33,7 @@ mod shopconfig;
 mod shopempire;
 mod shopentry;
 mod shopgoto;
+mod shoppopup;
 mod shopsound;
 mod shophud;
 mod shophudprobe;

@@ -99,7 +99,7 @@ pub(crate) fn wait_days_text(days: i64) -> String {
     larp_i18n::tr_n("1 day", "{0} days", days.max(0) as u64, &[])
 }
 
-const N: usize = 14;
+const N: usize = 15;
 // Only the N storefronts have coordinates, upgrades, privacy and door prompts.
 // Give the company the final financial account so it shares the save and
 // daily BuckMe batch without ever appearing in the world location table.
@@ -144,6 +144,11 @@ pub(crate) static BUSINESSES: [Business; N] = [
     Business { key: LIQUOR, name: "Liquor Store", kind: "liquor store partnership", spot: [-1293.06, -395.30, 3.29, 136.5], label: 0x6676_6cdb, price: crate::shopconfig::K::BIZ_LIQUOR_PRICE, per_day: crate::shopconfig::K::BIZ_LIQUOR_DAY, tier: Tier::Legal, blip: None, privacy: false },
     Business { key: PEEWEES, name: "Peewees - Belville", kind: "diner partnership", spot: [-1390.30, 2868.32, 11.16, 335.0], label: 0x9147_5d35, price: crate::shopconfig::K::BIZ_PEEWEES_PRICE, per_day: crate::shopconfig::K::BIZ_PEEWEES_DAY, tier: Tier::Legal, blip: None, privacy: false },
     Business { key: SALON, name: "Salon Belle", kind: "salon partnership", spot: [-1303.60, 819.02, 6.60, 157.6], label: 0xa7ec_d6d7, price: crate::shopconfig::K::BIZ_SALON_PRICE, per_day: crate::shopconfig::K::BIZ_SALON_DAY, tier: Tier::Legal, blip: None, privacy: false },
+    // The airboat tours in Grassrivers (the owner, 2026-12-29, with a picture;
+    // the spot is where he himself stood by his last autosave there). The
+    // label is that of the game's "Criminal Front" blips, as for our others
+    // without one of the game's own.
+    Business { key: joaat(b"larp_business_thorpe_adventures"), name: "Thorpe Adventures", kind: "swamp tour business", spot: [-3726.96, -3157.06, 3.94, 135.0], label: crate::shopempire::FRONT_LABEL, price: crate::shopconfig::K::BIZ_THORPE_PRICE, per_day: crate::shopconfig::K::BIZ_THORPE_DAY, tier: Tier::Legal, blip: None, privacy: false },
 ];
 
 /// Takings wait at most this many in-game days (shopconfig's).
@@ -172,6 +177,11 @@ fn account_index(key: u32) -> Option<usize> {
 
 fn account(i: usize) -> (u32, &'static str) {
     if i == COMPANY { (menu::PANDAMART, "VC Network") } else { (BUSINESSES[i].key, BUSINESSES[i].name) }
+}
+
+/// The name of the business (or the company) `key`.
+pub(crate) fn name_of(key: u32) -> Option<&'static str> {
+    account_index(key).map(|i| account(i).1)
 }
 
 pub(crate) fn company_price() -> u32 {
@@ -562,6 +572,13 @@ impl Payday {
 
 fn booked(s: &mut State, batch: &[Takings], paid: u32, due: u64, clock: i64) {
     settle(batch, paid, &mut s.last, &mut s.unpaid);
+    // (As `settle` shares it out.)
+    let mut left = paid;
+    for (i, t) in batch.iter().enumerate() {
+        let part = t.due.min(left);
+        left -= part;
+        crate::shoprooms::books::paid(account(i).0, part);
+    }
     tracing::info!("business: daily deposit {paid} of {due} to the bank at {clock}");
     menu::status_args("Your businesses paid {0} into your bank.", &[&larp_i18n::money(i64::from(paid))]);
 }

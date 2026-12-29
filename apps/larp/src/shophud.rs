@@ -379,6 +379,9 @@ fn place(src: Source, pos: [f32; 3]) -> Option<[f32; 3]> {
         Source::Home => return crate::shophome::sign(),
         // On him, at his waist.
         Source::Alley => return crate::shoprooms::alley::beside(),
+        // On the bench's front edge.
+        Source::Casita => return crate::shoprooms::casita::sign(),
+        Source::Chair => return crate::shoprooms::chair::sign(),
         Source::IslandSafe => Some(crate::shoprooms::islandcouriers::SAFE),
         Source::Business => near(&mut crate::business::BUSINESSES.iter().map(|b| [b.spot[0], b.spot[1], b.spot[2]])),
         Source::Empire => near(&mut crate::shopempire::line_at().into_iter()),
@@ -665,7 +668,7 @@ unsafe fn step(h: &mut Hud) {
 /// go once he has done what they ask, so Y is his car's again; a door's or a
 /// parking spot's line stays, and there the car needs its tap.
 fn beside_a_car(src: Source) -> bool {
-    matches!(src, Source::Alley | Source::Empire | Source::Business | Source::Pete)
+    matches!(src, Source::Alley | Source::Empire | Source::Business | Source::Pete | Source::Flight)
 }
 
 /// Whether a vehicle is within `VEHICLE_REACH` of the player (checked every
@@ -869,6 +872,6 @@ mod tests {
 
 #[test]
 fn a_car_near_keeps_the_ring_only_where_the_line_goes_when_done() {
-    assert!([Source::Empire, Source::Business, Source::Pete, Source::Alley].into_iter().all(beside_a_car));
+    assert!([Source::Empire, Source::Business, Source::Pete, Source::Alley, Source::Flight].into_iter().all(beside_a_car));
     assert!(![Source::Door, Source::Lot, Source::Home, Source::Yacht].into_iter().any(beside_a_car));
 }

@@ -26,10 +26,14 @@ fn destination(key: u32) -> Option<[f32; 3]> {
     }
     let point = if key == hangar::AIRFIELD {
         hangar::PICKUP
+    } else if key == shopentry::HOTEL {
+        crate::shopestate::hotel::LOBBY
     } else if key == lot::LOT {
         lot::ORIGIN
     } else if key == shopempire::BUYER_ROW {
         shopempire::SELL_POINTS[0].spot
+    } else if key == crate::shoprooms::trap::KEY {
+        crate::shoprooms::trap::place_of()
     } else if shopempire::is_ours(key) {
         if key & 0xf != 0 {
             return None;

@@ -54,7 +54,7 @@ const BUILD: u32 = 0x6af7_83d4;
 /// The first bytes of the functions called directly (not natives): this
 /// build's, checked before the first call.
 const PROLOGUES: [(Addr, &[u8]); 5] = [
-    (LOCK, &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28]),
+    (LOCK, &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x28, 0x8b, 0x69, 0x1c]),
     (UNLOCK, &[0x48, 0x8b, 0x01, 0xff, 0x49, 0x10, 0x75, 0x2a, 0x49, 0xb8, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff]),
     (MAKE, &[0x56, 0x57, 0x48, 0x83, 0xec, 0x48, 0x48, 0x89, 0xce]),
     (GET_TEXT, &[0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20]),
@@ -161,8 +161,9 @@ fn c_string(at: usize, cap: usize) -> Option<Vec<u8>> {
 /// is the one that starts with `want`: as built, or with nothing but its
 /// first five bytes changed to a jump. LarpMoreBetter 0.9 puts its own
 /// version of the title's lock there (E9 to a stub `FF 25`, the rest as
-/// built); a call goes on to that and takes the lock as before. Any other
-/// difference is another build. An error gives the bytes found.
+/// built); a call goes on to that and takes the lock as before. Another
+/// hook (GitHub issue 7) also fills the rest of the instructions it moved
+/// away with int3. Any other difference is another build. An error gives the bytes found.
 pub(crate) fn callable(at: usize, want: &[u8]) -> Result<(), String> {
     let found = read(at, want.len()).ok_or("cannot be read")?;
     if found == want {
@@ -176,16 +177,22 @@ pub(crate) fn callable(at: usize, want: &[u8]) -> Result<(), String> {
         && !said.contains(&at)
     {
         said.push(at);
-        tracing::info!("title function at {at:#x}: the port's own version is in its place ({shown}; jumps to {to:#x}, {stub:02x?}): used");
+        tracing::info!("title function at {at:#x}: the port's or another mod's own version is in its place ({shown}; jumps to {to:#x}, {stub:02x?}): used");
     }
     Ok(())
 }
 
 /// Where a function that starts with `want`, but for a five-byte jump at its
-/// very start, jumps to.
+/// very start (and int3 or nop fill right after it), jumps to.
 fn jumped(found: &[u8], want: &[u8], at: usize) -> Option<usize> {
     // (Enough of the rest to know it by.)
-    if want.len() < 12 || found.len() != want.len() || found[0] != 0xe9 || found[5..] != want[5..] {
+    if want.len() < 12 || found.len() != want.len() || found[0] != 0xe9 {
+        return None;
+    }
+    // Past the fill at least three bytes must be left to know it by.
+    let past = |fill: u8| 5 + found[5..].iter().take_while(|b| **b == fill).count();
+    let same = |from: usize| from + 3 <= want.len() && found[from..] == want[from..];
+    if ![5, past(0xcc), past(0x90)].into_iter().any(same) {
         return None;
     }
     let by = i32::from_le_bytes([found[1], found[2], found[3], found[4]]);
@@ -691,6 +698,17 @@ mod tests {
         let mut other = want.to_vec();
         other[0] = 0x90;
         assert_eq!(jumped(&other, want, 0x1_0000), None);
+        // GitHub issue 7: the bytes in the player's log, int3 up to the next whole instruction.
+        let filled = [0xe9, 0xfb, 0xbc, 0xc9, 0xff, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0x8b, 0x69, 0x1c];
+        assert_eq!(jumped(&filled, want, 0x100_0000), Some(0x100_0005 - 0x36_4305));
+        // Fill, then another function's bytes; fill only; a fill of mixed bytes.
+        let mut other = filled;
+        other[13] ^= 1;
+        assert_eq!(jumped(&other, want, 0x100_0000), None);
+        assert_eq!(jumped(&filled[..12], &want[..12], 0x100_0000), None);
+        let mut other = filled;
+        other[8] = 0x90;
+        assert_eq!(jumped(&other, want, 0x100_0000), None);
         // Too little of it known.
         assert_eq!(jumped(&hooked[..8], &want[..8], 0x1_0000), None);
         // In memory: as built, with a jump into readable memory, and neither.

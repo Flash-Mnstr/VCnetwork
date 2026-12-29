@@ -220,7 +220,9 @@ const LAB_SURE: u8 = 46;
 const LAB_KEEP: u8 = 47;
 const LAB_OWE: u8 = 48;
 const LAB_SQUARE: u8 = 49;
-const KINDS: u8 = 50;
+/// Out of nowhere: of no job (shopchat.rs says when).
+const CHATS: u8 = 50;
+const KINDS: u8 = 51;
 
 fn who(kind: u8) -> Who {
     match kind {
@@ -244,24 +246,24 @@ fn text(kind: u8, v: u32) -> String {
         BIG_COPS => pick(&["they know about the white. every cop in the county is coming", "somebody sold us out. lose them before you go near skeeter"]),
         ME_WAY => "On my way".into(),
         ME_OFF => "Call it off".into(),
-        HEY => pick(&["you got a boat? i got work", "no moon tonight. my pilot is going up. you around?", "plane is loaded. i need a man with a boat", "want to commit a federal crime? i pay good", "my last boat guy got lazy. dont be like him", "i got a load coming in tonight. you want in or not"]),
-        JOB => pick(&["my pilot drops 4 bales at dark. you fetch. dont make me wait", "same deal. he drops 4 bales, you pick up, i get rich", "he comes in low over the glades, no lights. 4 bales. you go get them"]),
+        HEY => pick(&["you got a boat? i got work", "no moon tonight. my pilot is going up. you around?", "plane is loaded. i need a man with a boat", "want to commit a federal crime? i pay good", "my last boat guy got lazy. dont be like him", "i got a load coming in tonight. you want in or not", "phone is on, plane is on. are you on", "got a load and nobody to carry it. thats you", "you awake? good. get your boat wet"]),
+        JOB => pick(&["my pilot drops 4 bales at dark. you fetch. dont make me wait", "same deal. he drops 4 bales, you pick up, i get rich", "he comes in low over the glades, no lights. 4 bales. you go get them", "easy one. 4 bales, dark water, no questions", "he drops 4, you find 4. dont bring me 3"]),
         PAY => format!("you got one day to get them to skeeter. {} cash", money(v.into())),
         SPOT => pick(&["marked on your map. some may hit mud. get out and walk", "its on your map, all spread out. every one you grab, somebody may see"]),
-        NOPE => pick(&["your loss. ill ask around", "fine. more for me", "you sound like my ex wife. the second one"]),
-        DAY => pick(&["not in daylight. ask me after dark", "my planes dont go up in the sun. tonight"]),
-        RESTING => pick(&["let the swamp cool off. tomorrow night", "too hot right now. give it a night", "my pilot is drunk. tomorrow", "i call you when i got a load. not now"]),
+        NOPE => pick(&["your loss. ill ask around", "fine. more for me", "you sound like my ex wife. the second one", "ok. ill call somebody hungry", "no? in this economy?", "suit yourself. boat guys are everywhere"]),
+        DAY => pick(&["not in daylight. ask me after dark", "my planes dont go up in the sun. tonight", "sun is up. go to the beach like a normal person", "you want to do this at lunch? after dark man"]),
+        RESTING => pick(&["let the swamp cool off. tomorrow night", "too hot right now. give it a night", "my pilot is drunk. tomorrow", "i call you when i got a load. not now", "plane needs a part. tomorrow", "nothing tonight. enjoy your legal evening"]),
         // (`v`: the place.)
         GO if v == u32::from(OLD) => "thats all of them. skeeter moved tonight, old shack on the point".into(),
         GO => "thats all of them. skeeter is on the boardwalk at the swamp camp".into(),
-        WALK => pick(&["walk up slow. he dont like surprises", "dont touch his traps", "if he offers you jerky say no", "he talks to the gators. let him finish"]),
-        PAID => pick(&["skeeter counted it twice. says youre alright", "smooth. just like 82", "he paid?? damn he likes you", "last guy got a handshake. you got cash. progress", "good work. dont buy anything shiny"]),
-        LATE => pick(&["too late. load is gone. you cost me money", "i gave you a whole day. a whole day. load is gone"]),
-        OFFED => pick(&["fine. i send somebody else. lay low", "you quit on me? ok. i remember that"]),
-        GOOD => pick(&["good. keep your lights low", "atta boy", "if you see lights they aint mine", "in 84 my guys did this with a canoe"]),
-        LOST => pick(&["skeeter says you showed up empty. not good man", "no bales no money. you know how this works"]),
-        LOW => pick(&["clock is running. few hours left. move", "where is my load? you got a few hours, then its gone"]),
-        COPS => pick(&["somebody talked. cops are on you. shake them before you go near skeeter", "radio is lit up, they know. lose them first, then skeeter"]),
+        WALK => pick(&["walk up slow. he dont like surprises", "dont touch his traps", "if he offers you jerky say no", "he talks to the gators. let him finish", "he smells like smoke and fish. dont say it", "say brian sent you. say it slow"]),
+        PAID => pick(&["skeeter counted it twice. says youre alright", "smooth. just like 82", "he paid?? damn he likes you", "last guy got a handshake. you got cash. progress", "good work. dont buy anything shiny", "clean run. i almost smiled", "skeeter said nothing. thats a compliment", "thats how you do it. go take a shower"]),
+        LATE => pick(&["too late. load is gone. you cost me money", "i gave you a whole day. a whole day. load is gone", "clock ran out. so did my patience. load is gone"]),
+        OFFED => pick(&["fine. i send somebody else. lay low", "you quit on me? ok. i remember that", "ok. boat guy number two gets the call", "fine. but i already bought the gas"]),
+        GOOD => pick(&["good. keep your lights low", "atta boy", "if you see lights they aint mine", "in 84 my guys did this with a canoe", "good. no lights, no radio, no singing", "thats my guy. watch the shallows", "dont stop to fish"]),
+        LOST => pick(&["skeeter says you showed up empty. not good man", "no bales no money. you know how this works", "zero bales. my dog could bring me zero bales"]),
+        LOW => pick(&["clock is running. few hours left. move", "where is my load? you got a few hours, then its gone", "i can hear the clock from here. go"]),
+        COPS => pick(&["somebody talked. cops are on you. shake them before you go near skeeter", "radio is lit up, they know. lose them first, then skeeter", "you got company with badges. lose them, then skeeter"]),
         GANG => pick(&["kingfishers think thats their water. airboat coming your way, dont stop", "heads up, kingfisher patrol saw you load up. move"]),
         // (`v`: how many, and a hundred times the load; of before that, 4.)
         N_BALE => format!("{} of {} bales picked up", v % 100, if v >= 100 { v / 100 } else { FEW as u32 }),
@@ -274,21 +276,22 @@ fn text(kind: u8, v: u32) -> String {
         ME_OWE => "Do I owe you?".into(),
         LAB_INTRO => "its brian. i got a lab in key lento if you want to rent it".into(),
         N_RENTED => "You're renting the Acid Lab".into(),
-        LAB_YOURS => pick(&["its yours. dont burn it down", "deal. keep it quiet over there"]),
+        LAB_YOURS => pick(&["its yours. dont burn it down", "deal. keep it quiet over there", "all yours. wear a mask. im serious"]),
         LAB_BROKE => pick(&["with what money. call me when your bank has some", "your bank says no. so i say no"]),
         LAB_STRANGER => "i dont rent to just anybody. get yourself a real business first".into(),
         LAB_NOT_NOW => pick(&["not now. get out of there first then we talk", "finish up at the lab first"]),
         N_GAVE => "You gave the lab back".into(),
         LAB_GAVE => pick(&["alright. i got it from here", "fine by me. door is always open. for money"]),
-        LAB_PAID => pick(&["got the rent. good man", "rent came in. see you tomorrow", "paid on time. i like that"]),
-        LAB_LATE => pick(&["rents late man. put money in your bank", "you forget something? rent. today"]),
+        LAB_PAID => pick(&["got the rent. good man", "rent came in. see you tomorrow", "paid on time. i like that", "money landed. pleasure doing business", "rent is in. you are my favorite tenant. only tenant"]),
+        LAB_LATE => pick(&["rents late man. put money in your bank", "you forget something? rent. today", "i checked your bank. it was sad. fix it"]),
         LAB_TOOK => "you never paid me man. im taking the lab back".into(),
         LAB_BOUGHT => pick(&["you bought it huh. well its your problem now", "ok big shot. enjoy your lab"]),
         LAB_SURE => pick(&["whatever is in there stays with me. you sure", "you leave it, its all mine. upgrades too. sure about that"]),
         LAB_KEEP => pick(&["thats what i thought", "good. keep the money coming"]),
         // (`v`: what he owes.)
         LAB_OWE => format!("yeah you do. {}. put it in your bank and ill take it", money(v.into())),
-        LAB_SQUARE => pick(&["nah youre good. i take it out of your bank every day", "were square. for today"]),
+        LAB_SQUARE => pick(&["nah youre good. i take it out of your bank every day", "were square. for today", "all paid up. go make something"]),
+        CHATS => pick(&["radar was down for an hour. best hour of my week", "my pilot bought a hat. now he thinks hes a pilot", "you ever land on water by accident. my guy has. twice", "somebody asked what i do. i said logistics", "second ex wife wants the boat. she can swim for it", "watched a movie about smugglers. all wrong. good snacks", "a pelican is living in my plane. he pays no rent", "in 82 we did this with no gps and no pants", "skeeter sent me a photo of a gator. no words. just gator", "my doctor said less stress. i said less doctors", "if a man in a windbreaker says hi you dont know me", "my lawyer has a lawyer now. thats how good it is going", "quiet week. i hate a quiet week", "got a new phone. got rid of the old one. in the ocean", "you know what never goes down. the price of ice", "mechanic says the plane is unsafe. i said thats the look", "i miss pagers. nobody sent me a sticker on a pager", "skeeter wants a birthday cake. where do you even send it", "buy land. or a boat. land dont sink though", "my accountant quit. he read the books"]),
         _ => String::new(),
     }
 }
@@ -351,13 +354,15 @@ struct Kept {
 const KEEP: usize = 14;
 
 impl Kept {
-    fn say(&mut self, kind: u8, v: u32) {
+    /// Whether it shows as a bubble (shoppopup.rs).
+    fn say(&mut self, kind: u8, v: u32) -> bool {
         self.log.push((kind, v));
         if who(kind) == Who::Friend {
             self.unread += 1;
         }
         let over = self.log.len().saturating_sub(KEEP);
         self.log.drain(..over);
+        who(kind) == Who::Friend && crate::shoppopup::text("Brian", crate::shopcontacts::portrait("brian"), &text(kind, v))
     }
 
     fn lines(&self) -> Vec<String> {
@@ -478,6 +483,8 @@ struct State {
     due: Vec<(u64, u8, u32)>,
     next: u64,
     epoch: i64,
+    /// It is night by the clock he sees (with Real time on, not the mod's own).
+    seen_dark: bool,
     photo: Option<Option<PathBuf>>,
     /// He asked whether he means to give the lab back.
     asks: bool,
@@ -521,13 +528,27 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     kept: Kept { run: Run::None, rest: 0, runs: 0, loaded: 0, pay: 0, place: 0, hot: 0, gang: 0, big: false, big_pay: 0, warned: false, unread: 0, log: Vec::new() },
-    generation: 0, due: Vec::new(), next: 0, epoch: 0, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], ashore: [false; BALES], land: [None; BALES], settled: [false; BALES], size: None, afloat: [None; BALES], waves: [f32::MAX, f32::MIN], bobbed: 0, waves_at: 0, looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, groups: Vec::new(), again: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None,
+    generation: 0, due: Vec::new(), next: 0, epoch: 0, seen_dark: false, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], ashore: [false; BALES], land: [None; BALES], settled: [false; BALES], size: None, afloat: [None; BALES], waves: [f32::MAX, f32::MIN], bobbed: 0, waves_at: 0, looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, groups: Vec::new(), again: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None,
 });
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+
+/// Nothing between them that a word about nothing would get into.
+pub(crate) fn idle() -> bool {
+    let s = state();
+    s.kept.run == Run::None && s.due.is_empty() && !s.asks
+}
+
+/// He writes, of no job: the line after the last one of these, or `luck`'s.
+pub(crate) fn chats(luck: u32) {
+    let mut s = state();
+    let last = s.kept.log.iter().rev().find(|l| l.0 == CHATS).map(|l| l.1);
+    let now = crate::shop::now_ms();
+    s.later(now, 0, CHATS, last.map_or(luck % 1_000, |v| (v + 7) % 1_000));
+}
 
 pub(crate) fn save_lines() -> Vec<String> {
     state().kept.lines()
@@ -738,7 +759,7 @@ impl State {
             ME_ASK => {
                 if self.epoch < self.kept.rest {
                     self.later(now, SOON, RESTING, v);
-                } else if !night(self.epoch) {
+                } else if !self.dark() {
                     self.later(now, SOON, DAY, v);
                 } else {
                     self.tell(now, SOON);
@@ -806,15 +827,20 @@ impl State {
         None
     }
 
+    /// Dark by the mod's time or by the clock he sees.
+    fn dark(&self) -> bool {
+        self.seen_dark || night(self.epoch)
+    }
+
     /// What the clock brings.
     fn clock(&mut self, now: u64) {
         let v = self.kept.runs;
         match self.kept.run {
-            Run::None if self.epoch >= self.kept.rest && night(self.epoch) && self.due.is_empty() => {
+            Run::None if self.epoch >= self.kept.rest && self.dark() && self.due.is_empty() => {
                 self.kept.run = Run::Offered { told: false };
                 self.later(now, 0, HEY, v);
             }
-            Run::Offered { .. } if !night(self.epoch) && self.due.is_empty() => {
+            Run::Offered { .. } if !self.dark() && self.due.is_empty() => {
                 // (Another night.)
                 self.kept.run = Run::None;
             }
@@ -985,6 +1011,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
             return;
         }
         s.epoch = epoch;
+        s.seen_dark = night(crate::shopclock::raw_epoch(image));
         if s.generation != modsave::generation() {
             s.generation = modsave::generation();
             (s.taking, s.selling, s.last) = (None, None, None);
@@ -993,8 +1020,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         s.due.sort_by_key(|d| d.0);
         while s.due.first().is_some_and(|d| d.0 <= now) {
             let (_, kind, v) = s.due.remove(0);
-            s.kept.say(kind, v);
-            if matches!(kind, HEY | LATE) {
+            if !s.kept.say(kind, v) && matches!(kind, HEY | LATE) {
                 menu::status("Brian texted you. Open Messages in VC Network.");
             }
         }
@@ -1892,7 +1918,7 @@ mod tests {
 
     #[test]
     fn a_run_from_the_offer_to_the_last_bale() {
-        let mut s = State { kept: Kept::default(), generation: 0, due: Vec::new(), next: 0, epoch: 10 * 24 * HOUR + 12 * HOUR, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], ashore: [false; BALES], land: [None; BALES], settled: [false; BALES], size: None, afloat: [None; BALES], waves: [f32::MAX, f32::MIN], bobbed: 0, waves_at: 0, looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, groups: Vec::new(), again: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None };
+        let mut s = State { kept: Kept::default(), generation: 0, due: Vec::new(), next: 0, epoch: 10 * 24 * HOUR + 12 * HOUR, seen_dark: false, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], ashore: [false; BALES], land: [None; BALES], settled: [false; BALES], size: None, afloat: [None; BALES], waves: [f32::MAX, f32::MIN], bobbed: 0, waves_at: 0, looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, groups: Vec::new(), again: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None };
         // Not by day.
         s.clock(1);
         assert_eq!(s.kept.run, Run::None);
@@ -1953,7 +1979,7 @@ mod tests {
     #[test]
     fn after_five_runs_he_has_cocaine_too() {
         let k = Kept { run: Run::Offered { told: false }, runs: TRUST - 1, ..Kept::default() };
-        let mut s = State { kept: k, generation: 0, due: Vec::new(), next: 0, epoch: 10 * 24 * HOUR + 21 * HOUR, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], ashore: [false; BALES], land: [None; BALES], settled: [false; BALES], size: None, afloat: [None; BALES], waves: [f32::MAX, f32::MIN], bobbed: 0, waves_at: 0, looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, groups: Vec::new(), again: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None };
+        let mut s = State { kept: k, generation: 0, due: Vec::new(), next: 0, epoch: 10 * 24 * HOUR + 21 * HOUR, seen_dark: false, photo: None, asks: false, taking: None, selling: None, bales_at: [None; BALES], ashore: [false; BALES], land: [None; BALES], settled: [false; BALES], size: None, afloat: [None; BALES], waves: [f32::MAX, f32::MIN], bobbed: 0, waves_at: 0, looked: 0, last: None, skeeter: None, ground: None, drop_before: None, talk: None, raid: None, groups: Vec::new(), again: 0, patrol: Vec::new(), ground_since: None, look_ground: 0, said: None };
         s.sent(ME_WHAT, 1);
         s.sent(ME_BIG, 2);
         assert_eq!((s.kept.run, s.kept.big), (Run::Offered { told: true }, false));
@@ -1961,7 +1987,7 @@ mod tests {
         s.due.clear();
         s.tell(3, 1);
         assert_eq!(s.due.last().map(|d| (d.1, d.2)), Some((BIG, s.kept.big_pay)));
-        assert!((112_000..=200_000).contains(&s.kept.big_pay));
+        assert!((56_000..=100_000).contains(&s.kept.big_pay));
         s.sent(ME_BIG, 4);
         assert!(s.kept.big && s.kept.pay == s.kept.big_pay);
         (s.kept.hot, s.kept.gang) = (6, 6);

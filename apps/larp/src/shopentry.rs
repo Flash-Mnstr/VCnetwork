@@ -28,6 +28,7 @@ use crate::shoprooms::doors;
 const GET_ENTITY_COORDS: Addr = Addr(0x3c0_9d00);
 const SET_ENTITY_COORDS: Addr = Addr(0x3c1_3760);
 const SET_ENTITY_HEADING: Addr = Addr(0x3c1_3b80);
+const GET_ENTITY_HEADING: Addr = Addr(0x3c0_9ed0);
 const GET_INTERIOR_FROM_ENTITY: Addr = Addr(0x3e8_5e00);
 const GET_INTERIOR_AT_COORDS: Addr = Addr(0x3e8_5d40);
 const PIN_INTERIOR: Addr = Addr(0x3e8_e980);
@@ -288,6 +289,11 @@ pub(crate) const VICE_SEVEN_CONDO: u32 = 0x5c9c_70e7;
 
 pub(crate) const BAYSIDE: u32 = doors::BAYSIDE;
 
+/// The suite in the Y Hotel. The title's own home (shophotel.rs), so it has no
+/// way here: no door line, room or upgrades of the mod's. The key is ours, as
+/// its property's is the Vice Seven Condo's in this mod.
+pub(crate) const HOTEL: u32 = 0x504d_4807;
+
 // These properties have no inventory item. Store one h line per deed so
 // older saves with a single Belville deed continue to load unchanged.
 pub(crate) const BELVILLE: u32 = 0x504d_4801;
@@ -541,6 +547,7 @@ fn switch_of(key: u32) -> Option<crate::shopconfig::K> {
         STAR_POINT => K::SWITCH_STAR_POINT,
         SKY_LOFT => K::SWITCH_SKY_LOFT,
         PENTHOUSE => K::SWITCH_PEGASSI_PENTHOUSE,
+        HOTEL => K::SWITCH_Y_HOTEL,
         crate::shopisland::KEY => K::SWITCH_PRIVATE_ISLAND,
         _ => return None,
     })
@@ -560,6 +567,8 @@ pub(crate) fn in_settings(key: u32) -> bool {
     cfg!(test) || switch_of(key).is_none_or(|k| crate::shopconfig::int(k) != 0)
 }
 
+#[path = "shophotelway.rs"]
+mod hotel_way;
 /// Homes that someone in the story still lives in.
 #[path = "shopstory.rs"]
 pub(crate) mod story;
@@ -734,6 +743,7 @@ struct State {
     probed: Vec<usize>,
     session: (u64, [u64; 2]),
     access: doors::Access,
+    stand: doors::Stand,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -921,7 +931,7 @@ pub(crate) fn tick(image: usize, handler: usize) {
         tracing::info!("shop entry: on, {} ways in", WAYS.len());
         *guard = Some(State {
             at: Where::Outside, shots: Vec::new(), owned: vec![false; WAYS.len()], owned_at: 0, pinned: None, doors_found: false, probing: None, probed: Vec::new(),
-            session: (0, [0; 2]), access: doors::Access::default(),
+            session: (0, [0; 2]), access: doors::Access::default(), stand: doors::Stand::default(),
         });
     }
     if let Some(s) = guard.as_mut() {
@@ -1034,7 +1044,9 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             let tower_off = flat(pos, [-8.0, -950.0, 0.0, 0.0]) > 90.0;
             let had = |key: u32| crate::shoplease::bought(image, key, call(image + COUNT_WITH_ITEMID, &[u64::from(inventory), u64::from(key), 0])[0] as i64) > 0;
             let deed = had(PENTHOUSE);
-            crate::shoplease::tick(image, [flat(pos, [-470.0, 1232.0, 0.0, 0.0]) > 40.0, tower_off], deed);
+            let [hx, hy, _] = crate::shopestate::hotel::LOBBY;
+            let from_hotel = flat(pos, [hx, hy, 0.0, 0.0]);
+            crate::shoplease::tick(image, [flat(pos, [-470.0, 1232.0, 0.0, 0.0]) > 40.0, tower_off, from_hotel > crate::shopestate::hotel::AWAY], deed);
             if deed && tower_off && story::tower_here() && crate::shoplease::gives_up() {
                 if give_up_penthouse(image, inventory) {
                     larp_hle::settings::shop::status("You gave the penthouse back. You can buy or rent it under Homes.");
@@ -1061,6 +1073,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
             if crate::modsave::ready() && inventory & 0xf000_0000 == 0xc000_0000 {
                 let lives = switched_on(doors::BAYSIDE) && crate::shoplease::lives(doors::BAYSIDE);
                 crate::shopestate::tick(image, inventory, lives, flat(pos, [-470.0, 1232.0, 0.0, 0.0]));
+                crate::shopestate::hotel::tick(image, inventory, in_settings(HOTEL) && crate::shoplease::lives(HOTEL), from_hotel);
             }
             // The mod's own homes get a map blip at their door while owned
             // (the title marks the garages itself).
@@ -1090,11 +1103,19 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
         if ready {
             // (The acid lab is no way of ours: its shop has its own doors.)
             let lab = || doors::nearby(pos).filter(|&k| k == doors::ACID_LAB && crate::shopempire::acid_open());
+            // (Nor the hotel suite: its doors are his while he rents it.)
+            let suite = || doors::nearby(pos).filter(|&k| k == HOTEL && in_settings(HOTEL) && crate::shoplease::lives(HOTEL));
+            // La Casita: once he has bought it, and for whoever is still in there.
+            let casita = || doors::nearby(pos).filter(|&k| k == doors::CASITA && (crate::shoprooms::trap::owned() || crate::shoprooms::trap::in_the_rooms(pos)));
             if crate::shopempire::acid_open() {
                 doors::keypad_far(pos);
                 doors::open_shop(image, now, pos);
             }
-            s.access.tick(image, now, owner.map(|i| WAYS[i].key).or_else(lab), pos);
+            s.access.tick(image, now, owner.map(|i| WAYS[i].key).or_else(lab).or_else(suite).or_else(casita), pos);
+            if s.stand.still(pos, now) {
+                let h = f32::from_bits(call(image + GET_ENTITY_HEADING, &[me[0], me[1]])[0] as u32);
+                tracing::info!("la casita: he stands at ({:.2} {:.2} {:.2}) heading {h:.3}", pos[0], pos[1], pos[2]);
+            }
         } else {
             s.access = doors::Access::default();
         }
@@ -1207,7 +1228,8 @@ unsafe fn step(image: usize, handler: usize, s: &mut State, now: u64) {
                             s.at = Where::Entering { i, since: now, interior, from };
                         }
                     }
-                    None => crate::shopprompt::offer(Source::Door, None),
+                    // (Or the way up to the Y Hotel suite.)
+                    None => hotel_way::run(image, me, pos, now, pressed, in_vehicle),
                 }
             }
             Where::Entering { i, since, mut interior, from } => {
@@ -1480,11 +1502,11 @@ mod switch_tests {
     fn every_home_has_a_switch_of_its_own_and_only_the_finished_ones_start_on() {
         let table = crate::shopconfig::TABLE;
         let mut seen = Vec::new();
-        for key in WAYS.iter().filter(|w| is_home(w)).map(|w| w.key).chain([crate::shopisland::KEY]) {
+        for key in WAYS.iter().filter(|w| is_home(w)).map(|w| w.key).chain([crate::shopisland::KEY, HOTEL]) {
             let k = switch_of(key).expect("a home without a switch");
             assert!(!seen.contains(&(k as usize)));
             seen.push(k as usize);
-            assert_eq!(table[k as usize].default, f32::from(matches!(key, KEYS_TRAILER | BAYSIDE | PENTHOUSE)) as f64);
+            assert_eq!(table[k as usize].default, f32::from(matches!(key, KEYS_TRAILER | BAYSIDE | PENTHOUSE | HOTEL)) as f64);
         }
         assert_eq!(seen.len(), table.iter().filter(|t| t.section == "home_switches" && t.key.ends_with("_on")).count());
         for w in WAYS.iter().filter(|w| !is_home(w)) {

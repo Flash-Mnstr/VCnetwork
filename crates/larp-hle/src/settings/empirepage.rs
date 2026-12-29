@@ -40,11 +40,11 @@ fn dollars(v: i64) -> String {
 
 fn stand(o: &Op, v: &View) -> (String, Shown, [String; 3]) {
     match o.stand {
-        Stand::Theirs(false) => (String::new(), Shown::Locked(tr("Own a business first")), [tr_args("Makes {0}", &[&tr(o.product)]), String::new(), String::new()]),
+        Stand::Theirs(false) => (tr(o.sells), Shown::Locked(tr("Own a business first")), [tr_args("Makes {0}", &[&tr(o.product)]), String::new(), String::new()]),
         Stand::Theirs(true) => (
-            tr("For sale"),
+            format!("{}. {}", tr("For sale"), tr(o.sells)),
             Shown::ForSale(if shop::free() { tr("Free") } else { dollars(o.price) }),
-            [tr_args("Makes {0}", &[&tr(o.product)]), tr_args("Up to {0}, worth {1} at a buyer", &[&o.cap.to_string(), &dollars(o.most)]), String::new()],
+            [tr_args("Makes {0}", &[&tr(o.product)]), if o.most > 0 { tr_args("Up to {0}, worth {1} in Key Lento", &[&o.cap.to_string(), &dollars(o.most)]) } else { String::new() }, String::new()],
         ),
         Stand::Lesson(left) => (
             tr_args("{0} still run it", &[o.gang]),
@@ -52,11 +52,11 @@ fn stand(o: &Op, v: &View) -> (String, Shown, [String; 3]) {
             [tr("more to go"), tr("Teach them a lesson and they work for you."), String::new()],
         ),
         Stand::Runs => (
-            v.load.as_ref().map_or_else(String::new, |l| tr_args("Carrying {0}", &[l])),
+            v.load.as_ref().filter(|_| o.most > 0).map_or_else(|| tr(o.sells), |l| tr_args("Carrying {0}", &[l])),
             Shown::Runs { stock: o.stock, cap: o.cap, supplies: o.supplies, supply_cap: o.supply_cap, worth: dollars(o.worth) },
             [
                 tr_args("of {0} {1}", &[&o.cap.to_string(), &tr(o.product)]),
-                if o.supplies == 0 { tr("Out of supplies") } else { tr_args("{0} of {1} supplies", &[&o.supplies.to_string(), &o.supply_cap.to_string()]) },
+                if let Some(left) = &o.left { tr(left) } else if o.supplies == 0 { tr("Out of supplies") } else { tr_args("{0} of {1} supplies", &[&o.supplies.to_string(), &o.supply_cap.to_string()]) },
                 if let Some(now) = &o.now { tr(now) } else if o.stock >= o.cap { tr("Full. Sell some.") } else { tr_args("Makes {0} an hour", &[&((o.rate * 10.).round() / 10.).to_string()]) },
             ],
         ),
@@ -103,7 +103,7 @@ mod tests {
     use super::*;
 
     fn op(key: u32, stand: Stand) -> Op {
-        Op { key, name: "Sunrise RV Park Trailer", product: "pills", gang: "The Kingfishers", stand, price: 150_000, stock: 11, cap: 40, supplies: 24, supply_cap: 40, worth: 2_750, most: 10_000, rate: 8., now: None, note: None }
+        Op { key, name: "Sunrise RV Park Trailer", product: "pills", gang: "The Kingfishers", stand, price: 150_000, stock: 11, cap: 40, supplies: 24, supply_cap: 40, worth: 2_750, most: 10_000, rate: 8., now: None, note: None, left: None, sells: "Sells in Key Lento" }
     }
 
     /// `LARP_PHONE_PAGE_OUT=<folder>`: the acid lab to rent, and rented.
@@ -114,6 +114,8 @@ mod tests {
         let act = |label: &str, value: &str| Action { key: 77, label: label.into(), value: Some(value.into()), enabled: true, target: Target::Item, detail: None };
         for (n, o, acts) in [
             ("sale", lab(Stand::Theirs(true), "Or rent it from Brian, $5,000 a day"), vec![act("Buy", "$100,000"), act("Rent from Brian", "$5,000 a day")]),
+            ("casita", Op { name: "La Casita", product: "grams of crack", stock: 273, cap: 500, worth: 24_570, most: 0, now: Some("Tyrone is selling".into()), left: Some("12 batches, $9,936 cash".into()), sells: "Sells right at the house", ..lab(Stand::Runs, "Tyrone sells, and buyers come to you too. Brian") }, vec![act("Who sells", "Both"), act("1 batch from Juan", "$600"), act("5 batches from Juan", "$2,850"), act("10 batches from Juan", "$5,400"), act("Sell 270g wholesale", "$48,600")]),
+            ("meth", Op { name: "Cottonmouth Meth Lab", product: "g of meth", stock: 940, cap: 1_000, worth: 141_000, most: 0, now: Some("40g to pick up".into()), left: Some("Supplies for 5 batches".into()), note: None, sells: "Sells on Silk Alley and in Key Lento. Brian", ..lab(Stand::Runs, "") }, vec![act("Fill supplies", "$2,400"), act("Sell 990g wholesale", "$103,950")]),
             ("rented", lab(Stand::Runs, "Rented from Brian, $5,000 a day"), vec![act("Buy it", "$100,000"), act("Fill supplies", "$2,400"), act("Give it back to Brian", "No charge")]),
         ] {
             let for_sale = matches!(o.stand, Stand::Theirs(_));
@@ -145,7 +147,7 @@ mod tests {
         let (line, shown, _) = stand(&op(1, Stand::Lesson(20)), &v);
         assert_eq!((line.as_str(), shown), ("The Kingfishers still run it", Shown::Lesson { left: 8, of: 8 }));
         let (_, shown, words) = stand(&op(1, Stand::Theirs(true)), &v);
-        assert_eq!((shown, words[1].as_str()), (Shown::ForSale("$150,000".into()), "Up to 40, worth $10,000 at a buyer"));
+        assert_eq!((shown, words[1].as_str()), (Shown::ForSale("$150,000".into()), "Up to 40, worth $10,000 in Key Lento"));
         assert!(matches!(stand(&op(1, Stand::Theirs(false)), &v).1, Shown::Locked(_)));
     }
 }

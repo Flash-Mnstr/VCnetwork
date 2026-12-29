@@ -15,7 +15,8 @@
 //! near places whose height is known from the game. Each is looked at again
 //! in the game before anyone is made there (`good`).
 
-use super::{call, mm3, place, ray, read, spawn_allowed, staff, u64_at, unplace, GET_INTERIOR_AT_COORDS, IS_MODEL_IN_CDIMAGE, TASK_UNPIN};
+use crate::shopempire::whole;
+use super::{call, hands as things, mm3, place, ray, read, spawn_allowed, staff, u64_at, unplace, Prop, GET_INTERIOR_AT_COORDS, IS_MODEL_IN_CDIMAGE, TASK_UNPIN};
 use crate::modaddr::Addr;
 use crate::modsave::{self, field};
 use crate::shopmap::{Marker, Status, Want};
@@ -44,7 +45,8 @@ pub(super) const DEAD_OR_DYING: Addr = Addr(0x4bd_0030);
 pub(super) const IS_DEAD: Addr = Addr(0x3c0_ddb0);
 /// _IS_PED_INCAPACITATED (ped 2): down and wounded, not dead. Zero where the
 /// game has no such function.
-pub(super) const DOWN: Addr = Addr(0x4bd_0032);
+const DOWNED: Addr = Addr(0x4bd_0200);
+const KNOCKED_OUT: Addr = Addr(0x4bd_ce60);
 pub(super) const IS_RAGDOLL: Addr = Addr(0x4bd_1410);
 pub(super) const HEALTH: Addr = Addr(0x3c0_9f50);
 /// Limp or nearly dead so long is beaten, whatever the title calls it.
@@ -73,6 +75,16 @@ const HAND_CLIP: &[u8] = b"base";
 /// They turn to each other, then the hand is out so long.
 const TURN_MS: u64 = 700;
 const HAND_MS: u64 = 1_350;
+/// The buyer steps up to him so long at the most; then, into a clip, the cash
+/// is his, it is in his pocket and the bag comes out, and the bag is the
+/// buyer's, who is seen with it so long as he walks off.
+const STEP_MS: u64 = 3_500;
+const CASH_MS: u64 = 270;
+const POCKET_MS: u64 = 800;
+const BAG_MS: u64 = 310;
+const SHOWN_MS: u64 = 12_000;
+/// TASK_GO_STRAIGHT_TO_COORD (ped 2, place 2, pace and ms, ...).
+const GO_STRAIGHT: Addr = Addr(0x44c_5be0);
 /// IS_POINT_ON_ROAD (place 2) -> bool.
 const ON_ROAD: Addr = Addr(0x445_ff20);
 /// joaat rel_player_enemy, rel_player_ally, lo_criminal, loadout.
@@ -83,7 +95,6 @@ pub(super) const LOADOUT_STAGE: u64 = 0x0665_32dd;
 
 struct Drug {
     name: &'static str,
-    dot: u32,
     /// "g", " pills".
     unit: &'static str,
     /// Dollars a unit: what the street pays, and the cartel takes for the
@@ -92,22 +103,151 @@ struct Drug {
     cartel: u32,
 }
 
-const fn drug(name: &'static str, dot: u32, unit: &'static str, street: u32, cartel: u32) -> Drug {
-    Drug { name, dot, unit, street, cartel }
+const fn drug(name: &'static str, unit: &'static str, street: u32, cartel: u32) -> Drug {
+    Drug { name, unit, street, cartel }
 }
 
 /// The kinds, by the names the game has for them. New ones at the end: the
 /// save counts them by their place.
-static DRUGS: [Drug; 8] = [
-    drug("Weed", 0x6fcf5f, "g", 60, 18),
-    drug("Purple Dank", 0xa66bff, "g", 90, 27),
-    drug("Shrooms", 0xc9a27a, "g", 80, 25),
-    drug("Pills", 0xff9f5f, " pills", 75, 22),
-    drug("Acid", 0x5fe0d0, " tabs", 70, 20),
-    drug("Molly", 0xffd15f, "g", 195, 58),
-    drug("Crystal", 0x7fd4ff, "g", 255, 76),
-    drug("Cocaine", 0xf2f7f4, "g", 315, 95),
+static DRUGS: [Drug; 10] = [
+    drug("Weed", "g", 40, 18),
+    drug("Purple Dank", "g", 60, 27),
+    drug("Shrooms", "g", 55, 25),
+    drug("Pills", " pills", 50, 22),
+    drug("Acid", " tabs", 45, 20),
+    drug("Molly", "g", 120, 58),
+    drug("Crystal", "g", 155, 76),
+    drug("Cocaine", "g", 350, 165),
+    // His own, cooked at La Casita (shopcasita.rs): the cartel has none. It is
+    // counted in tenths of a gram and sold by `ROCKS` and `FAR_ROCKS`.
+    drug("Crack (La Casita)", "g", 300, 0),
+    // His own, cooked at the Cottonmouth Meth Lab (shopcook.rs): sold as the
+    // cartel's crystal is, to buyers all over the map. Its price is the lab's
+    // (`price`).
+    drug("Meth (Cottonmouth)", "g", 150, 0),
 ];
+const CRACK: usize = 8;
+const METH: usize = 9;
+
+/// Dollars a unit on the street.
+fn price(i: usize) -> u32 {
+    if i != METH {
+        return DRUGS[i].street;
+    }
+    // (With the lab's Premium product, and by the settings file.)
+    let bag = crate::business::upgrades::unit(&crate::shopempire::OPS[crate::shopempire::LAB]);
+    (bag / i64::from(crate::shopempire::METH_BAG)).clamp(0, 100_000) as u32
+}
+
+/// What crack is sold by (the owner's list, 2026-12-28): tenths of a gram, its
+/// names in the app and on the street, dollars, how many of 100 want it. At the
+/// front door. (Dearer and bigger since 2026-12-29: "the prices people pay are
+/// still too low".)
+const ROCKS: [Rock; 6] = [
+    (2, "60 piece", "a 60 piece", 60, 5), (10, "gram", "a gram", 300, 15), (17, "teenth", "a teenth", 480, 25), (35, "8-ball", "an 8 ball", 860, 30),
+    (70, "quarter", "a quarter", 1_600, 18), (140, "half ounce", "a half ounce", 3_000, 7),
+];
+/// (Never dearer by the gram than cocaine: the owner, 2026-12-29, "crack shouldnt
+/// be more expenisve than cocaine". So the prices came down some and cocaine's went up.)
+/// The same all over the map, where he brings it to them: a fifth to a third more,
+/// and what the way is worth on top (the owner, 2026-12-29: "sell crack to
+/// anyone not just the door but at higher prices").
+const FAR_ROCKS: [Rock; 5] = [
+    (17, "teenth", "a teenth", 590, 10), (35, "8-ball", "an 8 ball", 1_120, 30), (70, "quarter", "a quarter", 2_100, 32), (140, "half ounce", "a half ounce", 4_000, 18), (280, "ounce", "an ounce", 7_700, 10),
+];
+type Rock = (u32, &'static str, &'static str, u32, u32);
+
+fn rock(n: u32) -> Option<&'static Rock> {
+    ROCKS.iter().chain(&FAR_ROCKS).find(|r| r.0 == n)
+}
+
+/// About what a gram of it brings there, for the app.
+fn a_gram(all: &[Rock]) -> u32 {
+    let (pay, tenths) = all.iter().fold((0, 0), |(p, n), r| (p + r.3 * r.4, n + r.0 * r.4));
+    (pay * 10 / tenths + 5) / 10 * 10
+}
+
+/// Where he sells crack (bits): at the front door, all over the map.
+const DOOR: u8 = 1;
+const MAP: u8 = 2;
+
+/// Those who want crack come to the trap house: before its front door, where
+/// he himself stood in his log of 2026-12-28 (a meter over the ground). Its
+/// number is far off those of `SPOTS`, which the hitman jobs use too.
+const HOUSE: usize = 1_000;
+static HOUSE_SPOT: Spot = Spot { area: "La Casita", z: 6.4, at: &[[HOUSE_AT[0][0], HOUSE_AT[0][1]], [HOUSE_AT[1][0], HOUSE_AT[1][1]], [HOUSE_AT[2][0], HOUSE_AT[2][1]]] };
+/// The places there, with their ground: he himself stood on each in his logs
+/// of 2026-12-28 (`GET_ENTITY_COORDS`, a metre less). The look `good` takes at
+/// open ground refused every place before the door.
+const HOUSE_AT: [[f32; 3]; 3] = [[-2874.31, -3336.59, 6.39], [-2874.11, -3337.68, 6.35], [-2878.28, -3342.30, 6.24]];
+/// So near he must be for one to come there, and so far from him, if it can
+/// be, one is put.
+const HOUSE_NEAR: f32 = 45.0;
+const HOUSE_CLEAR: f32 = 4.0;
+/// He comes on foot: from a pavement so far off, not this near to him; asked
+/// to go there again if he has not moved for a while, and after that he waits
+/// where he is.
+const STARTS: [f32; 4] = [34.0, 26.0, 42.0, 50.0];
+const START_CLEAR: f32 = 18.0;
+const STALLS_MS: u64 = 5_000;
+/// Only after so long is one made in the open, and then so far off.
+const OPEN_AFTER_MS: u64 = 45_000;
+const OPEN_CLEAR: f32 = 38.0;
+/// The order a place is looked for, the last look, the first one, how many.
+static SEEKS: Mutex<(u64, u64, u64, u32)> = Mutex::new((0, 0, 0, 0));
+const ARRIVED: f32 = 1.2;
+/// TASK_GO_TO_COORD_ANY_MEANS (ped 2, place 2, speed, 0...) and
+/// GET_SAFE_COORD_FOR_PED (place 2, pavement, out place, flags) -> bool.
+const GO_TO: Addr = Addr(0x44c_5ef0);
+/// TASK_FOLLOW_PAVEMENT_TO_COORD (ped 2, place 2, then packed: speed and time
+/// in ms, -1 for no end; how near, and the way to look at the end, 40000 for
+/// any). Read in the code at 0x44e80a0.
+const PAVEMENT_TO: Addr = Addr(0x44c_5780);
+/// He leaves the pavement for the door this near to it, or if it leads him so
+/// far off (he sets out at up to 56 m).
+const LEAVES_PAVEMENT: f32 = 9.0;
+const LED_OFF: f32 = 85.0;
+/// He got no nearer to the door for so long: this near to it he waits where he
+/// is, else he is sent off and another comes (the owner, 2026-12-28: "a buyer
+/// got stuck walking to la casita", 69 m off).
+const LOST_MS: u64 = 20_000;
+const NEAR_DOOR: f32 = 12.0;
+const SAFE_COORD: Addr = Addr(0x4bc_e580);
+/// The icon is over his head and goes with him; right by him it is off.
+const OVER_HEAD: f32 = 1.3;
+const ICON_OFF: f32 = 5.0;
+const ICON_ON: f32 = 8.0;
+
+fn spot(i: usize) -> &'static Spot {
+    if i == HOUSE { &HOUSE_SPOT } else { &SPOTS[i] }
+}
+
+/// The most of one kind in the stash, and the least anyone wants of it.
+fn room(i: usize) -> u32 {
+    match i {
+        CRACK => CRACK_ROOM * 10,
+        METH => METH_ROOM,
+        _ => ROOM,
+    }
+}
+
+/// The most crack La Casita holds, in grams.
+pub(super) const CRACK_ROOM: u32 = ROOM / 10;
+/// The most meth of his own, in grams: five loads of the lab.
+pub(crate) const METH_ROOM: u32 = 1_000;
+
+fn least(i: usize) -> u32 {
+    if i == CRACK { ROCKS[0].0 } else { WANTS[0] }
+}
+
+/// "113g", "50 pills", "22.4g".
+fn amount(i: usize, n: u32) -> String {
+    match (i, n % 10) {
+        (CRACK, 0) => format!("{}g", n / 10),
+        (CRACK, t) => format!("{}.{t}g", n / 10),
+        _ => format!("{n}{}", DRUGS[i].unit),
+    }
+}
 const N: usize = DRUGS.len();
 
 /// The cartel's packages: by weight and by the piece (what they are called),
@@ -125,15 +265,48 @@ fn cost(i: usize, p: usize) -> u32 {
     DRUGS[i].cartel * n * (100 - off) / 100
 }
 
+/// A drug in a sentence.
+fn plain(i: usize) -> String {
+    match i {
+        CRACK => "crack".into(),
+        METH => "meth".into(),
+        _ => DRUGS[i].name.to_lowercase(),
+    }
+}
+
 /// "28g of crystal", "50 pills".
 fn some(i: usize, n: u32) -> String {
     let d = &DRUGS[i];
+    if i == CRACK {
+        let size = rock(n).map_or(String::new(), |r| format!(" ({})", r.1));
+        return format!("{} of crack{size}", amount(i, n));
+    }
     match d.unit {
-        "g" => format!("{n}g of {}", d.name.to_lowercase()),
+        "g" => format!("{n}g of {}", plain(i)),
         _ if d.name == "Pills" => format!("{n} pills"),
         u => format!("{n}{u} of {}", d.name.to_lowercase()),
     }
 }
+
+/// The most of the cartel's goods on one flight, and what all of it at once
+/// brings against the street, in percent, before an airfield's own share: like
+/// the labs' wholesale, less than one by one. Cocaine by the kilo ($140 a gram)
+/// brings about $294 at Wild Hog and $357 in the mountains.
+pub(super) const FLIES_MOST: u32 = 500;
+const AT_ONCE: i64 = 60;
+
+/// For shopflight.rs, which may not ask for this one's state: `n` units of the
+/// cartel's drug `i`, in words and in dollars.
+pub(super) fn cargo(i: usize, n: u32) -> String {
+    some(i, n)
+}
+
+pub(super) fn cargo_worth(i: usize, n: u32) -> i64 {
+    i64::from(n) * i64::from(DRUGS[i].street) * AT_ONCE / 100
+}
+
+/// How many kinds the cartel has.
+pub(super) const CARGOES: usize = CRACK;
 
 pub(super) struct Spot {
     pub(super) area: &'static str,
@@ -183,9 +356,16 @@ pub(super) static SPOTS: [Spot; 36] = [
 
 /// Never more in the stash of one kind.
 const ROOM: u32 = 5_000;
-/// Of 100 who write: police, and robbers.
-const STING: u32 = 12;
-const THIEF: u32 = 12;
+/// Of 100 who write, so many are police, and as many robbers: more, the more
+/// the deal pays ("the higher the pay the more risk", 2026-12-28).
+fn risk(pay: u32) -> u32 {
+    match pay {
+        0..2_500 => 7,
+        2_500..8_000 => 12,
+        8_000..14_000 => 16,
+        _ => 20,
+    }
+}
 /// What anyone wants at a time (the middle ones more often), and how many
 /// orders are open at once.
 const WANTS: [u32; 7] = [14, 28, 28, 57, 57, 84, 113];
@@ -193,6 +373,8 @@ const OPEN: usize = 3;
 /// In-game minutes (five real seconds each): between two orders, how long one
 /// is open, and how long the one he goes to waits.
 const NEXT: [u32; 2] = [10, 26];
+/// After one who wants a rock the next writes sooner: they pay little.
+const NEXT_ROCK: [u32; 2] = [4, 10];
 const WAITS: i64 = 150;
 const STAYS: i64 = 240;
 /// They want to meet between these distances of him, if there is a spot.
@@ -206,13 +388,39 @@ const BLIP: u32 = 0x5341_4c01;
 /// (The owner's pick, 2026-12-23.)
 const SPRITE: u32 = crate::shop::joaat(b"blip_fence_item_meth");
 
-/// The sketchy ones off the title's streets (the owner's word, 2026-12-23).
-const PEOPLE: [&str; 16] = [
-    "a_m_x_aa_junkie_mixed_mixed_low_00", "a_m_x_aa_criminalcity_casual_mixed_mid_00", "a_f_x_aa_tweaker_mixed_mixed_low_00", "a_m_x_aa_tweaker_mixed_mixed_low_00",
-    "a_m_x_aa_criminalcitycrime_casual_mixed_mid_00", "a_f_x_aa_junkie_mixed_mixed_low_00", "a_m_x_aa_vagrant_mixed_mixed_low_00", "a_m_x_aa_trailerpark_mixed_mixed_low_00",
-    "a_f_x_aa_criminalcity_mixed_mixed_mid_00", "a_m_x_aa_criminalrural_casual_mixed_mid_00", "a_m_x_aa_swampfolk_casual_mixed_low_00", "a_f_x_aa_trailerparkcity_mixed_mixed_low_00",
-    "a_m_x_aa_genpopshabby_casual_mixed_low_00", "a_f_x_aa_criminalcitycrime_mixed_mixed_mid_00", "a_m_x_aa_trailerparkcity_mixed_mixed_low_00", "a_f_x_aa_vagrant_mixed_mixed_low_00",
+/// Who comes, by what the deal is worth: the sketchy ones off the title's
+/// streets (the owner's word, 2026-12-23) only for small change; "shouldnt be
+/// so hobo looking if they are spending a lot of money" (2026-12-28).
+const SKETCHY: &[&str] = &[
+    "a_m_x_aa_junkie_mixed_mixed_low_00", "a_f_x_aa_tweaker_mixed_mixed_low_00", "a_m_x_aa_tweaker_mixed_mixed_low_00", "a_f_x_aa_junkie_mixed_mixed_low_00",
+    "a_m_x_aa_trailerpark_mixed_mixed_low_00", "a_m_x_aa_swampfolk_casual_mixed_low_00", "a_f_x_aa_trailerparkcity_mixed_mixed_low_00", "a_m_x_aa_genpopshabby_casual_mixed_low_00",
+    "a_m_x_aa_trailerparkcity_mixed_mixed_low_00", "a_m_x_aa_criminalcity_casual_mixed_mid_00",
 ];
+const REGULAR: &[&str] = &[
+    "a_m_x_aa_criminalcity_casual_mixed_mid_00", "a_f_x_aa_hiphop_nightlife_mixed_mid_00", "a_m_x_aa_criminalcitycrime_casual_mixed_mid_00", "a_f_x_aa_criminalcity_mixed_mixed_mid_00",
+    "a_m_x_aa_motorcycleclassic_casual_mixed_mid_00", "a_f_x_aa_promotergirl_nightlife_mixed_mid_00", "a_m_x_aa_criminalrural_casual_mixed_mid_00", "a_f_x_aa_criminalcitycrime_mixed_mixed_mid_00",
+];
+const WEALTHY: &[&str] = &[
+    "a_m_x_aa_yachtwear_mixed_mixed_mid_00", "a_f_x_aa_localrefined_nightlife_mixed_high_00", "a_m_m_aa_corporate_formal_mixed_high_00", "a_f_x_aa_wealthymansion_casual_mixed_mid_00",
+    "a_m_o_aa_sugardaddy_mixed_mixed_high_00", "a_f_o_aa_plasticsurgery_mixed_mixed_high_00",
+];
+
+fn people(pay: u32) -> &'static [&'static str] {
+    match pay {
+        0..2_500 => SKETCHY,
+        2_500..8_000 => REGULAR,
+        _ => WEALTHY,
+    }
+}
+
+/// A big order gets this share of the price a gram, in percent.
+fn bulk(n: u32) -> u32 {
+    match n {
+        0..84 => 100,
+        84..113 => 95,
+        _ => 90,
+    }
+}
 
 /// What an order is: an honest one, the police, a robber.
 const HONEST: u8 = 0;
@@ -240,6 +448,8 @@ struct Kept {
     stash: [u32; N],
     /// Up for sale (bits).
     on: u32,
+    /// Where he does not sell crack while it is up for sale (`DOOR`, `MAP`).
+    not: u8,
     orders: Vec<Order>,
     /// In-game time the next one writes.
     next: i64,
@@ -252,8 +462,12 @@ impl Kept {
         if *self == Kept::default() {
             return Vec::new();
         }
-        let mut v = vec![format!("alley s on {} next {} last {} deals {}", self.on, self.next, self.last_id, self.deals)];
-        v.extend((0..N).filter(|&i| self.stash[i] > 0).map(|i| format!("alley d {i} units {} # {}", self.stash[i], DRUGS[i].name)));
+        let mut v = vec![format!("alley s on {} next {} last {} deals {} not {}", self.on, self.next, self.last_id, self.deals, self.not)];
+        v.extend((0..N).filter(|&i| self.stash[i] > 0).map(|i| match i {
+            // (Whole grams too: what builds before dev261 read.)
+            CRACK => format!("alley d {i} units {} tenths {} # {}", self.stash[i] / 10, self.stash[i], DRUGS[i].name),
+            _ => format!("alley d {i} units {} # {}", self.stash[i], DRUGS[i].name),
+        }));
         v.extend(self.orders.iter().map(|o| format!("alley o {} drug {} n {} pay {} spot {} kind {} seed {} until {} going {}", o.id, o.drug, o.n, o.pay, o.spot, o.kind, o.seed, o.until, u8::from(o.going))));
         v
     }
@@ -267,10 +481,12 @@ impl Kept {
                     k.next = field(&w, "next").unwrap_or(0);
                     k.last_id = field(&w, "last").unwrap_or(0);
                     k.deals = field(&w, "deals").unwrap_or(0);
+                    k.not = field::<u8>(&w, "not").unwrap_or(0).min(2);
                 }
                 Some("d") => {
                     if let Some(i) = field::<usize>(&w, "d").filter(|&i| i < N) {
-                        k.stash[i] = field::<u32>(&w, "units").unwrap_or(0).min(100_000);
+                        let units = field::<u32>(&w, "units").unwrap_or(0).min(100_000);
+                        k.stash[i] = if i == CRACK { field::<u32>(&w, "tenths").unwrap_or(units * 10).min(1_000_000) } else { units };
                     }
                 }
                 Some("c") => {
@@ -286,7 +502,7 @@ impl Kept {
                         id: n("o").max(0) as u32, drug: n("drug").max(0) as usize, n: n("n").clamp(0, 9_999) as u32, pay: n("pay").clamp(0, 10_000_000) as u32,
                         spot: n("spot").max(0) as usize, kind: n("kind").clamp(0, 2) as u8, seed: field(&w, "seed").unwrap_or(0), until: n("until"), going: n("going") == 1,
                     };
-                    if o.drug < N && o.spot < SPOTS.len() && o.n > 0 && k.orders.len() < OPEN {
+                    if o.drug < N && (o.spot < SPOTS.len() || o.spot == HOUSE) && o.n > 0 && k.orders.len() < OPEN {
                         k.orders.push(o);
                     }
                 }
@@ -308,6 +524,19 @@ impl Kept {
 
     fn on(&self, i: usize) -> bool {
         self.on & 1 << i != 0
+    }
+
+    /// Where he sells crack now.
+    fn ways(&self) -> u8 {
+        if self.on(CRACK) { (DOOR | MAP) & !self.not } else { 0 }
+    }
+
+    /// He sells it at `way` too, or no more. Orders from there go with it.
+    fn flip(&mut self, way: u8) {
+        let ways = self.ways() ^ way;
+        self.on = self.on & !(1 << CRACK) | u32::from(ways != 0) << CRACK;
+        self.not = if ways == 0 { 0 } else { (DOOR | MAP) & !ways };
+        self.orders.retain(|o| o.drug != CRACK || o.going || ways & if o.spot == HOUSE { DOOR } else { MAP } != 0);
     }
 
     /// What is not promised to anyone yet.
@@ -336,11 +565,20 @@ struct Actor {
     entity: Entity,
     at: [f32; 4],
     phase: Phase,
+    /// Till when he carries the bag he bought.
+    bag_till: u64,
+    /// Where he walks to, if he does.
+    goes: Option<Pos>,
+    /// The nearest to it he has been, and when that was.
+    best: (f32, u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Phase {
     Waits,
+    /// On foot to the house: when he last got anywhere, where that was, and
+    /// how often he was sent.
+    Walks { since: u64, from: [f32; 2], sent: u8 },
     /// The deal is on: they turn to each other and reach out (when, step).
     Hands { at: u64, step: u8 },
     /// It changed hands: the deal is reckoned.
@@ -351,6 +589,13 @@ enum Phase {
     Gone,
     /// Robbing or arresting him, till one is down or away.
     Fights { told: u64 },
+}
+
+impl Phase {
+    /// He can be sold to, or called off.
+    fn open(self) -> bool {
+        matches!(self, Phase::Waits | Phase::Walks { .. })
+    }
 }
 
 /// An order to the cartel being paid: the drug, how much, the ticket.
@@ -379,6 +624,10 @@ struct State {
     /// The most health he was seen with in it.
     whole: i32,
     juan: Juan,
+    /// La Casita is his.
+    house: bool,
+    /// He is right by the buyer: no icon.
+    beside: bool,
 }
 
 /// The texts with the cartel's man. (Not in the save: what was ordered is.)
@@ -396,11 +645,19 @@ struct Juan {
 }
 
 const JUAN: &str = "Juan Gomez";
+/// Whoever wants some of his stash: he knows none of them.
+pub(crate) const BUYER: &str = "Unknown number";
 /// What he can text him: a drug (its place), a package of the one they are
 /// at, or another drug.
 const A_DRUG: u8 = 0;
 const A_PACK: u8 = 40;
 const OTHER: u8 = 50;
+/// What La Casita cooks from, which he brings to Tyrone (the owner, 2026-12-28
+/// 23:31 UTC): picked as a drug is, so it has a place after theirs. By the
+/// package: its words, for how many cooks, dollars. (A cook's crack brings
+/// $2,240 by Tyrone.)
+const HOUSE_SUPPLIES: usize = 30;
+pub(super) const LOADS: [(&str, u32, u32); 3] = [("1 batch, 28g", 1, 600), ("5 batches, 140g", 5, 2_850), ("10 batches, 280g", 10, 5_400)];
 const LOG: usize = 14;
 
 impl Juan {
@@ -415,7 +672,11 @@ impl Juan {
     }
 
     fn say(&mut self, who: Who, text: String) {
-        self.unread += u32::from(who == Who::Friend);
+        if who == Who::Friend {
+            self.unread += 1;
+            // (No picture of his is in the game.)
+            crate::shoppopup::text(JUAN, crate::shopcontacts::portrait("juan"), &text);
+        }
         self.log.push((who, text));
         let over = self.log.len().saturating_sub(LOG);
         self.log.drain(..over);
@@ -426,8 +687,15 @@ impl Juan {
     }
 
     fn replies(&self) -> Vec<(u8, String)> {
+        self.offers(super::trap::owned())
+    }
+
+    /// (With `house`: La Casita is his.)
+    fn offers(&self, house: bool) -> Vec<(u8, String)> {
         match self.drug {
-            None => (0..N).map(|i| (A_DRUG + i as u8, DRUGS[i].name.to_owned())).collect(),
+            Some(HOUSE_SUPPLIES) => LOADS.iter().enumerate().map(|(p, l)| (A_PACK + p as u8, format!("{}: {}", l.0, money(l.2.into())))).chain([(OTHER, "Something else".to_owned())]).collect(),
+            None if house => std::iter::once((A_DRUG + HOUSE_SUPPLIES as u8, "Supplies for La Casita".to_owned())).chain(self.offers(false)).collect(),
+            None => (0..CRACK).map(|i| (A_DRUG + i as u8, DRUGS[i].name.to_owned())).collect(),
             Some(i) => (0..PACKS.len()).map(|p| (A_PACK + p as u8, format!("{}: {}", packs(i)[p].0, money(cost(i, p).into())))).chain([(OTHER, "Something else".to_owned())]).collect(),
         }
     }
@@ -442,12 +710,12 @@ impl Juan {
         match self.drug {
             None => {
                 self.drug = Some(usize::from(reply - A_DRUG));
-                let t = self.way(&["how much", "i got that. how much you want", "ok. what size"]);
+                let t = if self.drug == Some(HOUSE_SUPPLIES) { self.way(&["for the casita. ok. how many batches", "i got everything you need. how many batches", "so you cook now. good. how many"]) } else { self.way(&["how much", "i got that. how much you want", "ok. what size", "good choice. how much", "say a number", "that i got. how heavy you want it"]) };
                 self.soon(now, 900, t);
             }
             Some(_) if reply == OTHER => {
                 self.drug = None;
-                let t = self.way(&["make up your mind", "ok what then", "fine. what you need"]);
+                let t = self.way(&["make up your mind", "ok what then", "fine. what you need", "im not a waiter. what you need", "ok. pick again. faster"]);
                 self.soon(now, 900, t);
             }
             Some(i) => self.wants = Some((i, usize::from(reply - A_PACK))),
@@ -468,7 +736,7 @@ impl Juan {
 }
 
 /// The chat's lines are of the program's life: each different one once.
-fn kept(s: String) -> &'static str {
+pub(super) fn kept(s: String) -> &'static str {
     static ALL: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
     let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(t) = all.iter().find(|t| **t == s) {
@@ -477,6 +745,41 @@ fn kept(s: String) -> &'static str {
     let t: &'static str = Box::leak(s.into_boxed_str());
     all.push(t);
     t
+}
+
+/// What he writes out of nowhere (shopchat.rs says when).
+const CHATS: [&str; 18] = [
+    "new phone. same juan. dont save the name",
+    "you hear a click on this line? me neither. ok",
+    "my cousin says you dont talk much. good",
+    "nobody saw nothing. just reminding you",
+    "its hot. product dont like hot. keep the stash cool",
+    "somebody asked about you. i said who",
+    "delete this. then delete the other one",
+    "my wife thinks i sell tile. dont ruin it",
+    "business is good. dont tell people business is good",
+    "i had soup today. good soup. thats all",
+    "a guy wanted a refund. he was funny. was",
+    "count it twice. then count who is watching",
+    "the boss says hi. thats rare. dont ask",
+    "if you see my truck its not my truck",
+    "i like you. you pay. simple",
+    "you still alive? good. for business",
+    "my dog bit a mailman. good dog. never liked paper",
+    "i dont do holidays. i do deliveries",
+];
+
+/// They are not at a drug or a package.
+pub(crate) fn idle() -> bool {
+    let s = state();
+    s.juan.drug.is_none() && s.juan.wants.is_none() && s.juan.due.is_empty()
+}
+
+/// He writes, of no deal: one that is not in the thread any more.
+pub(crate) fn chats(luck: u32) {
+    let mut s = state();
+    let at = (0..CHATS.len()).map(|i| (luck as usize + i) % CHATS.len()).find(|&i| s.juan.log.iter().all(|l| l.1 != CHATS[i])).unwrap_or(0);
+    s.juan.soon(crate::shop::now_ms(), 0, CHATS[at].into());
 }
 
 /// He sent `reply`, from the messages page.
@@ -507,8 +810,8 @@ pub(crate) fn contact(shown: bool) -> Contact {
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
-    kept: Kept { stash: [0; N], on: 0, orders: Vec::new(), next: 0, last_id: 0, deals: 0 },
-    generation: 0, epoch: 0, next: 0, page: 0, dice: 0x1234_5677, actor: None, ground: None, ground_since: None, look: 0, skip: 0, paying: None, said: None, taken: None, limp: None, whole: 1, pos: [0.0; 3], juan: Juan::new(),
+    kept: Kept { stash: [0; N], on: 0, not: 0, orders: Vec::new(), next: 0, last_id: 0, deals: 0 },
+    generation: 0, epoch: 0, next: 0, page: 0, dice: 0x1234_5677, actor: None, ground: None, ground_since: None, look: 0, skip: 0, paying: None, said: None, taken: None, limp: None, whole: 1, pos: [0.0; 3], juan: Juan::new(), house: false, beside: false,
 });
 
 fn state() -> MutexGuard<'static, State> {
@@ -516,21 +819,31 @@ fn state() -> MutexGuard<'static, State> {
 }
 
 pub(crate) fn save_lines() -> Vec<String> {
-    state().kept.lines()
+    let s = state();
+    // (What a robber holds goes with the save as his own: the fight does not.)
+    let mut kept = s.kept.clone();
+    if let Some((drug, n)) = s.taken {
+        kept.stash[drug] += n;
+    }
+    kept.lines()
 }
 
 pub(crate) fn restore(lines: &[String]) {
     let mut kept = Kept::parse(lines);
-    // (Asked at the lower prices of before: what they pay now.)
-    for o in &mut kept.orders {
-        o.pay = o.pay.max(DRUGS[o.drug].street * o.n / 10 * 10);
+    // (Asked at the lower prices of before: the least they pay now.)
+    for o in kept.orders.iter_mut().filter(|o| o.drug != CRACK) {
+        o.pay = o.pay.max(price(o.drug) * o.n * 90 / 100 * bulk(o.n) / 100 / 10 * 10);
+    }
+    for o in kept.orders.iter_mut().filter(|o| o.drug == CRACK) {
+        let all: &[Rock] = if o.spot == HOUSE { &ROCKS } else { &FAR_ROCKS };
+        o.pay = o.pay.max(all.iter().find(|r| r.0 == o.n).map_or(0, |r| if r.0 < 10 { r.3 } else { r.3 * 9 / 10 }));
     }
     let mut s = state();
     tracing::info!("alley: {:?} in the stash, {} orders", kept.stash, kept.orders.len());
     s.kept = kept;
     (s.paying, s.said, s.taken, s.ground, s.ground_since) = (None, None, None, None, None);
     s.juan = Juan { photo: s.juan.photo.take(), ..Juan::new() };
-    s.limp = None;
+    (s.limp, s.skip) = (None, 0);
     if let Some(a) = s.actor.as_mut() {
         // (Of before the load.)
         a.phase = Phase::Gone;
@@ -548,6 +861,24 @@ pub(super) fn beaten(dead: bool, down: bool, health: i32, limp_ms: u64) -> bool 
     dead || down || health <= 0 || limp_ms >= LIMP_MS
 }
 
+/// On the ground, wounded or knocked out (the title's life states 3 and 4;
+/// dead is 5 and 6). _IS_PED_INCAPACITATED, asked before, reads a flag that
+/// says neither: a robber he had looted was "away" with 50 of 150 health
+/// (2026-12-28).
+///
+/// # Safety
+/// As `call`; `e` exists.
+pub(super) unsafe fn floored(image: usize, e: Entity) -> bool {
+    // SAFETY: by contract.
+    [DOWNED, KNOCKED_OUT].iter().any(|&n| image + n != 0 && unsafe { call(image + n, &e)[0] } & 0xff != 0)
+}
+
+/// He walked away from a robber who was hurt that badly: then he had won, and
+/// what was taken is his again.
+fn won(alive: bool, health: i32, whole: i32) -> bool {
+    alive && health * 3 <= whole
+}
+
 pub(super) fn spent(health: i32, whole: i32) -> bool {
     health * 5 <= whole
 }
@@ -560,48 +891,142 @@ pub(crate) fn is_marker(key: u32) -> bool {
     key == BLIP
 }
 
-pub(crate) fn markers() -> Vec<Marker> {
-    let s = state();
-    let Some(o) = s.kept.going() else { return Vec::new() };
-    let p = points(&o)[0];
-    let at = s.ground.map_or([p[0], p[1], SPOTS[o.spot].z], |g| [g[0], g[1], g[2]]);
-    vec![Marker::new(Want { key: BLIP, at, sprite: SPRITE, label: 0 }, "Unknown number", Status::Destination)]
+/// The buyer on the map: over his head, wherever he goes, as the skull of the
+/// hitman jobs (the owner, 2026-12-28); till he is there, his place. None right
+/// by him.
+pub(crate) fn marker() -> Option<Marker> {
+    let mut s = state();
+    let o = s.kept.going()?;
+    let him = s.actor.as_ref().filter(|a| a.order.id == o.id && a.entity != [0; 2]).map(|a| [a.at[0], a.at[1], a.at[2]]);
+    s.beside = him.is_some_and(|h| (h[0] - s.pos[0]).hypot(h[1] - s.pos[1]) < if s.beside { ICON_ON } else { ICON_OFF });
+    if s.beside {
+        return None;
+    }
+    let at = match him {
+        Some(h) => [h[0], h[1], h[2] + OVER_HEAD],
+        None => {
+            let p = points(&o)[0];
+            s.ground.map_or([p[0], p[1], spot(o.spot).z], |g| [g[0], g[1], g[2]])
+        }
+    };
+    at.iter().all(|v| v.is_finite()).then(|| Marker::new(Want { key: BLIP, at, sprite: SPRITE, label: 0 }, BUYER, Status::Destination))
+}
+
+/// Where that is to be in this frame, once he is there.
+///
+/// # Safety
+/// As `call`, on a script thread.
+pub(crate) unsafe fn over_him(image: usize) -> Option<Pos> {
+    let e = STATE.try_lock().ok()?.actor.as_ref().filter(|a| a.entity != [0; 2]).map(|a| a.entity)?;
+    // SAFETY: by contract.
+    let at = unsafe {
+        if call(image + DOES_EXIST, &e)[0] & 0xff == 0 {
+            return None;
+        }
+        unplace(&call(image + GET_COORDS, &[e[0], e[1], 1]))
+    };
+    at.iter().all(|v| v.is_finite()).then(|| [at[0], at[1], at[2] + OVER_HEAD])
 }
 
 /// The points of the order's place: the one the buyer is promised at (the
 /// map shows it from the start: the icon jumped when another was taken near
 /// it, the owner, 2026-12-23), then the others, nearest to it first.
 fn points(o: &Order) -> Vec<[f32; 2]> {
-    let mut all = SPOTS[o.spot].at.to_vec();
+    let mut all = spot(o.spot).at.to_vec();
     let first = all[o.seed as usize % all.len()];
     let far = |p: &[f32; 2]| (p[0] - first[0]).hypot(p[1] - first[1]);
     all.sort_by(|a, b| far(a).total_cmp(&far(b)));
     all
 }
 
+/// Which of the trap house's places a buyer takes, with him at `me`: the first
+/// of the order's that is not right beside him, else the farthest.
+fn house_place(o: &Order, me: Pos) -> [f32; 3] {
+    let away = |p: &[f32; 3]| (p[0] - me[0]).hypot(p[1] - me[1]);
+    let from = o.seed as usize % HOUSE_AT.len();
+    let mut all = HOUSE_AT;
+    all.rotate_left(from);
+    all.iter().copied().find(|p| away(p) >= HOUSE_CLEAR).unwrap_or_else(|| all.iter().copied().max_by(|a, b| away(a).total_cmp(&away(b))).unwrap_or(all[0]))
+}
+
 fn pick<T: Copy>(all: &[T], seed: u32) -> T {
     all[seed as usize % all.len()]
+}
+
+/// What the street calls each of `DRUGS` (the owner's word, 2026-12-28).
+const STREET: [&[&str]; N] = [
+    &["that loud", "that gas", "that za", "some bud"],
+    &["that purp", "that purple", "that grape"],
+    &["them caps", "them boomers", "them shrooms"],
+    &["percs", "bars", "xans"],
+    &["lucy", "that sid", "acid"],
+    &["that molly", "that thizz", "them party rocks"],
+    &["that ice", "that glass", "them shards"],
+    &["that snow", "that blow", "that white", "that yay"],
+    &["that hard", "them rocks"],
+    &["that ice", "that glass", "them shards", "that crystal", "that tina"],
+];
+
+/// How much of it, as the street says it.
+fn street(o: &Order) -> String {
+    if let Some(r) = rock(o.n).filter(|_| o.drug == CRACK) {
+        // ("a 20 piece", and now and then what of.)
+        return if o.seed / 7 % 3 == 0 { format!("{} of {}", r.2, pick(STREET[CRACK], o.seed / 21)) } else { r.2.into() };
+    }
+    let name = pick(STREET[o.drug], o.seed / 7);
+    match DRUGS[o.drug].unit {
+        " pills" => format!("{} {name}", o.n),
+        unit => format!("{}{unit} of {name}", o.n),
+    }
 }
 
 /// What he wrote. Some of the bad ones give themselves away, some do not; and
 /// some honest ones sound odd.
 fn said(o: &Order) -> [String; 2] {
-    let what = some(o.drug, o.n);
+    let odd = o.seed % 10 < 6;
     let hello = match o.kind {
-        COP if o.seed % 10 < 6 => pick(&["hello. i would like to purchase some drugs", "is this the drug seller? asking for myself, a drug user", "how much can you bring in total. like the most ever"], o.seed / 10),
-        ROBBER if o.seed % 10 < 6 => pick(&["you roll alone right? just asking", "come by yourself. im shy", "what kind of car you got. so i can spot you"], o.seed / 10),
-        _ => pick(&["yo you the one selling on the alley?", "got your number off the alley", "hey my buddy said youre legit", "you around? need something", "is this still the number", "dont ask how i got this number"], o.seed / 10),
+        COP if odd => pick(&["hello. i would like to purchase some drugs", "is this the drug seller? asking for myself, a drug user", "how much can you bring in total. like the most ever", "greetings fellow drug person", "hi. are you selling the illegal kind"], o.seed / 10),
+        ROBBER if odd => pick(&["you roll alone right? just asking", "come by yourself. im shy", "what kind of car you got. so i can spot you", "aint nobody with you right", "how much you usually ride with. just curious"], o.seed / 10),
+        _ => pick(&[
+            "hey whats up yo", "yo you the one selling on the alley?", "got your number off the alley", "hey my buddy said youre legit", "you around?", "is this still the number",
+            "dont ask how i got this number", "yo whats good", "ayo you up", "wassup big dawg", "whats the word", "yo its me from the thing", "you still got that work?", "say bro",
+        ], o.seed / 10),
     };
-    let ask = match o.seed / 100 % 4 {
+    // (A cop who gives himself away talks by the book.)
+    let what = if o.kind == COP && odd { some(o.drug, o.n) } else { street(o) };
+    if o.spot == HOUSE {
+        // (He comes to the trap house: nothing is brought to him.)
+        let ask = match o.seed / 1_000 % 8 {
+            0 => format!("need {what}. can i pull up"),
+            1 => format!("lemme get {what}. im round the corner"),
+            2 => format!("im by the casita. {what}"),
+            3 => format!("you cooking? need {what}"),
+            4 => format!("i need {what} asap. i can walk over"),
+            5 => format!("lemme hold {what}. money in hand"),
+            6 => format!("you got {what}? ill come to you"),
+            _ => format!("tryna get {what}. dont short me"),
+        };
+        return [hello.into(), ask];
+    }
+    let ask = match o.seed / 1_000 % 10 {
         0 => format!("need {what}. i got cash"),
         1 => format!("lemme get {what}"),
         2 => format!("{what}. can you bring it to me"),
-        _ => format!("looking for {what}. ill be outside"),
+        3 => format!("looking for {what}. ill be outside"),
+        4 => format!("i need {what} asap"),
+        5 => format!("tryna cop {what}. no games"),
+        6 => format!("lemme hold {what}. money in hand"),
+        7 => format!("you got {what}? im ready now"),
+        8 => format!("slide thru with {what}"),
+        _ => format!("run me {what}. dont short me"),
     };
     [hello.into(), ask]
 }
 
 fn coming(o: &Order) -> String {
+    if o.spot == HOUSE {
+        return pick(&["bet. im outside", "say less. im out front", "ok im by the door", "cool. come out"], o.seed / 7).into();
+    }
     pick(&["bet. hurry up its hot out here", "ok im standing right here", "cool. dont be weird about it", "say less"], o.seed / 7).into()
 }
 
@@ -641,30 +1066,78 @@ impl State {
 
     /// A new one writes, if there is something for him to want.
     fn writes(&mut self, pos: Pos) -> Option<Order> {
-        let has: Vec<usize> = (0..N).filter(|&i| self.kept.on(i) && self.kept.free(i) >= WANTS[0]).collect();
+        let has: Vec<usize> = (0..N).filter(|&i| self.kept.on(i) && self.kept.free(i) >= least(i) && (i != CRACK || self.house)).collect();
         if has.is_empty() || self.kept.orders.len() >= OPEN {
             return None;
         }
         let drug = has[self.roll(has.len() as u32) as usize];
         let free = self.kept.free(drug);
+        if drug == CRACK {
+            return self.wants_rock(free, pos);
+        }
         let can: Vec<u32> = WANTS.into_iter().filter(|&n| n <= free).collect();
         let n = can[self.roll(can.len() as u32) as usize];
+        let (spot, off) = self.somewhere(pos);
+        // (A tenth up or down, and more for a long way.)
+        let pay = price(drug) * n * (90 + self.roll(21)) / 100 * (100 + bonus(off)) / 100 * bulk(n) / 100 / 10 * 10;
+        let kind = self.who(pay);
+        self.kept.last_id = self.kept.last_id % 1_000_000 + 1;
+        let seed = self.roll(1_000_000);
+        let o = Order { id: self.kept.last_id, drug, n, pay, spot, kind, seed, until: self.epoch + WAITS * 60, going: false };
+        self.kept.orders.push(o);
+        Some(o)
+    }
+
+    /// One of the nearer places where nobody waits, and how far off it is.
+    fn somewhere(&mut self, pos: Pos) -> (usize, f32) {
         let far = |i: &usize| (SPOTS[*i].at[0][0] - pos[0]).hypot(SPOTS[*i].at[0][1] - pos[1]);
         let mut near: Vec<usize> = (0..SPOTS.len()).filter(|i| far(i) > NEAREST && !self.kept.orders.iter().any(|o| o.spot == *i)).collect();
         near.sort_by(|a, b| far(a).total_cmp(&far(b)));
         let some = near.iter().filter(|i| far(i) < FARTHEST).count().clamp(3, 7);
         near.truncate(some);
         let spot = near[self.roll(near.len() as u32) as usize];
-        // (A tenth up or down, and more for a long way.)
-        let pay = DRUGS[drug].street * n * (90 + self.roll(21)) / 100 * (100 + bonus(far(&spot))) / 100 / 10 * 10;
-        let kind = match self.roll(100) {
-            r if r < STING => COP,
-            r if r < STING + THIEF => ROBBER,
+        (spot, far(&spot))
+    }
+
+    /// Who it is that pays so much.
+    fn who(&mut self, pay: u32) -> u8 {
+        let risk = risk(pay);
+        match self.roll(100) {
+            r if r < risk => COP,
+            r if r < risk * 2 => ROBBER,
             _ => HONEST,
+        }
+    }
+
+    /// One who wants crack, of which `free` is there: he comes to La Casita, or
+    /// waits somewhere on the map, as he sells it.
+    fn wants_rock(&mut self, free: u32, pos: Pos) -> Option<Order> {
+        let ways = self.kept.ways();
+        let map = ways & MAP != 0 && free >= FAR_ROCKS[0].0 && (ways & DOOR == 0 || self.roll(2) == 0);
+        if !map && ways & DOOR == 0 {
+            return None;
+        }
+        let all: &[Rock] = if map { &FAR_ROCKS } else { &ROCKS };
+        let can: Vec<_> = all.iter().filter(|r| r.0 <= free).collect();
+        let mut at = self.roll(can.iter().map(|r| r.4).sum());
+        let (n, dollars) = can.iter().find_map(|r| if at < r.4 { Some((r.0, r.3)) } else { at -= r.4; None }).unwrap_or((all[0].0, all[0].3));
+        // (A tenth up or down from a gram on.)
+        let mut pay = if n < 10 { dollars } else { dollars * (90 + self.roll(21)) / 100 / 5 * 5 };
+        let (spot, kind) = if map {
+            let (spot, off) = self.somewhere(pos);
+            pay = pay * (100 + bonus(off)) / 100 / 10 * 10;
+            (spot, self.who(pay))
+        } else {
+            // At home there is less risk; nobody pulls a gun for less than a teenth.
+            (HOUSE, match self.roll(100) {
+                0..5 => COP,
+                5..12 if n >= 17 => ROBBER,
+                _ => HONEST,
+            })
         };
         self.kept.last_id = self.kept.last_id % 1_000_000 + 1;
         let seed = self.roll(1_000_000);
-        let o = Order { id: self.kept.last_id, drug, n, pay, spot, kind, seed, until: self.epoch + WAITS * 60, going: false };
+        let o = Order { id: self.kept.last_id, drug: CRACK, n, pay, spot, kind, seed, until: self.epoch + WAITS * 60, going: false };
         self.kept.orders.push(o);
         Some(o)
     }
@@ -676,7 +1149,7 @@ impl State {
         if self.kept.next > epoch + 24 * 3_600 {
             self.kept.next = 0;
         }
-        let busy = self.actor.as_ref().is_some_and(|a| a.phase != Phase::Waits);
+        let busy = self.actor.as_ref().is_some_and(|a| !a.phase.open());
         if let Some(o) = self.kept.going().filter(|o| epoch >= o.until && !busy) {
             self.kept.orders.retain(|x| x.id != o.id);
             self.leave();
@@ -690,16 +1163,22 @@ impl State {
             let gap = NEXT[0] + self.roll(NEXT[1] - NEXT[0]);
             self.kept.next = epoch + 60 * i64::from(gap);
             if let Some(o) = self.writes(pos) {
-                tracing::info!("alley: {o:?} at {}", SPOTS[o.spot].area);
-                // (Nothing on the screen: the red count on the app is enough,
-                // the owner's word, 2026-12-23.)
+                if o.spot == HOUSE {
+                    self.kept.next = epoch + 60 * i64::from(NEXT_ROCK[0] + self.roll(NEXT_ROCK[1] - NEXT_ROCK[0]));
+                }
+                tracing::info!("alley: {o:?} at {}", spot(o.spot).area);
+                // A bubble as from anybody who texts him (the owner's word,
+                // 2026-12-28; before: only the red count on the app).
+                let [hello, ask] = said(&o);
+                let stop = if hello.ends_with('?') { "" } else { "." };
+                crate::shoppopup::text(BUYER, crate::shopcontacts::portrait("buyer"), &format!("{hello}{stop} {ask}"));
             }
         }
     }
 
     /// Whoever stands there walks off; the place is looked for anew.
     fn leave(&mut self) {
-        if let Some(a) = self.actor.as_mut().filter(|a| a.phase == Phase::Waits) {
+        if let Some(a) = self.actor.as_mut().filter(|a| a.phase.open()) {
             a.phase = Phase::WalkOff;
         }
         (self.ground, self.ground_since) = (None, None);
@@ -708,20 +1187,92 @@ impl State {
 
     /// To the buyer himself once he stands there, else to the area's first place.
     fn away(&self, o: &Order) -> String {
-        let to = self.actor.as_ref().filter(|a| a.order.id == o.id && a.entity != [0; 2]).map_or(SPOTS[o.spot].at[0], |a| [a.at[0], a.at[1]]);
+        let to = self.actor.as_ref().filter(|a| a.order.id == o.id && a.entity != [0; 2]).map_or(spot(o.spot).at[0], |a| [a.at[0], a.at[1]]);
         away((to[0] - self.pos[0]).hypot(to[1] - self.pos[1]))
+    }
+
+    /// The ways he sells crack, as the app shows them.
+    fn ways(&self) -> Vec<alleylist::Way> {
+        let on = self.kept.ways();
+        let whole = self.whole(CRACK);
+        [("Tyrone", "He sells it for you", super::trap::a_gram(), super::trap::deals()), ("Front door", "They come to La Casita", a_gram(&ROCKS), on & DOOR != 0), ("Distribute", "You bring it to buyers", a_gram(&FAR_ROCKS), on & MAP != 0)]
+            .map(|(name, what, each, on)| alleylist::Way { name, what, each, on, tag: None })
+            .into_iter()
+            .chain([whole, self.north(CRACK)])
+            .collect()
+    }
+
+    /// The meth's: to buyers, or all at once.
+    fn meth_ways(&self) -> Vec<alleylist::Way> {
+        let (tag, on) = whole::adds();
+        vec![alleylist::Way { name: "Distribute", what: "You bring it to buyers", each: price(METH), on: self.kept.on(METH), tag: None }, self.whole(METH), self.north(METH),
+            alleylist::Way { name: "Add to stock", what: "What you carry or cooked", each: price(METH), on, tag: Some(tag) }]
+    }
+
+    /// What Juan brought: to buyers, or north by plane ("be able to fly north
+    /// any drug from juan", the owner, 2026-12-29).
+    fn cartel_ways(&self, i: usize) -> Vec<alleylist::Way> {
+        let (tag, on) = super::flight::word(whole::PLACES + i, Some(self.kept.free(i).min(FLIES_MOST)).filter(|&n| n > 0).map(|n| amount(i, n)));
+        let each = super::flight::pays(cargo_worth(i, 100)) / 100;
+        vec![alleylist::Way { name: "Distribute", what: "You bring it to buyers", each: price(i), on: self.kept.on(i), tag: None },
+            alleylist::Way { name: "Fly it north", what: "Your plane, from Southpoint", each: each as u32, on, tag: Some(tag) }]
+    }
+
+    /// Pressed there: to Southpoint, or back from there. What to say.
+    fn sends_north(&mut self, i: usize) -> String {
+        use super::flight;
+        let w = whole::PLACES + i;
+        let lies = flight::waits(w);
+        if lies > 0 {
+            let n = lies.min(room(i).saturating_sub(self.kept.stash[i]));
+            self.kept.stash[i] += n;
+            flight::takes_back(n);
+            return if n == 0 { "Your stock is full. Fly it instead.".into() } else { format!("{} back in your stock.", some(i, n)) };
+        }
+        if let Some(why) = flight::refuses() {
+            return why.into();
+        }
+        let n = self.kept.free(i).min(FLIES_MOST);
+        if n == 0 {
+            return "No stock to fly.".into();
+        }
+        self.kept.stash[i] -= n;
+        flight::puts(w, n);
+        format!("{} is at Southpoint Airfield. Put your plane on the runway and load it.", some(i, n))
+    }
+
+    /// In a bag for the garage in Key Lento (shopwhole.rs).
+    fn whole(&self, i: usize) -> alleylist::Way {
+        let g = if i == CRACK { 10 } else { 1 };
+        let (tag, on, each) = whole::way(usize::from(i == METH), self.kept.free(i) / g, self.kept.stash[i] / g);
+        alleylist::Way { name: "Wholesale", what: "A bag for Key Lento", each, on, tag: Some(tag) }
+    }
+
+    /// By plane to a buyer in the north (shopflight.rs).
+    fn north(&self, i: usize) -> alleylist::Way {
+        let (tag, on, each) = whole::way_north(usize::from(i == METH), self.kept.free(i) / if i == CRACK { 10 } else { 1 });
+        alleylist::Way { name: "Fly it north", what: "Your plane, from Southpoint", each, on, tag: Some(tag) }
     }
 
     fn view(&self) -> View {
         View {
             ready: true,
-            stash: (0..N).filter(|&i| self.kept.stash[i] > 0).map(|i| alleylist::Drug {
-                at: i, name: DRUGS[i].name, dot: DRUGS[i].dot, have: format!("{}{}", self.kept.stash[i], DRUGS[i].unit), each: DRUGS[i].street, piece: DRUGS[i].unit != "g",
-                on: self.kept.on(i),
+            stash: (0..N).filter(|&i| self.kept.stash[i] > 0 || i < CRACK && super::flight::waits(whole::PLACES + i) > 0 || i == CRACK && self.house || i == METH && whole::meth_lab()).map(|i| alleylist::Drug {
+                at: i, name: DRUGS[i].name, have: amount(i, self.kept.stash[i]), each: price(i), piece: DRUGS[i].unit != "g",
+                on: self.kept.on(i) || i == CRACK && self.house && super::trap::deals(),
+                worth: if i == CRACK { u64::from(self.kept.stash[i]) * u64::from(a_gram(&ROCKS)) / 10 } else { u64::from(self.kept.stash[i]) * u64::from(price(i)) },
+                ways: match i {
+                    CRACK if self.house => self.ways(),
+                    METH if whole::meth_lab() => self.meth_ways(),
+                    // (With no airfield there is just the one way: a switch.)
+                    0..CRACK if super::hangar::owned() => self.cartel_ways(i),
+                    _ => Vec::new(),
+                },
             }).collect(),
             orders: self.kept.orders.iter().map(|o| Shown {
-                id: o.id, what: some(o.drug, o.n), dot: DRUGS[o.drug].dot, pay: o.pay, area: SPOTS[o.spot].area, away: self.away(o), going: o.going, said: said(o), coming: coming(o),
+                id: o.id, what: some(o.drug, o.n), kind: o.drug, pay: o.pay, area: spot(o.spot).area, away: self.away(o), here: o.spot == HOUSE, going: o.going, said: said(o), coming: coming(o),
             }).collect(),
+            deals: self.kept.deals,
         }
     }
 }
@@ -756,6 +1307,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         let inventory = call(image + crate::shop::INVENTORY_ID_FROM_PED, &me)[0] as u32;
         let pos = unplace(&call(image + GET_COORDS, &[me[0], me[1], 1]));
         s.pos = pos;
+        s.house = super::trap::owned();
         s.clock(pos, now);
         asked(s);
         orders(image, inventory, s, now);
@@ -771,11 +1323,31 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
 fn asked(s: &mut State) {
     match alleylist::take_ask() {
         None => {}
+        Some(Press::Switch(CRACK)) if !s.house => menu::status("Buy La Casita in Underworld first."),
         Some(Press::Switch(i)) if i < N => {
             s.kept.on ^= 1 << i;
             s.kept.tidy();
         }
         Some(Press::Switch(_)) => {}
+        // (Tyrone's own state isn't asked for under this one: he looks.)
+        Some(Press::Way(CRACK, 0)) if s.house => super::trap::flip(),
+        Some(Press::Way(CRACK, k @ 1..=2)) if s.house => s.kept.flip(if k == 1 { DOOR } else { MAP }),
+        // (Only asked for: it is done with this state free again.)
+        Some(Press::Way(CRACK, 3)) if s.house => whole::asked(0),
+        Some(Press::Way(CRACK, 4)) if s.house => whole::asked_north(0),
+        Some(Press::Way(METH, 0)) => {
+            s.kept.on ^= 1 << METH;
+            s.kept.tidy();
+        }
+        Some(Press::Way(METH, 1)) if whole::meth_lab() => whole::asked(1),
+        Some(Press::Way(METH, 2)) if whole::meth_lab() => whole::asked_north(1),
+        Some(Press::Way(METH, 3)) if whole::meth_lab() => whole::add(),
+        Some(Press::Way(i, 0)) if i < CRACK => {
+            s.kept.on ^= 1 << i;
+            s.kept.tidy();
+        }
+        Some(Press::Way(i, 1)) if i < CRACK => menu::status(s.sends_north(i)),
+        Some(Press::Way(..)) => {}
         Some(Press::Order(id, what)) => {
             let Some(at) = s.kept.orders.iter().position(|o| o.id == id) else {
                 menu::status("They found somebody else.");
@@ -787,9 +1359,9 @@ fn asked(s: &mut State) {
                     s.kept.orders[at].going = true;
                     s.kept.orders[at].until = s.epoch + STAYS * 60;
                     (s.ground, s.ground_since) = (None, None);
-                    let area = SPOTS[s.kept.orders[at].spot].area;
+                    let area = spot(s.kept.orders[at].spot).area;
                     tracing::info!("alley: on his way to {:?}", s.kept.orders[at]);
-                    menu::status(format!("The buyer is marked on your map: {area}."));
+                    menu::status(if s.kept.orders[at].spot == HOUSE { "The buyer is coming to La Casita's front door.".into() } else { format!("The buyer is marked on your map: {area}.") });
                     crate::shopmap::refresh();
                 }
                 Ask::Drop => {
@@ -820,16 +1392,29 @@ unsafe fn orders(image: usize, inventory: u32, s: &mut State, now: u64) {
         return;
     }
     let Some((i, p)) = s.juan.wants else { return };
-    let n = packs(i)[p].1;
-    if s.kept.stash[i] + n > ROOM {
+    let house = i == HOUSE_SUPPLIES;
+    let price = if house { LOADS[p].2 } else { cost(i, p) };
+    if house && super::trap::supplies() + super::trap::coming() + LOADS[p].1 > super::trap::SUPPLY_CAP {
         (s.juan.wants, s.juan.drug) = (None, None);
-        s.juan.soon(now, 900, format!("you got enough {}. sell that first", DRUGS[i].name.to_lowercase()));
+        s.juan.soon(now, 900, format!("too much for that little house. {} batches is the most. use what you got", super::trap::SUPPLY_CAP));
+    } else if !house && s.kept.stash[i] + packs(i)[p].1 > room(i) {
+        (s.juan.wants, s.juan.drug) = (None, None);
+        s.juan.soon(now, 900, format!("you got enough {}. sell that first", plain(i)));
     } else if menu::free() {
         bought(s, i, p, now);
     } else if shopmoney::idle() {
         // SAFETY: by contract.
-        match unsafe { shopmoney::start(image, inventory, Money::Charge(cost(i, p)), "the cartel") } {
-            Ok(t) => s.paying = Some((i, p, t)),
+        match unsafe { shopmoney::start(image, inventory, Money::Charge(price), if house { "Juan" } else { "the cartel" }) } {
+            // (Mostly over at once: then what he paid for is his before anything
+            // is saved.)
+            Ok(t) => match shopmoney::take(t) {
+                Some(o) if o.charged() => bought(s, i, p, now),
+                Some(o) => {
+                    tracing::info!("alley: the cartel was not paid: {}", o.why());
+                    refused(s, now);
+                }
+                None => s.paying = Some((i, p, t)),
+            },
             Err(why) => {
                 tracing::info!("alley: the cartel was not paid: {why}");
                 refused(s, now);
@@ -838,18 +1423,130 @@ unsafe fn orders(image: usize, inventory: u32, s: &mut State, now: u64) {
     }
 }
 
+/// So many of `n` bags of `each` as `room` has a place for.
+fn fits(room: u32, n: u32, each: u32) -> u32 {
+    n.min(room / each.max(1))
+}
+
+/// `n` bags of `each` grams of crack into the stock, as many as there is room
+/// for: how many; none if the stock is busy just now.
+pub(crate) fn takes_crack(n: u32, each: u32) -> Option<u32> {
+    let mut s = STATE.try_lock().ok()?;
+    let bags = fits(room(CRACK).saturating_sub(s.kept.stash[CRACK]) / 10, n, each);
+    let n = bags * each;
+    s.kept.stash[CRACK] += n * 10;
+    tracing::info!("alley: {n}g of crack from La Casita, {} now", amount(CRACK, s.kept.stash[CRACK]));
+    Some(bags)
+}
+
+/// Package `p` of supplies for La Casita, asked for on its page: paid and
+/// brought as if he had texted Juan. False if Juan has an order in hand, or is
+/// busy just now.
+pub(super) fn orders_supplies(p: usize) -> bool {
+    let Ok(mut s) = STATE.try_lock() else { return false };
+    if s.paying.is_some() || s.juan.wants.is_some() {
+        return false;
+    }
+    s.juan.wants = Some((HOUSE_SUPPLIES, p));
+    true
+}
+
+/// `n` bags of `each` grams of meth into the stock, as many as there is room
+/// for: how many, and whether it is for sale now; none if the stock is busy
+/// just now. The first of it from the stove (`fresh`) is listed at once: that
+/// is what it is for.
+pub(crate) fn takes_meth(n: u32, each: u32, fresh: bool) -> Option<(u32, bool)> {
+    let mut s = STATE.try_lock().ok()?;
+    let bags = fits(METH_ROOM.saturating_sub(s.kept.stash[METH]), n, each);
+    let n = bags * each;
+    if fresh && n > 0 && s.kept.stash[METH] == 0 {
+        s.kept.on |= 1 << METH;
+    }
+    s.kept.stash[METH] += n;
+    tracing::info!("alley: {n}g of meth from his lab, {}g now", s.kept.stash[METH]);
+    Some((bags, s.kept.on(METH)))
+}
+
+/// Grams there is room for.
+pub(crate) fn meth_room() -> u32 {
+    METH_ROOM.saturating_sub(state().kept.stash[METH])
+}
+
+pub(crate) fn meth_grams() -> u32 {
+    state().kept.stash[METH]
+}
+
+pub(crate) fn meth_worth() -> i64 {
+    i64::from(meth_grams()) * i64::from(price(METH))
+}
+
+/// What of it is not promised to a buyer, in whole grams; all there is.
+pub(crate) fn crack_free() -> u32 {
+    state().kept.free(CRACK) / 10
+}
+
+pub(crate) fn crack_grams() -> u32 {
+    state().kept.stash[CRACK] / 10
+}
+
+/// What of the meth no buyer waits for, and `n` grams of it gone wholesale.
+pub(crate) fn meth_free() -> u32 {
+    state().kept.free(METH)
+}
+
+pub(crate) fn sells_meth(n: u32) -> bool {
+    let mut s = state();
+    let ok = s.kept.free(METH) >= n;
+    if ok {
+        s.kept.stash[METH] -= n;
+    }
+    ok
+}
+
+/// Tyrone sells `n` grams of it.
+pub(crate) fn sells_crack(n: u32) -> bool {
+    let mut s = state();
+    let ok = s.kept.free(CRACK) >= n * 10;
+    if ok {
+        s.kept.stash[CRACK] -= n * 10;
+    }
+    ok
+}
+
+/// Whether he sells it himself, on Silk Alley.
+pub(super) fn crack_listed() -> bool {
+    state().kept.on(CRACK)
+}
+
+/// He sells crack himself, or no more.
+pub(super) fn list_crack(on: bool) {
+    let mut s = state();
+    if s.kept.on(CRACK) != on {
+        s.kept.on ^= 1 << CRACK;
+        s.kept.tidy();
+    }
+}
+
 fn refused(s: &mut State, now: u64) {
     (s.juan.wants, s.juan.drug) = (None, None);
-    let t = s.juan.way(&["you dont have the money in the bank. dont waste my time", "no money no product. put money in your bank"]);
+    let t = s.juan.way(&["you dont have the money in the bank. dont waste my time", "no money no product. put money in your bank", "bank says no. come back when it says yes", "i dont do credit. i dont do friends either"]);
     s.juan.soon(now, 900, t);
 }
 
 fn bought(s: &mut State, i: usize, p: usize, now: u64) {
+    if i == HOUSE_SUPPLIES {
+        super::trap::ordered(LOADS[p].1);
+        tracing::info!("alley: supplies for La Casita from Juan: {}", LOADS[p].0);
+        (s.juan.wants, s.juan.drug) = (None, None);
+        let t = s.juan.way(&["okay. ill give it to tyrone", "ok. tyrone gets it in a minute", "okay. im giving it to tyrone. tell him open the door this time", "paid. ok. ill bring it to tyrone"]);
+        s.juan.soon(now, 900, t);
+        return;
+    }
     let n = packs(i)[p].1;
     s.kept.stash[i] += n;
     tracing::info!("alley: from the cartel: {}", some(i, n));
     (s.juan.wants, s.juan.drug) = (None, None);
-    let t = s.juan.way(&["sent. itll be in your stash shortly", "sent. check your stash", "money is good. sent"]);
+    let t = s.juan.way(&["sent. itll be in your stock shortly", "sent. check your stock", "money is good. sent", "done. wash your hands after", "on its way. we never spoke", "paid. sent. easy"]);
     s.juan.soon(now, 900, t);
     s.juan.soon(now, 2_100, "anything else".into());
 }
@@ -875,7 +1572,7 @@ unsafe fn deal(image: usize, me: Entity, s: &mut State, pos: Pos, now: u64) {
     if s.said.as_ref().is_some_and(|x| now >= x.1) {
         s.said = None;
     }
-    let near = s.actor.as_ref().filter(|a| a.phase == Phase::Waits && a.entity != [0; 2]).map(|a| (a.order, (a.at[0] - pos[0]).hypot(a.at[1] - pos[1]), (a.at[2] - pos[2]).abs())).filter(|x| x.1 < TALK && x.2 < 2.5);
+    let near = s.actor.as_ref().filter(|a| a.phase.open() && a.entity != [0; 2]).map(|a| (a.order, (a.at[0] - pos[0]).hypot(a.at[1] - pos[1]), (a.at[2] - pos[2]).abs())).filter(|x| x.1 < TALK && x.2 < 2.5);
     // SAFETY: by contract, throughout.
     let (wanted, riding) = unsafe { (call(image + GET_WANTED, &me)[0] as i32, call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff != 0) };
     *BESIDE.lock().unwrap_or_else(|e| e.into_inner()) = near.and_then(|_| s.actor.as_ref()).map(|a| [a.at[0], a.at[1], a.at[2]]);
@@ -894,7 +1591,7 @@ unsafe fn deal(image: usize, me: Entity, s: &mut State, pos: Pos, now: u64) {
         return;
     }
     if s.kept.stash[o.drug] < o.n {
-        s.tell(now, format!("You don't have {what} in your stash."));
+        s.tell(now, format!("You don't have {what} in your stock."));
         return;
     }
     if let Some(a) = s.actor.as_mut() {
@@ -931,7 +1628,7 @@ unsafe fn settle(image: usize, me: Entity, s: &mut State, o: Order, now: u64) {
                 call(image + GET_WANTED, &me)[0] as i32
             };
             tracing::info!("alley: a sting: {what} gone, wanted level {level}");
-            s.tell(now, format!("It's a sting, he's a cop! You lost the {}. Run or fight!", DRUGS[o.drug].name.to_lowercase()));
+            s.tell(now, format!("It's a sting, he's a cop! You lost the {}. Run or fight!", plain(o.drug)));
             // He draws on him, as a robber does (the owner, 2026-12-23); what
             // he was handed stays lost, whoever wins.
             Phase::Turn
@@ -939,7 +1636,8 @@ unsafe fn settle(image: usize, me: Entity, s: &mut State, o: Order, now: u64) {
         ROBBER => {
             tracing::info!("alley: a robber took {what}");
             s.taken = Some((o.drug, o.n));
-            s.tell(now, format!("You're being robbed! Take him down to get your {} back.", DRUGS[o.drug].name.to_lowercase()));
+            super::gang::come(super::gang::size(o.pay), o.seed);
+            s.tell(now, format!("You're being robbed! Take down the buyer to get your {} back.", plain(o.drug)));
             Phase::Turn
         }
         _ => {
@@ -1004,9 +1702,12 @@ pub(super) unsafe fn good(image: usize, p: [f32; 2], z: f32, road: bool) -> Opti
 
 /// # Safety
 /// On the rooms' maker thread.
-pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, now: u64) {
+pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, props: &mut Vec<Prop>, now: u64) {
     let Ok(mut g) = STATE.try_lock() else { return };
     let s = &mut *g;
+    if s.actor.is_none() {
+        things::away(props, true, true, now);
+    }
     let order = s.kept.going().filter(|_| modsave::ready());
     if order.is_none() && s.actor.is_none() {
         return;
@@ -1015,11 +1716,11 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, n
     unsafe {
         let pos = unplace(&call(image + GET_COORDS, &[me[0], me[1], 1]));
         if s.actor.is_some() {
-            actor(image, me, s, order, pos, now);
+            actor(image, me, s, order, pos, props, now);
             return;
         }
         let Some(o) = order else { return };
-        let spot = &SPOTS[o.spot];
+        let spot = spot(o.spot);
         let all = points(&o);
         let c = s.ground.map_or(all[0], |g| [g[0], g[1]]);
         if (c[0] - pos[0]).hypot(c[1] - pos[1]) > MAKE_AT {
@@ -1033,6 +1734,17 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, n
                 return;
             }
             s.look = now + 600;
+            if o.spot == HOUSE {
+                if (c[0] - pos[0]).hypot(c[1] - pos[1]) > HOUSE_NEAR {
+                    return;
+                }
+                let p = house_place(&o, pos);
+                let seen = ray(image, [p[0], p[1], p[2] + 0.9], [p[0], p[1], p[2] - 0.6], 1).map(|h| h.1[2]);
+                tracing::info!("alley: a buyer comes to La Casita: {p:?}, ground seen at {seen:?}");
+                s.ground = Some(feet([p[0], p[1]], seen.unwrap_or(p[2])));
+                crate::shopmap::refresh();
+                return;
+            }
             let strict = now < since + 9_000;
             // The promised point alone at first: its ground may still load.
             let tried = if now < since + 5_000 { 1 } else { all.len() };
@@ -1043,7 +1755,7 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, n
                     tracing::warn!("alley: no open ground in {} (place {})", spot.area, o.spot);
                     s.kept.orders.retain(|x| x.id != o.id);
                     s.leave();
-                    s.tell(now, "The buyer got nervous and left. You keep your stuff.");
+                    s.tell(now, "The buyer didn't show up. You keep your stuff.");
                 }
                 return;
             };
@@ -1056,17 +1768,58 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, n
         let Some(mut at) = s.ground else { return };
         // He looks to where the other comes from.
         at[3] = (-(pos[0] - at[0])).atan2(pos[1] - at[1]).to_degrees().rem_euclid(360.0);
-        if s.skip > PEOPLE.len() || !spawn_allowed(image) {
+        let people = people(o.pay);
+        if s.skip > people.len() {
+            // Everybody was tried: the deal is off, and the next begins anew.
+            tracing::warn!("alley: nobody could be made for order {}", o.id);
+            s.skip = 0;
+            s.kept.orders.retain(|x| x.id != o.id);
+            s.leave();
+            s.tell(now, "The buyer didn't show up. You keep your stuff.");
+            return;
+        }
+        if !spawn_allowed(image) {
             return;
         }
         let first = o.seed as usize / 13 + s.skip;
-        let Some(model) = (0..PEOPLE.len()).map(|i| mm3(PEOPLE[(i + first) % PEOPLE.len()])).find(|&m| call(image + IS_MODEL_IN_CDIMAGE, &[m])[0] & 0xff != 0) else {
+        let Some(model) = (0..people.len()).map(|i| mm3(people[(i + first) % people.len()])).find(|&m| call(image + IS_MODEL_IN_CDIMAGE, &[m])[0] & 0xff != 0) else {
             tracing::warn!("alley: none of the people is in the game");
             s.skip = usize::MAX;
             return;
         };
+        // (To the house he comes on foot: the owner, 2026-12-28.)
+        let door = [at[0], at[1], at[2]];
+        // Never made in his sight (the owner, 23:24 UTC: "will the buyers pop in ?
+        // that would make it look bad"): a few places a look, till one is not
+        // seen. After long, one far off.
+        let mut from = None;
+        if o.spot == HOUSE {
+            if now < s.look {
+                return;
+            }
+            s.look = now + 250;
+            let mut seeks = SEEKS.lock().unwrap_or_else(|e| e.into_inner());
+            if seeks.0 != u64::from(o.id) || now > seeks.1 + 5_000 {
+                *seeks = (u64::from(o.id), now, now, 0);
+            }
+            seeks.1 = now;
+            let late = now > seeks.2 + OPEN_AFTER_MS;
+            from = sets_out(image, o.seed, seeks.3, door, pos, late);
+            seeks.3 = seeks.3.wrapping_add(1);
+            if from.is_none() && !(now > seeks.2 + 4_000 && super::guards::unseen(image, pos, door)) {
+                if seeks.3 == 40 {
+                    tracing::info!("alley: no place out of his sight to set out from yet");
+                }
+                return;
+            }
+            *seeks = (0, 0, 0, 0);
+        }
+        if let Some(p) = from {
+            let way = (-(door[0] - p[0])).atan2(door[1] - p[1]).to_degrees().rem_euclid(360.0);
+            at = [p[0], p[1], p[2], way];
+        }
         if let Some((task, holder)) = staff::ask(image, maker, model, at) {
-            s.actor = Some(Actor { order: o, task: Some((task, holder, now)), entity: [0; 2], at, phase: Phase::Waits });
+            s.actor = Some(Actor { order: o, task: Some((task, holder, now)), entity: [0; 2], at, phase: Phase::Waits, bag_till: u64::MAX, goes: from.map(|_| door), best: (f32::MAX, now) });
         }
     }
 }
@@ -1076,11 +1829,127 @@ fn feet(p: [f32; 2], ground: f32) -> [f32; 4] {
     [p[0], p[1], ground, 0.0]
 }
 
+/// He stands about.
+///
+/// # Safety
+/// As `call`; `e` is a ped that is there.
+unsafe fn waits(image: usize, e: Entity) {
+    // SAFETY: by contract.
+    unsafe { call(image + staff::SCENARIO_IN_PLACE, &[e[0], e[1], u64::from(crate::shop::joaat(b"dps_stand")), 0, 1, 0, u64::from((-1.0f32).to_bits()), 0]) };
+}
+
+/// Two values of four bytes in one cell, the first one low.
+fn packed(first: f32, second: u32) -> u64 {
+    u64::from(first.to_bits()) | u64::from(second) << 32
+}
+
+/// One look at him on his way to the house: what is next.
+///
+/// # Safety
+/// As `maker_tick`; he is there.
+unsafe fn walks(image: usize, a: &mut Actor, since: u64, from: [f32; 2], sent: u8, far: f32, now: u64) -> Phase {
+    let e = a.entity;
+    // SAFETY: by contract, throughout.
+    unsafe {
+        let q = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1]));
+        (a.at[0], a.at[1], a.at[2]) = (q[0], q[1], q[2]);
+        let Some(to) = a.goes else { return Phase::Waits };
+        let left = (to[0] - q[0]).hypot(to[1] - q[1]);
+        let moved = (from[0] - q[0]).hypot(from[1] - q[1]) > 0.8;
+        if left < a.best.0 - 1.0 {
+            a.best = (left, now);
+        }
+        let lost = now > a.best.1 + LOST_MS;
+        // (Not while he himself is beside him: he may be selling to him.)
+        if lost && left > NEAR_DOOR && far > 15.0 {
+            tracing::info!("alley: the buyer {} lost his way at {q:.2?}, {left:.1} m from the door; another one comes", a.order.id);
+            return Phase::WalkOff;
+        }
+        if left < ARRIVED || (left <= NEAR_DOOR && (lost || sent > 3 && !moved && now > since + STALLS_MS)) {
+            tracing::info!("alley: the buyer {} {} at {q:.2?}, {left:.1} m from the door", a.order.id, if left < ARRIVED { "is there" } else { "gets no farther and waits" });
+            call(image + CLEAR_TASKS, &[e[0], e[1], 0, 0]);
+            waits(image, e);
+            return Phase::Waits;
+        }
+        let stalls = !moved && now > since + STALLS_MS;
+        // First along the pavement, then by any way; stuck far from the door,
+        // the one and the other in turn: by any way alone he was led off.
+        if sent == 0 || stalls || (sent == 1 && !(LEAVES_PAVEMENT..LED_OFF).contains(&left)) {
+            let p = place([to[0], to[1], to[2] + 1.0]);
+            let pavement = sent == 0 || left > NEAR_DOOR && sent % 2 == 0;
+            if pavement && image + PAVEMENT_TO != 0 {
+                tracing::info!("alley: the buyer {} takes the pavement, {left:.1} m from the door", a.order.id);
+                call(image + PAVEMENT_TO, &[e[0], e[1], p[0], p[1], packed(1.0, u32::MAX), packed(0.5, 40_000f32.to_bits())]);
+            } else {
+                tracing::info!("alley: the buyer {} leaves the pavement, {left:.1} m from the door", a.order.id);
+                call(image + GO_TO, &[e[0], e[1], p[0], p[1], u64::from(1.0f32.to_bits()), 0, 0, 0, 0, 0]);
+            }
+            return Phase::Walks { since: now, from: [q[0], q[1]], sent: sent.saturating_add(1) };
+        }
+        if moved { Phase::Walks { since: now, from: [q[0], q[1]], sent: if left > NEAR_DOOR { sent } else { sent.min(2) } } } else { Phase::Walks { since, from, sent } }
+    }
+}
+
+/// Where a buyer sets out from on foot to the house's door `to`: a pavement,
+/// else any ground to walk on; only out of his sight, unless `open`, and then
+/// far off. Every look (`look`) tries one distance. The height is the ground's.
+///
+/// # Safety
+/// As `call`.
+unsafe fn sets_out(image: usize, seed: u32, look: u32, to: Pos, me: Pos, open: bool) -> Option<Pos> {
+    if image + SAFE_COORD == 0 || image + GO_TO == 0 {
+        return None;
+    }
+    #[repr(align(16))]
+    struct Out([u64; 4]);
+    {
+        {
+            let pavement = u64::from(look as usize / STARTS.len() % 2 == 0);
+            let far = STARTS[look as usize % STARTS.len()];
+            for k in 0..8 {
+                let turn = ((k + seed / 7) % 8) as f32 * std::f32::consts::FRAC_PI_4;
+                let ask = place([to[0] + turn.cos() * far, to[1] + turn.sin() * far, to[2] + 0.5]);
+                let mut out = Out([0; 4]);
+                // SAFETY: by contract; the out block is ours.
+                let at = unsafe {
+                    if call(image + SAFE_COORD, &[ask[0], ask[1], pavement, out.0.as_mut_ptr() as u64, 0])[0] & 0xff == 0 {
+                        continue;
+                    }
+                    unplace(&out.0[..2])
+                };
+                if !at.iter().all(|v| v.is_finite()) || !fair_start(at, to, me) {
+                    continue;
+                }
+                // SAFETY: by contract; rays against the map only.
+                let (ground, hidden) = unsafe {
+                    let q = place([at[0], at[1], at[2] + 0.5]);
+                    if call(image + GET_INTERIOR_AT_COORDS, &[q[0], q[1]])[0] as u32 != 0 {
+                        continue;
+                    }
+                    let Some(g) = ray(image, [at[0], at[1], at[2] + 1.2], [at[0], at[1], at[2] - 1.5], 1) else { continue };
+                    (g.1[2], super::guards::unseen(image, me, [at[0], at[1], g.1[2]]))
+                };
+                let at = [at[0], at[1], ground];
+                if hidden || open && (at[0] - me[0]).hypot(at[1] - me[1]) > OPEN_CLEAR {
+                    tracing::info!("alley: he sets out at {at:.2?} (pavement {}), {}", pavement == 1, if hidden { "out of sight" } else { "in the open" });
+                    return Some(at);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Far enough from the door to walk, not next to him, and about as high.
+fn fair_start(at: Pos, to: Pos, me: Pos) -> bool {
+    (15.0..56.0).contains(&(at[0] - to[0]).hypot(at[1] - to[1])) && (at[0] - me[0]).hypot(at[1] - me[1]) >= START_CLEAR && (at[2] - to[2]).abs() < 4.0
+}
+
 /// The one there is: made, waiting, walking off or robbing him.
 ///
 /// # Safety
 /// As `maker_tick`.
-unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, pos: Pos, now: u64) {
+unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, pos: Pos, props: &mut Vec<Prop>, now: u64) {
     let Some(a) = s.actor.as_mut() else { return };
     // SAFETY: by contract, throughout.
     unsafe {
@@ -1103,6 +1972,7 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
                 return;
             }
             a.entity = e;
+            s.skip = 0;
             call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
             // (Radians, as everything of the title's here: in degrees he was
             // turned any way at all, 2026-12-24.)
@@ -1111,7 +1981,11 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
                 call(image + native, &[e[0], e[1], v]);
             }
             call(image + FLEE_ATTRIBUTES, &[e[0], e[1], 0, 0]);
-            call(image + staff::SCENARIO_IN_PLACE, &[e[0], e[1], u64::from(crate::shop::joaat(b"dps_stand")), 0, 1, 0, u64::from((-1.0f32).to_bits()), 0]);
+            if a.goes.is_some() {
+                a.phase = Phase::Walks { since: now, from: [a.at[0], a.at[1]], sent: 0 };
+            } else {
+                waits(image, e);
+            }
             let at = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1]));
             let over = at[2] - a.at[2];
             tracing::info!("alley: the buyer stands at {at:.2?} (asked {:.2?}), {over:.2} m over the ground{}", a.at, if (0.8..1.2).contains(&over) { "" } else { ": NOT RIGHT" });
@@ -1129,12 +2003,27 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
         }
         let far = { let q = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1])); (q[0] - pos[0]).hypot(q[1] - pos[1]) };
         let mine = order.is_some_and(|o| o.id == a.order.id);
+        match a.phase {
+            // (Made before he is asked for them: that takes a moment.)
+            Phase::Waits | Phase::Walks { .. } if mine && far < 12.0 => {
+                let (o, unit) = (a.order, DRUGS[a.order.drug].unit);
+                let whole = if o.drug == CRACK { o.n / 10 } else { o.n };
+                things::ask(image, props, [a.at[0], a.at[1], a.at[2]], things::cash(o.pay), things::bag(unit != "g", whole), now);
+            }
+            Phase::Turn | Phase::Fights { .. } => things::away(props, true, true, now),
+            Phase::WalkOff | Phase::Gone => things::away(props, true, now >= a.bag_till, now),
+            _ => {}
+        }
         let gone = match a.phase {
-            Phase::Waits if !mine => {
+            Phase::Waits | Phase::Walks { .. } if !mine => {
                 a.phase = Phase::WalkOff;
                 false
             }
             Phase::Waits => far > LEAVE_AT,
+            Phase::Walks { since, from, sent } => {
+                a.phase = walks(image, a, since, from, sent, far, now);
+                far > LEAVE_AT
+            }
             // (Called off: he left, got in a car or went down.)
             Phase::Hands { .. } if !mine => {
                 a.phase = Phase::WalkOff;
@@ -1143,10 +2032,18 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
             Phase::Hands { .. } if far > 4.0 || call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff != 0 || call(image + DEAD_OR_DYING, &[me[0], me[1], 1])[0] & 0xff != 0 => {
                 tracing::info!("alley: he left before the hand-over, {far:.1} m off");
                 a.phase = Phase::Waits;
+                things::away(props, true, true, now);
+                // (He may have stepped up to him: he waits where he is now.)
+                call(image + CLEAR_TASKS, &[e[0], e[1], 0, 0]);
+                let q = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1]));
+                (a.at[0], a.at[1], a.at[2]) = (q[0], q[1], q[2]);
                 false
             }
             Phase::Hands { at, step } => {
-                a.phase = hands(image, me, e, pos, a.at, at, step, now);
+                a.phase = hands(image, me, e, pos, a.order.kind == ROBBER, props, at, step, now);
+                if a.phase == Phase::Settles {
+                    a.bag_till = now + SHOWN_MS;
+                }
                 false
             }
             Phase::Settles => false,
@@ -1177,10 +2074,10 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
             }
             Phase::Fights { told } => {
                 let dead = call(image + DEAD_OR_DYING, &[e[0], e[1], 1])[0] & 0xff != 0 || call(image + IS_DEAD, &[e[0], e[1], 0])[0] & 0xff != 0;
-                let down = image + DOWN != 0 && call(image + DOWN, &[e[0], e[1]])[0] & 0xff != 0;
                 let health = call(image + HEALTH, &[e[0], e[1]])[0] as i32;
                 let limp = call(image + IS_RAGDOLL, &[e[0], e[1]])[0] & 0xff != 0;
                 s.whole = s.whole.max(health);
+                let down = health < s.whole && floored(image, e);
                 let limp = limp || spent(health, s.whole);
                 s.limp = limp.then(|| s.limp.unwrap_or(now));
                 let limp_ms = s.limp.map_or(0, |t| now.saturating_sub(t));
@@ -1191,11 +2088,17 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
                     back(s, now);
                     return;
                 }
-                if call(image + DEAD_OR_DYING, &[me[0], me[1], 1])[0] & 0xff != 0 || far > 140.0 {
+                let alive = call(image + DEAD_OR_DYING, &[me[0], me[1], 1])[0] & 0xff == 0;
+                if !alive || far > 140.0 {
                     a.phase = Phase::Gone;
+                    if won(alive, health, s.whole) {
+                        tracing::info!("alley: he left the robber behind, health {health} of {}", s.whole);
+                        back(s, now);
+                        return;
+                    }
                     if let Some((i, n)) = s.taken.take() {
                         tracing::info!("alley: the robber got away with {} (health {health} of {}, limp {limp}, {far:.0} m off)", some(i, n), s.whole);
-                        s.tell(now, format!("He got away with your {}.", DRUGS[i].name.to_lowercase()));
+                        s.tell(now, format!("He got away with your {}.", plain(i)));
                     }
                     return;
                 }
@@ -1205,7 +2108,12 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
                 }
                 false
             }
-            Phase::Gone => far > 70.0,
+            // (At the trap house the next one waits for his place: there he is
+            // gone sooner. Never while he sees him, unless very far.)
+            Phase::Gone => far > 130.0 || far > if a.order.spot == HOUSE { 25.0 } else { 50.0 } && {
+                let q = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1]));
+                super::guards::unseen(image, pos, [q[0], q[1], q[2] - 1.0])
+            },
         };
         if gone {
             let mut h = e;
@@ -1222,26 +2130,55 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
 /// # Safety
 /// As `maker_tick`.
 #[allow(clippy::too_many_arguments)]
-unsafe fn hands(image: usize, me: Entity, e: Entity, pos: Pos, his: [f32; 4], at: u64, step: u8, now: u64) -> Phase {
+unsafe fn hands(image: usize, me: Entity, e: Entity, pos: Pos, robs: bool, props: &mut [Prop], at: u64, step: u8, now: u64) -> Phase {
     let (give, take) = (crate::shop::joaat(GIVE_DICT), crate::shop::joaat(TAKE_DICT));
     // SAFETY: by contract, throughout; the settings are ours and as long as
     // the title's scripts make them.
     unsafe {
         let has = image + ASK_DICT != 0 && image + HAS_DICT != 0 && image + PLAY_CLIP != 0;
+        let plays = |who: Entity, dict: u32| {
+            let mut b = Block(clip_block(dict, crate::shop::joaat(HAND_CLIP)));
+            call(image + PLAY_CLIP, &[who[0], who[1], b.0.as_mut_ptr() as u64]);
+        };
+        let q = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1]));
+        let v = [q[0] - pos[0], q[1] - pos[1]];
+        let apart = v[0].hypot(v[1]);
+        let d = things::looks(v);
+        let turns = |who: Entity, from: Pos, k: f32| {
+            let to = place([from[0] + d[0] * k, from[1] + d[1] * k, from[2]]);
+            call(image + TURN_TO, &[who[0], who[1], to[0], to[1], TURN_MS]);
+        };
         match step {
             0 => {
                 if has {
                     call(image + ASK_DICT, &[u64::from(give)]);
                     call(image + ASK_DICT, &[u64::from(take)]);
                 }
-                let (you, him) = (place(pos), place([his[0], his[1], his[2]]));
                 call(image + CLEAR_TASKS, &[e[0], e[1], 0, 0]);
-                call(image + TURN_TO, &[e[0], e[1], you[0], you[1], TURN_MS]);
-                call(image + TURN_TO, &[me[0], me[1], him[0], him[1], TURN_MS]);
+                turns(me, pos, 5.0);
                 Phase::Hands { at: now, step: 1 }
             }
-            1 if now < at + TURN_MS => Phase::Hands { at, step },
+            // (Not in the moment his tasks are cleared: that undoes it.)
+            1 if now < at + 120 => Phase::Hands { at, step },
             1 => {
+                if apart > things::APART + 0.1 {
+                    let k = things::APART / apart;
+                    let to = place([pos[0] + v[0] * k, pos[1] + v[1] * k, q[2]]);
+                    let pace = u64::from(1.0f32.to_bits()) | (STEP_MS << 32);
+                    call(image + GO_STRAIGHT, &[e[0], e[1], to[0], to[1], pace, 1, u64::from(40_000.0f32.to_bits()), 0, 0, 0, 0, 0]);
+                }
+                Phase::Hands { at: now, step: 2 }
+            }
+            2 if apart > things::APART + 0.1 && now < at + STEP_MS => Phase::Hands { at, step },
+            2 => {
+                call(image + CLEAR_TASKS, &[e[0], e[1], 0, 0]);
+                turns(me, pos, 5.0);
+                turns(e, q, -5.0);
+                tracing::info!("alley: he stands {apart:.2} m off after {} ms", now - at);
+                Phase::Hands { at: now, step: 3 }
+            }
+            3 if now < at + TURN_MS => Phase::Hands { at, step },
+            3 => {
                 let ready = has && [give, take].iter().all(|d| call(image + HAS_DICT, &[u64::from(*d)])[0] & 0xff != 0);
                 // (Without it the deal goes on all the same.)
                 if !ready && has && now < at + 2_500 {
@@ -1251,12 +2188,33 @@ unsafe fn hands(image: usize, me: Entity, e: Entity, pos: Pos, his: [f32; 4], at
                     tracing::warn!("alley: no hand-over: its clip did not load (calls there: {has})");
                     return Phase::Settles;
                 }
-                for (who, dict) in [(e, take), (me, give)] {
-                    let mut b = Block(clip_block(dict, crate::shop::joaat(HAND_CLIP)));
-                    call(image + PLAY_CLIP, &[who[0], who[1], b.0.as_mut_ptr() as u64]);
-                }
                 tracing::info!("alley: the hand-over, {} ms after they turned", now - at);
-                Phase::Hands { at: now, step: 2 }
+                if robs {
+                    // (A robber shows no money.)
+                    return Phase::Hands { at: now - POCKET_MS, step: 5 };
+                }
+                plays(e, give);
+                plays(me, take);
+                things::give(image, props, true, e, now);
+                Phase::Hands { at: now, step: 4 }
+            }
+            4 if now < at + CASH_MS => Phase::Hands { at, step },
+            4 => {
+                things::give(image, props, true, me, now);
+                Phase::Hands { at, step: 5 }
+            }
+            5 if now < at + POCKET_MS => Phase::Hands { at, step },
+            5 => {
+                things::away(props, true, false, now);
+                plays(me, give);
+                plays(e, take);
+                things::give(image, props, false, me, now);
+                Phase::Hands { at: now, step: 6 }
+            }
+            6 if now < at + BAG_MS => Phase::Hands { at, step },
+            6 => {
+                things::give(image, props, false, e, now);
+                Phase::Hands { at, step: 7 }
             }
             _ if now < at + HAND_MS => Phase::Hands { at, step },
             _ => {
@@ -1296,7 +2254,7 @@ fn back(s: &mut State, now: u64) {
     if let Some((i, n)) = s.taken.take() {
         s.kept.stash[i] += n;
         tracing::info!("alley: {} back from the robber", some(i, n));
-        s.tell(now, format!("You got your {} back.", DRUGS[i].name.to_lowercase()));
+        s.tell(now, format!("You got your {} back.", plain(i)));
     }
 }
 
@@ -1305,7 +2263,29 @@ mod tests {
     use super::*;
 
     fn fresh() -> State {
-        State { kept: Kept::default(), generation: 0, epoch: 1_000_000, next: 0, page: 0, dice: 77, actor: None, ground: None, ground_since: None, look: 0, skip: 0, paying: None, said: None, taken: None, limp: None, whole: 1, pos: [0.0; 3], juan: Juan::new() }
+        State { kept: Kept::default(), generation: 0, epoch: 1_000_000, next: 0, page: 0, dice: 77, actor: None, ground: None, ground_since: None, look: 0, skip: 0, paying: None, said: None, taken: None, limp: None, whole: 1, pos: [0.0; 3], juan: Juan::new(), house: true, beside: false }
+    }
+
+    #[test]
+    fn he_sets_out_some_way_off() {
+        let (door, me) = (HOUSE_AT[0], [-2868.0, -3352.0, 7.6]);
+        assert!(fair_start([-2900.0, -3336.0, 6.0], door, me));
+        // (67 m off he never came: the owner's log, 2026-12-28.)
+        assert!(!fair_start([-2877.95, -3274.82, 5.6], [-2878.28, -3342.30, 6.24], me));
+        assert!(!fair_start([-2880.0, -3336.0, 6.0], door, me) && !fair_start([-2868.0, -3360.0, 6.0], door, me) && !fair_start([-2900.0, -3336.0, 14.0], door, me));
+        assert!(Phase::Waits.open() && Phase::Walks { since: 0, from: [0.0; 2], sent: 0 }.open() && !Phase::Gone.open());
+    }
+
+    #[test]
+    fn a_buyer_at_the_house_is_not_put_on_top_of_him() {
+        for seed in 0..9 {
+            let o = Order { id: 1, drug: CRACK, n: 1, pay: 10, spot: HOUSE, kind: HONEST, seed, until: 0, going: true };
+            // At each of the places, and inside by the door.
+            for me in HOUSE_AT.iter().copied().chain([[-2871.0, -3337.7, 7.4], [-2868.0, -3352.0, 7.6]]) {
+                let p = house_place(&o, me);
+                assert!((p[0] - me[0]).hypot(p[1] - me[1]) > 3.0, "{me:?} {p:?}");
+            }
+        }
     }
 
     #[test]
@@ -1320,33 +2300,65 @@ mod tests {
 
     #[test]
     fn the_street_pays_well_over_the_cartel() {
-        for (i, d) in DRUGS.iter().enumerate() {
+        for (i, d) in DRUGS.iter().take(CRACK).enumerate() {
             assert!(!DRUGS[..i].iter().any(|x| x.name == d.name));
-            assert!(d.street > d.cartel * 3 && d.street < d.cartel * 4, "{}", d.name);
+            assert!(d.street > d.cartel * 2 && d.street < d.cartel * 3, "{}", d.name);
             let each: Vec<f64> = (0..4).map(|p| f64::from(cost(i, p)) / f64::from(packs(i)[p].1)).collect();
             assert!(each.windows(2).all(|w| w[1] < w[0]), "{}: {each:?}", d.name);
             // A quarter of the deals go wrong: it still pays.
             assert!(f64::from(d.street) * 0.75 > each[0] * 1.5);
         }
         assert_eq!((some(6, 28).as_str(), some(3, 57).as_str(), some(4, 14).as_str()), ("28g of crystal", "57 pills", "14 tabs of acid"));
-        assert_eq!((cost(6, 0), cost(7, 3)), (2_128, 80_750));
+        assert_eq!((cost(6, 0), cost(7, 3)), (2_128, 140_250));
+    }
+
+    #[test]
+    fn what_juan_brings_flies_north_at_a_profit_but_under_the_street() {
+        use super::super::flight;
+        for i in 0..CRACK {
+            let brings = flight::pays(cargo_worth(i, 1_000)) as f64 / 1_000.0;
+            // Dearer than any package; less than to buyers one by one.
+            assert!(brings > f64::from(cost(i, 0)) / f64::from(packs(i)[0].1) * 1.3, "{}: {brings}", DRUGS[i].name);
+            assert!(brings < f64::from(DRUGS[i].street), "{}: {brings}", DRUGS[i].name);
+        }
+        assert_eq!((flight::pays(cargo_worth(7, 500)), cargo(3, 500)), (147_000, "500 pills".to_owned()));
     }
 
     #[test]
     fn an_order_of_the_cartel_comes_and_is_listed_by_him() {
         let mut s = fresh();
         bought(&mut s, 6, 2, 0);
-        assert_eq!((s.kept.stash[6], s.view().stash.len(), s.kept.on(6)), (453, 1, false));
+        assert_eq!((s.kept.stash[6], s.view().stash.len(), s.kept.on(6)), (453, 2, false));
         assert!(s.writes([0.0; 3]).is_none());
         s.kept.on = 1 << 6;
         assert!(s.writes([0.0; 3]).is_some());
     }
 
     #[test]
+    fn juan_brings_supplies_to_the_house() {
+        let _alone = super::super::trap::ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = fresh();
+        s.juan.clock(0);
+        assert_eq!((s.juan.offers(false).len(), s.juan.offers(true).len()), (CRACK, CRACK + 1));
+        assert_eq!(s.juan.offers(true)[0], (A_DRUG + HOUSE_SUPPLIES as u8, "Supplies for La Casita".to_owned()));
+        assert!(A_DRUG as usize + HOUSE_SUPPLIES < A_PACK as usize && HOUSE_SUPPLIES >= N);
+        s.juan.drug = Some(HOUSE_SUPPLIES);
+        assert_eq!(s.juan.replies().len(), LOADS.len() + 1);
+        s.juan.sent(A_PACK + 1, 0);
+        assert_eq!(s.juan.wants, Some((HOUSE_SUPPLIES, 1)));
+        let (stash, before) = (s.kept.stash, super::super::trap::coming());
+        bought(&mut s, HOUSE_SUPPLIES, 1, 1_000);
+        assert_eq!((s.juan.wants, s.juan.drug, s.kept.stash, super::super::trap::coming()), (None, None, stash, before + 5));
+        s.juan.clock(3_000);
+        assert!(s.juan.log.last().is_some_and(|l| l.1.contains("tyrone")));
+        super::super::trap::unordered(5);
+    }
+
+    #[test]
     fn juan_is_asked_for_a_drug_then_for_a_size() {
         let mut s = fresh();
         s.juan.clock(0);
-        assert_eq!((s.juan.unread, s.juan.log.len(), s.juan.replies().len()), (0, 2, N));
+        assert_eq!((s.juan.unread, s.juan.log.len(), s.juan.replies().len()), (0, 2, CRACK));
         s.juan.sent(A_PACK, 0);
         assert_eq!(s.juan.log.len(), 2);
         s.juan.sent(A_DRUG + 6, 0);
@@ -1400,6 +2412,25 @@ mod tests {
     }
 
     #[test]
+    fn big_money_does_not_look_like_a_hobo() {
+        assert_eq!([people(570), people(4_340), people(8_830)], [SKETCHY, REGULAR, WEALTHY]);
+        assert!(REGULAR.iter().chain(WEALTHY).all(|m| !m.contains("_low_")));
+        assert_eq!([14, 57, 84, 113].map(bulk), [100, 100, 95, 90]);
+        // Bags: as many as there is room for.
+        assert_eq!((fits(300, 12, 28), fits(300, 3, 28), fits(27, 3, 28), fits(0, 3, 28)), (10, 3, 0, 0));
+        assert_eq!([570, 4_340, 8_830, 20_000].map(risk), [7, 12, 16, 20]);
+    }
+
+    #[test]
+    fn buyers_talk_street_and_a_careless_cop_does_not() {
+        let o = Order { id: 1, drug: 7, n: 28, pay: 1, spot: 0, kind: HONEST, seed: 0, until: 0, going: false };
+        assert_eq!(said(&o), ["hey whats up yo", "need 28g of that snow. i got cash"]);
+        assert_eq!(said(&Order { kind: COP, ..o })[1], "need 28g of cocaine. i got cash");
+        assert_eq!(street(&Order { drug: 3, n: 57, ..o }), "57 percs");
+        assert_eq!(street(&Order { drug: 4, n: 14, ..o }), "14 tabs of lucy");
+    }
+
+    #[test]
     fn orders_ask_for_what_there_is() {
         let mut s = fresh();
         assert!(s.writes([0.0; 3]).is_none());
@@ -1411,17 +2442,18 @@ mod tests {
         for _ in 0..4_000 {
             while s.writes([-1300.0, -400.0, 3.0]).is_some() {}
             assert!(!s.kept.orders.is_empty() && s.kept.orders.len() <= OPEN);
-            assert!(s.kept.orders.iter().all(|o| o.drug == 7 && WANTS.contains(&o.n) && (o.n * 315 * 89 / 100..=o.n * 347 * 5 / 4).contains(&o.pay)));
+            assert!(s.kept.orders.iter().all(|o| o.drug == 7 && WANTS.contains(&o.n) && (o.n * 350 * 80 / 100..=o.n * 385 * 5 / 4).contains(&o.pay)));
             assert!(s.kept.orders.iter().map(|o| o.n).sum::<u32>() <= 120);
             for o in &s.kept.orders {
                 kinds[usize::from(o.kind)] += 1;
-                assert!((SPOTS[o.spot].at[0][0] + 1300.0).hypot(SPOTS[o.spot].at[0][1] + 400.0) < FARTHEST);
+                assert!((spot(o.spot).at[0][0] + 1300.0).hypot(spot(o.spot).at[0][1] + 400.0) < FARTHEST);
                 assert!(said(o).iter().all(|t| !t.is_empty()) && !coming(o).is_empty());
+                assert!(said(o)[1].contains(&o.n.to_string()));
             }
             s.kept.orders.clear();
         }
         let all: u32 = kinds.iter().sum();
-        assert!((9..=15).contains(&(kinds[1] * 100 / all)) && (9..=15).contains(&(kinds[2] * 100 / all)), "{kinds:?}");
+        assert!((12..=19).contains(&(kinds[1] * 100 / all)) && (12..=19).contains(&(kinds[2] * 100 / all)), "{kinds:?}");
     }
 
     #[test]
@@ -1473,9 +2505,74 @@ mod tests {
     }
 
     #[test]
+    fn crack_goes_by_the_rock_at_the_trap_house() {
+        assert!([&ROCKS[..], &FAR_ROCKS[..]].iter().all(|a| a.iter().map(|r| r.4).sum::<u32>() == 100));
+        // More a gram on the map than at the door, more there than by Tyrone.
+        assert_eq!([super::super::trap::a_gram(), a_gram(&ROCKS), a_gram(&FAR_ROCKS)], [120, 240, 290]);
+        // Cocaine is the dearest a gram, of any size.
+        let coke = DRUGS[7].street;
+        assert!(ROCKS.iter().chain(&FAR_ROCKS).all(|r| r.3 * 10 <= coke * r.0) && DRUGS.iter().all(|d| d.street <= coke));
+        assert!(FAR_ROCKS.iter().all(|f| ROCKS.iter().filter(|r| r.0 == f.0).all(|r| f.3 * 10 >= r.3 * 12)));
+        assert_eq!([some(CRACK, 2), some(CRACK, 35), some(CRACK, 2_240)], ["0.2g of crack (60 piece)", "3.5g of crack (8-ball)", "224g of crack"].map(String::from));
+        // The whole grams of a save before dev261, and tenths since.
+        let old = Kept::parse(&["alley d 8 units 224 # Crack".into()]);
+        assert_eq!(old.stash[CRACK], 2_240);
+        let mut s = fresh();
+        s.kept.stash[CRACK] = 2_237;
+        assert_eq!((s.kept.lines()[1].as_str(), s.view().stash[0].have.as_str()), ("alley d 8 units 223 tenths 2237 # Crack (La Casita)", "223.7g"));
+        assert!(s.writes([0.0; 3]).is_none());
+        (s.kept.on, s.kept.not) = (1 << CRACK, MAP);
+        let mut kinds = [0u32; 3];
+        for _ in 0..4_000 {
+            while let Some(o) = s.writes([0.0; 3]) {
+                let r = ROCKS.iter().find(|r| r.0 == o.n).unwrap();
+                assert!(o.spot == HOUSE && o.pay * 100 >= r.3 * 85 && o.pay * 100 <= r.3 * 110 && (o.kind != ROBBER || o.n >= 17));
+                assert!(o.kind == COP || said(&o)[1].contains(r.2));
+                assert!(!points(&o).is_empty() && (o.n >= 140 || people(o.pay) == SKETCHY));
+                kinds[usize::from(o.kind)] += 1;
+            }
+            assert_eq!(Kept::parse(&s.kept.lines()), s.kept);
+            s.kept.orders.clear();
+        }
+        assert!(kinds[0] > 10_000 && kinds[1] > 100 && kinds[2] > 50, "{kinds:?}");
+        // On the map alone: dearer, at the other buyers' places.
+        s.kept.not = DOOR;
+        for _ in 0..500 {
+            while let Some(o) = s.writes([0.0; 3]) {
+                let r = FAR_ROCKS.iter().find(|r| r.0 == o.n).unwrap();
+                assert!(o.spot < SPOTS.len() && o.pay * 100 >= r.3 * 89 && o.pay * 100 <= r.3 * 138);
+                assert!(!said(&o)[1].contains("casita") && !points(&o).is_empty());
+            }
+            assert_eq!(Kept::parse(&s.kept.lines()), s.kept);
+            s.kept.orders.clear();
+        }
+        // Both; one of them off takes its orders along; both off is not for sale.
+        s.kept.not = 0;
+        while s.kept.orders.len() < OPEN || !s.kept.orders.iter().any(|o| o.spot == HOUSE) || s.kept.orders.iter().all(|o| o.spot == HOUSE) {
+            s.kept.orders.clear();
+            while s.writes([0.0; 3]).is_some() {}
+        }
+        s.kept.flip(MAP);
+        assert!(s.kept.ways() == DOOR && !s.kept.orders.is_empty() && s.kept.orders.iter().all(|o| o.spot == HOUSE));
+        s.kept.flip(DOOR);
+        assert!(s.kept.ways() == 0 && !s.kept.on(CRACK) && s.kept.orders.is_empty());
+        s.kept.flip(MAP);
+        assert_eq!((s.kept.ways(), s.kept.on(CRACK)), (MAP, true));
+        s.kept.flip(DOOR);
+        assert_eq!(s.kept.ways(), DOOR | MAP);
+        // Never more than there is.
+        s.kept.stash[CRACK] = 5;
+        while s.writes([0.0; 3]).is_some() {}
+        assert!(s.kept.orders.iter().map(|o| o.n).sum::<u32>() <= 5 && !s.kept.orders.is_empty());
+        // Far from every other place's points, before the door and not in it.
+        assert!(HOUSE_SPOT.at.iter().all(|p| p[0] < -2873.5));
+    }
+
+    #[test]
     fn down_is_beaten() {
         assert!(!beaten(false, false, 120, 0) && !beaten(false, false, 90, 1_400));
         assert!(beaten(true, false, 0, 0) && beaten(false, true, 60, 0) && beaten(false, false, 0, 0) && beaten(false, false, 60, LIMP_MS));
+        assert!(won(true, 50, 150) && !won(false, 50, 150) && !won(true, 90, 150));
         // (Of 150, as the title makes them.)
         assert!(spent(10, 150) && spent(30, 150) && !spent(31, 150) && !spent(150, 150));
     }

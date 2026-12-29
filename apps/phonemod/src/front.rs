@@ -1,5 +1,10 @@
 //! The DLL's start: settings, log, the title, the addresses, the hooks.
 
+/// For the log. A release has its number here ("1.8.0"), a build in between
+/// says which one it came after; BUILD goes up with every build given out.
+const RELEASE: &str = "1.8.0";
+const BUILD: &str = "dev288";
+
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 #[cfg(windows)]
@@ -124,7 +129,7 @@ fn init_language(dir: &Path) {
 fn run(dir: &Path) {
     init_log(dir);
     init_language(dir);
-    tracing::info!("phonemod {}: loaded", env!("CARGO_PKG_VERSION"));
+    tracing::info!("VC Network {RELEASE}, build {BUILD}: loaded");
     if std::env::var("LARP_SHOP").as_deref() != Ok("1") {
         tracing::info!("phonemod: off (LARP_SHOP is not 1)");
         return;
@@ -207,7 +212,7 @@ pub fn start(dir: &Path, data: &Path, base: usize) -> bool {
     let started = Instant::now();
     apply_settings(dir);
     init_language(dir);
-    tracing::info!("phonemod {}: loaded from {}; the title is at {base:#x}", env!("CARGO_PKG_VERSION"), dir.display());
+    tracing::info!("VC Network {RELEASE}, build {BUILD}: loaded from {}; the title is at {base:#x}", dir.display());
     if larp_core::given::var("LARP_SHOP").as_deref() != Some("1") {
         tracing::info!("phonemod: off (LARP_SHOP is not 1)");
         return true;

@@ -38,6 +38,10 @@ pub struct Op {
     pub now: Option<String>,
     /// More about whose it is: that it can be rented, or is.
     pub note: Option<String>,
+    /// Said in place of the supplies where there are none to buy.
+    pub left: Option<String>,
+    /// Where it is sold.
+    pub sells: &'static str,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

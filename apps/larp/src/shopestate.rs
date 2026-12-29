@@ -147,19 +147,19 @@ unsafe fn tidy(image: usize, tidy: bool) {
     }
 }
 
-/// Asks for the apartment's property as the story gives it.
+/// Asks for a home's property as the story gives it, by its award.
 ///
 /// # Safety
 /// As `call`, on the script thread.
-unsafe fn award(image: usize, inventory: u32) -> u64 {
+unsafe fn award(image: usize, inventory: u32, which: u32) -> u64 {
     // SAFETY: by contract; cells of our own, as the add request's (shop.rs).
     unsafe {
         if [GRANT, AWARD_IS, HAS_AWARD].iter().any(|a| image + *a == 0) {
             return 0;
         }
-        let is = call(image + AWARD_IS, &[u64::from(AWARD), 0])[0] & 0xff != 0;
-        let had = call(image + HAS_AWARD, &[u64::from(inventory), u64::from(AWARD)])[0] & 0xff != 0;
-        tracing::info!("estate: award {AWARD:08x}: known to the game {is}, had by {inventory:#x} {had}");
+        let is = call(image + AWARD_IS, &[u64::from(which), 0])[0] & 0xff != 0;
+        let had = call(image + HAS_AWARD, &[u64::from(inventory), u64::from(which)])[0] & 0xff != 0;
+        tracing::info!("estate: award {which:08x}: known to the game {is}, had by {inventory:#x} {had}");
         if !is {
             return 0;
         }
@@ -168,11 +168,15 @@ unsafe fn award(image: usize, inventory: u32) -> u64 {
         let s = shop::cells(8);
         s[0] = class.as_ptr() as u64;
         s[1] = u64::from(REASON);
-        s[2] = u64::from(AWARD) << 32;
+        s[2] = u64::from(which) << 32;
         s[3] = shop::array(0, 12, &[]) as u64;
         call(image + GRANT, &[u64::from(inventory), s.as_ptr() as u64])[0] & 0xffff_ffff
     }
 }
+
+/// The Y Hotel, the same way.
+#[path = "shophotel.rs"]
+pub(crate) mod hotel;
 
 const TRIES: u32 = 3;
 
@@ -262,18 +266,18 @@ pub(crate) fn on_the_map() -> bool {
 
 pub(crate) fn save_lines() -> Vec<String> {
     let m = RUN.lock().unwrap_or_else(|e| e.into_inner()).mark;
-    lines_of(m)
+    lines_of(m, ESTATE)
 }
 
-fn lines_of(m: Mark) -> Vec<String> {
+fn lines_of(m: Mark, estate: u32) -> Vec<String> {
     if m == Mark::default() {
         return Vec::new();
     }
-    vec![format!("estate {ESTATE:08x} {} {} {}{}", u8::from(m.ours), u8::from(m.gave), u8::from(m.left), if m.late { " late" } else { "" })]
+    vec![format!("estate {estate:08x} {} {} {}{}", u8::from(m.ours), u8::from(m.gave), u8::from(m.left), if m.late { " late" } else { "" })]
 }
 
-fn read(lines: &[String]) -> Mark {
-    let key = format!("{ESTATE:08x}");
+fn read(lines: &[String], estate: u32) -> Mark {
+    let key = format!("{estate:08x}");
     crate::modsave::tagged(lines, "estate")
         .find(|w| w.len() >= 4 && w[0] == key)
         .map_or(Mark::default(), |w| Mark { ours: w[1] == "1", gave: w[2] == "1", left: w[3] == "1", late: w.get(4) == Some(&"late") })
@@ -281,7 +285,7 @@ fn read(lines: &[String]) -> Mark {
 
 pub(crate) fn restore(lines: &[String]) {
     HOME.store(false, Ordering::Relaxed);
-    *RUN.lock().unwrap_or_else(|e| e.into_inner()) = Run::new(read(lines));
+    *RUN.lock().unwrap_or_else(|e| e.into_inner()) = Run::new(read(lines, ESTATE));
 }
 
 /// Every few seconds, with the save read.
@@ -362,8 +366,8 @@ pub(crate) unsafe fn tick(image: usize, inventory: u32, lives: bool, far: f32) {
                 r.give_tries += 1;
                 r.mark.gave = true;
                 r.request = match how {
-                    0 => award(image, inventory),
-                    1 => award(image, SHARED),
+                    0 => award(image, inventory, AWARD),
+                    1 => award(image, SHARED, AWARD),
                     _ => shop::give_property(image, inventory, PROPERTY, 0),
                 };
                 r.wait = 2;
@@ -447,7 +451,7 @@ mod tests {
         let gone = Look { lives: false, away: true, on: true, held: true, ..late };
         assert_eq!(next(ours, gone, true), Act::Off);
         assert_eq!(next(Mark { ours: false, ..ours }, Look { on: false, ..gone }, false), Act::Take);
-        assert_eq!(read(&lines_of(ours)), ours);
+        assert_eq!(read(&lines_of(ours, ESTATE), ESTATE), ours);
         // A property the story left with him is not taken.
         assert_eq!(next(Mark { ours: false, gave: false, ..ours }, Look { on: false, ..gone }, false), Act::Rest);
     }
@@ -483,8 +487,8 @@ mod tests {
     #[test]
     fn kept_with_the_save() {
         for m in [Mark::default(), OURS, Mark { left: true, ..Mark::default() }] {
-            assert_eq!(read(&lines_of(m)), m);
+            assert_eq!(read(&lines_of(m, ESTATE), ESTATE), m);
         }
-        assert_eq!(read(&["estate 12345678 1 1 0".into(), "estate".into()]), Mark::default());
+        assert_eq!(read(&["estate 12345678 1 1 0".into(), "estate".into()], ESTATE), Mark::default());
     }
 }

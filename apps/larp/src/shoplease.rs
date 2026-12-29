@@ -1,5 +1,7 @@
-//! Homes he can rent: Bayside Apartment and the Pegassi Penthouse (their pages
-//! under Homes).
+//! Homes he can rent: Bayside Apartment, the Pegassi Penthouse and the suite in
+//! the Y Hotel (their pages under Homes). The suite is only for rent (the owner,
+//! 2026-12-28): the button of its own page rents it, and its price is a game
+//! day's, paid as the day begins, with no deposit.
 //!
 //! The penthouse is bought as any home, by the title's own deed (its three
 //! garage bays come with that); here it is only rented, and given back. Rent
@@ -16,7 +18,7 @@
 //! the apartment: its door locks with it.
 
 use crate::modaddr::Addr;
-use crate::shopentry::{BAYSIDE, PENTHOUSE};
+use crate::shopentry::{BAYSIDE, HOTEL, PENTHOUSE};
 use crate::shopmoney::money;
 use larp_hle::settings::shop as menu;
 use std::sync::Mutex;
@@ -34,7 +36,8 @@ struct Place {
     key: u32,
     name: &'static str,
     price: crate::shopconfig::K,
-    /// A month's rent, in hundredths of a percent of the price.
+    /// A month's rent, in hundredths of a percent of the price (10_000: the
+    /// price is a day's rent, with no deposit, and it is not for sale).
     share: i64,
     /// In the save, before the rest of its line.
     tag: &'static str,
@@ -43,25 +46,32 @@ struct Place {
     deposit: &'static str,
 }
 
-const PLACES: [Place; 2] = [
+const PLACES: [Place; 3] = [
     Place { key: BAYSIDE, name: "Bayside Apartment", price: crate::shopconfig::K::HOME_BAYSIDE_APARTMENT, share: 58, tag: "", rent: "Bayside rent", deposit: "Bayside deposit" },
     Place { key: PENTHOUSE, name: "Pegassi Penthouse", price: crate::shopconfig::K::HOME_PEGASSI_PENTHOUSE, share: 54, tag: "pegassi", rent: "Penthouse rent", deposit: "Penthouse deposit" },
+    Place { key: HOTEL, name: "Y Hotel", price: crate::shopconfig::K::RENT_Y_HOTEL, share: ONLY_RENT, tag: "hotel", rent: "Y Hotel rent", deposit: "Y Hotel deposit" },
 ];
 const TOWER: usize = 1;
+const ONLY_RENT: i64 = 10_000;
 
 fn row(place: usize, what: u32) -> u32 {
     ROWS | (place as u32) << 4 | what
 }
 
-/// The place and what is to be done, by the key pressed (Bayside's own page: 0,
-/// it is bought).
+/// The place and what is to be done, by the key pressed (the page of Bayside or
+/// the hotel itself: 0, it is bought or, the hotel, rented).
 fn meant(key: u32) -> Option<(usize, u32)> {
-    if key == BAYSIDE {
-        return Some((0, 0));
+    if is_page(key) {
+        return PLACES.iter().position(|p| p.key == key).map(|i| (i, if PLACES[i].share == ONLY_RENT { RENT } else { 0 }));
     }
     let place = (key >> 4 & 0xf) as usize;
     (is_ours(key) && place < PLACES.len()).then_some((place, key & 0xf))
 }
+/// A home whose own page is a button of ours (the penthouse's is the shop's).
+pub(crate) fn is_page(key: u32) -> bool {
+    matches!(key, BAYSIDE | HOTEL)
+}
+
 /// Days paid at a press ahead of time, and the most of them.
 const WEEK: i64 = 7;
 const MOST_AHEAD: i64 = 28;
@@ -92,13 +102,13 @@ struct State {
     sure: Option<(u32, Instant)>,
 }
 
-static STATE: Mutex<[State; 2]> = Mutex::new([State { hold: Hold::Not, today: 0, sure: None }; 2]);
-static AWAY: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+static STATE: Mutex<[State; 3]> = Mutex::new([State { hold: Hold::Not, today: 0, sure: None }; 3]);
+static AWAY: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
 /// The penthouse is his by the title's deed; it is to be taken back.
 static DEED: AtomicBool = AtomicBool::new(false);
 static GIVES_UP: AtomicBool = AtomicBool::new(false);
 
-fn state() -> std::sync::MutexGuard<'static, [State; 2]> {
+fn state() -> std::sync::MutexGuard<'static, [State; 3]> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -109,6 +119,11 @@ fn price(p: &Place) -> i64 {
 /// A month's rent at a price, to the next $50.
 fn month(p: &Place, price: i64) -> i64 {
     (price * p.share / 10_000 + 25) / 50 * 50
+}
+
+/// A day's rent.
+fn a_day(p: &Place, price: i64, deposit: i64) -> i64 {
+    if p.share == ONLY_RENT { price } else { deposit / MONTH }
 }
 
 /// What he pays to buy at a price (less while homes are at the test price).
@@ -150,7 +165,10 @@ unsafe fn lent(image: usize) -> bool {
 /// As `lent`.
 pub(crate) unsafe fn bought(image: usize, key: u32, count: i64) -> i64 {
     // SAFETY: by contract.
-    if key == PENTHOUSE && count > 0 { his_own(count, unsafe { lent(image) }) } else { count }
+    if key == PENTHOUSE && count > 0 { his_own(count, unsafe { lent(image) }) }
+    // (The condo is sold as the hotel's property: not the one we gave with the suite.)
+    else if key == crate::shopentry::VICE_SEVEN_CONDO { his_own(count, crate::shopestate::hotel::gave()) }
+    else { count }
 }
 
 fn his_own(count: i64, lent: bool) -> i64 {
@@ -208,7 +226,7 @@ pub(crate) fn tower_gone() {
     if s.today == 0 {
         return;
     }
-    let returned = back(s.hold, day.min(s.today));
+    let returned = back(&PLACES[TOWER], s.hold, price(&PLACES[TOWER]), day.min(s.today));
     tracing::info!("lease: the penthouse isn't let without The World Is Yours: {} back", money(returned));
     crate::shopbank::put(returned, "Deposit back");
     s.hold = Hold::Not;
@@ -236,7 +254,7 @@ pub(crate) fn dress(live: &mut Vec<(u32, menu::Live)>) {
     }
     let p = &PLACES[TOWER];
     let mut lines = match s.hold {
-        Hold::Rented { day, deposit, owed } => rented(&s, day, deposit, owed),
+        Hold::Rented { day, deposit, owed } => rented(p, &s, day, deposit, owed),
         _ => {
             let rent = month(p, price(p));
             vec![format!("Rent: {} a month.", money(rent)), format!("Deposit to rent: {}.", money(rent))]
@@ -253,9 +271,12 @@ pub(crate) fn dress(live: &mut Vec<(u32, menu::Live)>) {
     live[at].1.lines.splice(0..0, lines);
 }
 
-fn rented(s: &State, day: i64, deposit: i64, owed: i64) -> Vec<String> {
+fn rented(p: &Place, s: &State, day: i64, deposit: i64, owed: i64) -> Vec<String> {
     let ahead = (day - s.today).max(0);
-    let mut lines = vec![format!("Rent each day: {}.", money(deposit / MONTH)), format!("Your deposit: {}.", money(deposit))];
+    let mut lines = vec![format!("Rent each day: {}.", money(a_day(p, price(p), deposit)))];
+    if deposit > 0 {
+        lines.push(format!("Your deposit: {}.", money(deposit)));
+    }
     if owed > 0 {
         lines.insert(0, format!("Rent you owe: {}.", money(owed)));
     } else if ahead > 0 && s.today > 0 {
@@ -264,7 +285,7 @@ fn rented(s: &State, day: i64, deposit: i64, owed: i64) -> Vec<String> {
     lines
 }
 
-/// One place: its page (Bayside's only) and the buttons shown on it.
+/// One place: its page (not the penthouse's) and the buttons shown on it.
 fn shows(i: usize, p: &Place, s: &State, bank: i64, deed: bool) -> (Option<menu::Live>, Vec<(u32, menu::Live)>) {
     let price = price(p);
     let sure = |what| s.sure.is_some_and(|x| x.0 == row(i, what) && x.1.elapsed() < SURE_FOR);
@@ -275,6 +296,16 @@ fn shows(i: usize, p: &Place, s: &State, bank: i64, deed: bool) -> (Option<menu:
         Hold::Not if deed => {
             let text = if sure(LEAVE) { "Press again to give it back" } else { "Give it back" };
             (None, vec![(LEAVE, button(text.into()))])
+        }
+        Hold::Not if p.share == ONLY_RENT => {
+            let rent = money(price);
+            let page = menu::Live {
+                button: Some(format!("Rent for {rent} a day")),
+                price: Some(rent.clone()),
+                lines: vec![format!("Rent each day: {rent}."), in_bank],
+                ..Default::default()
+            };
+            (own(page), Vec::new())
         }
         Hold::Not => {
             let rent = month(p, price);
@@ -288,14 +319,15 @@ fn shows(i: usize, p: &Place, s: &State, bank: i64, deed: bool) -> (Option<menu:
         }
         Hold::Rented { day, deposit, owed } => {
             let ahead = (day - s.today).max(0);
-            let mut lines = rented(s, day, deposit, owed);
+            let mut lines = rented(p, s, day, deposit, owed);
             lines.push(in_bank);
-            let page = menu::Live { tag: Some("Rented".into()), button: Some(format!("Buy it for {}", money(asked(price)))), price: Some("Rented".into()), lines, ..Default::default() };
+            let only = p.share == ONLY_RENT;
+            let page = menu::Live { tag: Some("Rented".into()), button: Some(if only { "Rented".into() } else { format!("Buy it for {}", money(asked(price))) }), price: Some("Rented".into()), disabled: only, lines, ..Default::default() };
             let leave = if sure(LEAVE) { "Press again to move out".into() } else { "Move out".into() };
             let pay = if ahead + WEEK > MOST_AHEAD {
                 menu::Live { button: Some("Rent paid ahead".into()), tag: Some(format!("{ahead} days")), disabled: true, ..Default::default() }
             } else {
-                button(format!("Pay {WEEK} days early for {}", money(deposit / MONTH * WEEK)))
+                button(format!("Pay {WEEK} days early for {}", money(a_day(p, price, deposit) * WEEK)))
             };
             (own(page), vec![(AHEAD, pay), (LEAVE, button(leave))])
         }
@@ -314,9 +346,9 @@ fn shows(i: usize, p: &Place, s: &State, bank: i64, deed: bool) -> (Option<menu:
 
 /// What comes back to him as he goes: the deposit and the days paid ahead,
 /// less what he owes.
-fn back(hold: Hold, today: i64) -> i64 {
+fn back(p: &Place, hold: Hold, price: i64, today: i64) -> i64 {
     match hold {
-        Hold::Rented { day, deposit, owed } => (deposit + (day - today).max(0) * (deposit / MONTH) - owed).max(0),
+        Hold::Rented { day, deposit, owed } => (deposit + (day - today).max(0) * a_day(p, price, deposit) - owed).max(0),
         _ => 0,
     }
 }
@@ -325,7 +357,7 @@ fn back(hold: Hold, today: i64) -> i64 {
 /// how it is held then, and the line for him.
 fn press(p: &Place, what: u32, hold: Hold, price: i64, today: i64) -> Option<(Vec<(i64, &'static str)>, Hold, String)> {
     let (rent, name) = (month(p, price), p.name);
-    let returned = back(hold, today);
+    let returned = back(p, hold, price, today);
     Some(match (what, hold) {
         (0, Hold::Not | Hold::Rented { .. }) => {
             let price = asked(price);
@@ -335,15 +367,18 @@ fn press(p: &Place, what: u32, hold: Hold, price: i64, today: i64) -> Option<(Ve
             }
             (pay, Hold::Bought { paid: price }, format!("{name} is yours, for {}.", money(price)))
         }
+        (RENT, Hold::Not) if p.share == ONLY_RENT => (vec![(-price, p.rent)], Hold::Rented { day: today, deposit: 0, owed: 0 }, format!("You are renting {name}. {} a day comes out of your bank.", money(price))),
         (RENT, Hold::Not) => (vec![(-rent, p.deposit)], Hold::Rented { day: today, deposit: rent, owed: 0 }, format!("You are renting {name}. {} a day comes out of your bank.", money(rent / MONTH))),
         (AHEAD, Hold::Rented { day, deposit, owed }) => {
             let paid = day.max(today) + WEEK;
             if paid - today > MOST_AHEAD {
                 return None;
             }
-            let cost = deposit / MONTH * WEEK + owed;
+            let cost = a_day(p, price, deposit) * WEEK + owed;
             (vec![(-cost, p.rent)], Hold::Rented { day: paid, deposit, owed: 0 }, format!("Rent paid. You are {} days ahead at {name}.", paid - today))
         }
+        (LEAVE, Hold::Rented { .. }) if returned == 0 => (Vec::new(), Hold::Not, format!("You moved out of {name}.")),
+        (LEAVE, Hold::Rented { deposit: 0, .. }) => (vec![(returned, "Rent back")], Hold::Not, format!("You moved out of {name}. {} is back in your bank.", money(returned))),
         (LEAVE, Hold::Rented { .. }) => (vec![(returned, "Deposit back")], Hold::Not, format!("You moved out of {name}. {} is back in your bank.", money(returned))),
         (SELL, Hold::Bought { paid }) => {
             let got = sale(worth(price, paid));
@@ -357,6 +392,10 @@ fn press(p: &Place, what: u32, hold: Hold, price: i64, today: i64) -> Option<(Ve
 pub(crate) fn ask(key: u32) {
     let Some((i, what)) = meant(key) else { return };
     let p = &PLACES[i];
+    if p.key == HOTEL && !offered(HOTEL) {
+        menu::status("The Y Hotel isn't for rent yet.");
+        return;
+    }
     if !crate::modsave::ready() {
         menu::status("Wait for your save to load.");
         return;
@@ -408,10 +447,10 @@ pub(crate) fn ask(key: u32) {
 
 /// The days since the last look: how much is to be paid now, all of it owed
 /// until it is.
-fn days(hold: &mut Hold, today: i64) -> i64 {
+fn days(p: &Place, hold: &mut Hold, price: i64, today: i64) -> i64 {
     let Hold::Rented { day, deposit, owed } = hold else { return 0 };
     if today > *day {
-        *owed += (today - *day).min(MOST_DAYS) * (*deposit / MONTH);
+        *owed += (today - *day).min(MOST_DAYS) * a_day(p, price, *deposit);
         *day = today;
     }
     *owed
@@ -420,7 +459,7 @@ fn days(hold: &mut Hold, today: i64) -> i64 {
 /// # Safety
 /// On the script thread, now and then; `away` whether he is well clear of
 /// each place, `deed` whether the penthouse is bought.
-pub(crate) unsafe fn tick(image: usize, away: [bool; 2], deed: bool) {
+pub(crate) unsafe fn tick(image: usize, away: [bool; 3], deed: bool) {
     AWAY.iter().zip(away).for_each(|(a, v)| a.store(v, Ordering::Relaxed));
     if !crate::modsave::ready() {
         return;
@@ -435,7 +474,7 @@ pub(crate) unsafe fn tick(image: usize, away: [bool; 2], deed: bool) {
     for (i, s) in state().iter_mut().enumerate() {
         // Bought while he rented it: the deposit comes back.
         if i == TOWER && deed && s.hold != Hold::Not {
-            let returned = back(s.hold, today);
+            let returned = back(&PLACES[i], s.hold, price(&PLACES[i]), today);
             tracing::info!("lease: the penthouse is bought, {} back", money(returned));
             crate::shopbank::put(returned, "Deposit back");
             s.hold = Hold::Not;
@@ -451,7 +490,7 @@ pub(crate) unsafe fn tick(image: usize, away: [bool; 2], deed: bool) {
 fn day(p: &Place, s: &mut State, today: i64, away: bool) {
     let new_day = s.today != today;
     s.today = today;
-    let due = days(&mut s.hold, today);
+    let due = days(p, &mut s.hold, price(p), today);
     let Hold::Rented { deposit, owed, .. } = &mut s.hold else { return };
     if due == 0 {
         return;
@@ -462,11 +501,12 @@ fn day(p: &Place, s: &mut State, today: i64, away: bool) {
         *owed -= paid;
         tracing::info!("lease: {}: {} rent paid, {} owed", p.name, money(paid), money(*owed));
     }
-    let (left, day_rent) = (*owed, *deposit / MONTH);
+    let (left, day_rent) = (*owed, a_day(p, price(p), *deposit));
     if left > 0 && left > day_rent * PATIENCE && away {
         s.hold = Hold::Not;
         tracing::info!("lease: {} ended, {} owed", p.name, money(left));
-        menu::status(format!("You were evicted from {}. The rent was not paid, so the landlord kept your deposit.", p.name));
+        menu::status(if p.share == ONLY_RENT { format!("You lost your room at the {}. The rent was not paid.", p.name) }
+            else { format!("You were evicted from {}. The rent was not paid, so the landlord kept your deposit.", p.name) });
     } else if left > 0 && new_day {
         menu::status(format!("Rent is late at {}. You owe {}. Put money in the Bank of Hialeah.", p.name, money(left)));
     }
@@ -484,7 +524,7 @@ pub(crate) fn save_lines() -> Vec<String> {
 }
 
 pub(crate) fn restore(lines: &[String]) {
-    let mut holds = [Hold::Not; 2];
+    let mut holds = [Hold::Not; 3];
     for w in crate::modsave::tagged(lines, "lease") {
         let i = PLACES.iter().position(|p| w.first() == Some(&p.tag)).unwrap_or(0);
         let w = &w[usize::from(i > 0)..];
@@ -494,8 +534,8 @@ pub(crate) fn restore(lines: &[String]) {
             Some("rent") => if let (Some(day), Some(deposit)) = (n("day"), n("deposit")) {
                 holds[i] = Hold::Rented { day, deposit, owed: n("owed").unwrap_or(0) };
             },
-            // (The penthouse is owned by its deed alone.)
-            Some("own") if i != TOWER => holds[i] = Hold::Bought { paid: n("paid").unwrap_or(0) },
+            // (The penthouse is owned by its deed alone, the hotel never.)
+            Some("own") if i == 0 => holds[i] = Hold::Bought { paid: n("paid").unwrap_or(0) },
             _ => {}
         }
     }
@@ -532,7 +572,7 @@ mod tests {
             h = next;
         }
         assert!(press(B, AHEAD, h, p, 100).is_none());
-        assert_eq!((days(&mut h, 128), days(&mut h, 129)), (0, 90));
+        assert_eq!((days(B, &mut h, 465_000, 128), days(B, &mut h, 465_000, 129)), (0, 90));
         let early = Hold::Rented { day: 107, deposit: 2_700, owed: 0 };
         assert_eq!(press(B, LEAVE, early, p, 102).unwrap().0, [(2_700 + 450, "Deposit back")]);
         assert_eq!(press(B, AHEAD, late, p, 101).unwrap().0, [(-830, "Bayside rent")]);
@@ -542,14 +582,48 @@ mod tests {
     }
 
     #[test]
+    fn the_hotel_is_only_for_rent() {
+        let (i, p) = PLACES.iter().enumerate().find(|(_, p)| p.key == HOTEL).unwrap();
+        assert_eq!((meant(HOTEL), meant(row(i, LEAVE))), (Some((i, RENT)), Some((i, LEAVE))));
+        assert_eq!(detail(row(i, AHEAD)).unwrap().0, HOTEL);
+        // By the day, the first one now, no deposit.
+        let (pay, mut hold, _) = press(p, RENT, Hold::Not, 500, 50).unwrap();
+        assert_eq!((pay, hold), (vec![(-500, "Y Hotel rent")], Hold::Rented { day: 50, deposit: 0, owed: 0 }));
+        assert_eq!((days(p, &mut hold.clone(), 500, 50), days(p, &mut hold.clone(), 500, 52)), (0, 1_000));
+        assert_eq!(press(p, LEAVE, hold, 500, 50).unwrap().0, []);
+        let (pay, ahead, _) = press(p, AHEAD, hold, 500, 50).unwrap();
+        assert_eq!((pay, press(p, LEAVE, ahead, 500, 52).unwrap().0), (vec![(-3_500, "Y Hotel rent")], vec![(2_500, "Rent back")]));
+        assert_eq!(days(p, &mut ahead.clone(), 500, 57), 0);
+        // Rented on dev243, which took a deposit: it comes back.
+        assert_eq!(press(p, LEAVE, Hold::Rented { day: 50, deposit: 7_200, owed: 0 }, 500, 50).unwrap().0, [(7_200, "Deposit back")]);
+        // Its page's button again: nothing.
+        assert!(press(p, RENT, hold, 500, 50).is_none());
+        let s = |hold| State { hold, today: 50, sure: None };
+        let shown = |hold| { let (page, rows) = shows(i, p, &s(hold), 0, false); (page.unwrap(), rows.iter().map(|x| x.0).collect::<Vec<_>>()) };
+        let (page, rows) = shown(Hold::Not);
+        assert_eq!((page.button.as_deref(), page.disabled, rows), (Some("Rent for $3,000 a day"), false, vec![]));
+        let (page, rows) = shown(hold);
+        assert_eq!((page.button.as_deref(), page.disabled, rows), (Some("Rented"), true, vec![AHEAD, LEAVE]));
+        assert!(!page.lines.iter().any(|l| l.contains("deposit")));
+        days(p, &mut hold, 500, 51);
+        let line = "lease hotel rent day 51 deposit 0 owed 500";
+        restore(&[line.to_owned()]);
+        assert!(lives(HOTEL) && !lives(BAYSIDE) && !lives(PENTHOUSE));
+        assert_eq!(save_lines(), [line]);
+        restore(&["lease hotel own paid 1".to_owned()]);
+        assert!(!lives(HOTEL));
+        restore(&[]);
+    }
+
+    #[test]
     fn rent_is_owed_once_for_each_day() {
         let mut h = Hold::Rented { day: 100, deposit: 2_700, owed: 0 };
-        assert_eq!((days(&mut h, 100), days(&mut h, 101), days(&mut h, 101)), (0, 90, 90));
-        assert_eq!(days(&mut h, 103), 270);
+        assert_eq!((days(B, &mut h, 465_000, 100), days(B, &mut h, 465_000, 101), days(B, &mut h, 465_000, 101)), (0, 90, 90));
+        assert_eq!(days(B, &mut h, 465_000, 103), 270);
         // The clock jumped a year: a month at most. Back: nothing.
-        assert_eq!(days(&mut h, 500), 270 + 2_700);
-        assert_eq!(days(&mut h, 400), 2_970);
-        assert_eq!(days(&mut Hold::Bought { paid: 1 }, 9), 0);
+        assert_eq!(days(B, &mut h, 465_000, 500), 270 + 2_700);
+        assert_eq!(days(B, &mut h, 465_000, 400), 2_970);
+        assert_eq!(days(B, &mut Hold::Bought { paid: 1 }, 465_000, 9), 0);
     }
 
     #[test]
@@ -570,7 +644,7 @@ mod tests {
         assert_eq!((meant(row(TOWER, RENT)), meant(row(0, SELL)), meant(BAYSIDE), meant(PENTHOUSE)), (Some((TOWER, RENT)), Some((0, SELL)), Some((0, 0)), None));
         assert_eq!(detail(row(TOWER, AHEAD)).unwrap().0, PENTHOUSE);
         let (pay, hold, _) = press(p, RENT, Hold::Not, 25_000_000, 50).unwrap();
-        assert_eq!((pay, back(hold, 50)), (vec![(-135_000, "Penthouse deposit")], 135_000));
+        assert_eq!((pay, back(p, hold, 25_000_000, 50)), (vec![(-135_000, "Penthouse deposit")], 135_000));
         let lines = ["lease own paid 465000", "lease pegassi rent day 50 deposit 135000 owed 4500"].map(String::from);
         restore(&lines);
         assert!(lives(BAYSIDE) && lives(PENTHOUSE));

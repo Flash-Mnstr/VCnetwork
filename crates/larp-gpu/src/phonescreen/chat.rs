@@ -109,6 +109,14 @@ pub(super) fn paint(c: &mut Canvas, v: &Chat) {
     if v.thread { thread(c, v) } else { list(c, v) }
 }
 
+/// So many contacts fit over the line of buttons.
+const SHOWN: usize = 8;
+
+/// The first one shown of `all`, with `chosen` in the middle where it can be.
+fn first_shown(all: usize, chosen: usize) -> usize {
+    chosen.saturating_sub(SHOWN / 2).min(all.saturating_sub(SHOWN))
+}
+
 fn list(c: &mut Canvas, v: &Chat) {
     c.block(0., 0., 320., 640., 0., NIGHT);
     // (The title's room goes to the portrait's with eight.)
@@ -121,10 +129,18 @@ fn list(c: &mut Canvas, v: &Chat) {
         c.print(160., name + if v.rows.len() > 5 { 8. } else { 0. }, 280., 21., 700, WHITE, &row.name, 1);
         c.print(160., name + if v.rows.len() > 5 { 33. } else { 28. }, 280., 13., 600, if row.near { PINK } else if matches!(row.status.as_str(), "Blocked" | "Mad at you" | "In the hospital") { RED } else { MINT }, &row.status, 1);
     }
-    for (i, row) in v.rows.iter().enumerate() {
+    // (More than fit: the list goes along with the chosen one, and a bar at
+    // its side says where he is.)
+    let first = first_shown(v.rows.len(), v.chosen);
+    if v.rows.len() > SHOWN {
+        let (all, part) = (v.rows.len() as f32, SHOWN as f32);
+        c.block(312., 164., 3., 424., 1.5, PANEL);
+        c.block(312., 164. + 424. * first as f32 / all, 3., 424. * part / all, 1.5, SOFT);
+    }
+    for (i, row) in v.rows.iter().skip(first).take(SHOWN).enumerate() {
         // (Closer together from the fourth contact on.)
         let (y, up) = if v.rows.len() > 7 { (162. + i as f32 * 54., 9.5) } else if v.rows.len() > 6 { (186. + i as f32 * 58., 7.5) } else if v.rows.len() > 5 { (218. + i as f32 * 62., 6.) } else if v.rows.len() > 3 { (284. + i as f32 * 62., 6.) } else { (290. + i as f32 * 78., 0.) };
-        if i == v.chosen {
+        if first + i == v.chosen {
             c.block(12., y, 296., 72. - 2. * up, 15., PINK);
             c.block(14.4, y + 2.4, 291.2, 67.2 - 2. * up, 13., PANEL);
         }
@@ -198,6 +214,12 @@ fn thread(c: &mut Canvas, v: &Chat) {
         c.print(160., 75., 200., 11., 600, GREY, &row.status, 1);
     }
     c.block(0., foot, 320., 1., 0., LINE);
+    // (Somebody who only writes, the Accountant, isn't blocked.)
+    if v.replies.is_empty() && v.rows.get(v.chosen).is_none_or(|r| r.status != larp_i18n::tr("Blocked")) {
+        c.print(160., foot + 24., 290., 13.5, 600, GREY, &larp_i18n::tr("No replies needed."), 1);
+        c.print(302., 603., 130., 12.5, 600, GREY, &v.hints[1], 2);
+        return;
+    }
     if v.replies.is_empty() {
         c.print(160., foot + 14., 290., 13.5, 600, GREY, &larp_i18n::tr("You blocked this contact."), 1);
         c.print(160., foot + 33., 290., 13.5, 600, GREY, &larp_i18n::tr("You can't text or call each other."), 1);
@@ -217,4 +239,20 @@ fn thread(c: &mut Canvas, v: &Chat) {
     }
     c.print(18., 603., 140., 12.5, 600, GREY, &v.hints[0], 0);
     c.print(302., 603., 130., 12.5, 600, GREY, &v.hints[1], 2);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SHOWN, first_shown};
+
+    #[test]
+    fn the_chosen_contact_is_always_among_those_shown() {
+        for all in 1..30 {
+            for chosen in 0..all {
+                let first = first_shown(all, chosen);
+                assert!((first..first + SHOWN).contains(&chosen) && (first == 0 || first + SHOWN <= all));
+            }
+        }
+        assert_eq!((first_shown(8, 7), first_shown(9, 3), first_shown(9, 8)), (0, 0, 1));
+    }
 }

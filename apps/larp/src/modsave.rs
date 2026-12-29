@@ -155,16 +155,23 @@ fn owners_lines() -> Vec<String> {
     lines.extend(crate::shoprooms::dock::save_lines());
     lines.extend(crate::shoprooms::depot::save_lines());
     lines.extend(crate::shoprooms::grouper::save_lines());
+    lines.extend(crate::shoprooms::flight::save_lines());
     lines.extend(crate::shoprooms::parked::save_lines());
     lines.extend(crate::shoprooms::alley::save_lines());
+    lines.extend(crate::shoprooms::lucia::save_lines());
+    lines.extend(crate::shoprooms::books::save_lines());
     lines.extend(crate::shoprooms::hits::save_lines());
+    lines.extend(crate::shoprooms::casita::save_lines());
+    lines.extend(crate::shoprooms::trap::save_lines());
     lines.extend(crate::shopchips::save_lines());
     lines.extend(crate::shopsale::save_lines());
     lines.extend(crate::shopshillow::save_lines());
     lines.extend(crate::shopbank::save_lines());
     lines.extend(crate::shoplease::save_lines());
     lines.extend(crate::shopestate::save_lines());
+    lines.extend(crate::shopestate::hotel::save_lines());
     lines.extend(crate::shopweather::save_lines());
+    lines.extend(crate::shopclock::save_lines());
     lines
 }
 
@@ -515,11 +522,14 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
         s.container = seen.as_ref().map(|v| v.name.clone());
         s.version = seen.as_ref().map_or(0, |v| v.version);
     }
+    // (First: the others count by it.)
+    crate::shopclock::restore(&lines);
     crate::business::restore(&lines);
     crate::shopempire::restore(&lines);
     crate::shopstash::restore(&lines);
     crate::shopentry::restore_deed(&lines);
     crate::shopestate::restore(&lines);
+    crate::shopestate::hotel::restore(&lines);
     crate::shoplease::restore(&lines);
     crate::shopweather::restore(&lines);
     crate::shoprooms::fixture_restore(&lines);
@@ -532,9 +542,14 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     crate::shoprooms::dock::restore(if valid { &lines } else { &[] });
     crate::shoprooms::depot::restore(if valid { &lines } else { &[] });
     crate::shoprooms::grouper::restore(if valid { &lines } else { &[] });
+    crate::shoprooms::flight::restore(if valid { &lines } else { &[] });
     crate::shoprooms::parked::restore(if valid { &lines } else { &[] });
     crate::shoprooms::alley::restore(if valid { &lines } else { &[] });
+    crate::shoprooms::lucia::restore(if valid { &lines } else { &[] });
+    crate::shoprooms::books::restore(if valid { &lines } else { &[] });
     crate::shoprooms::hits::restore(if valid { &lines } else { &[] });
+    crate::shoprooms::casita::restore(if valid { &lines } else { &[] });
+    crate::shoprooms::trap::restore(if valid { &lines } else { &[] });
     crate::shopchips::restore(if valid { &lines } else { &[] });
     crate::shopsale::restore(if valid { &lines } else { &[] });
     crate::shopshillow::restore(if valid { &lines } else { &[] });
@@ -575,7 +590,7 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     // Compare sets of owner records. The account sample is kept separately.
     // ("s amount 0", written by builds before 4756bef, is what no stash line
     // restores: left out on both sides.)
-    let tags = ["b ", "e ", "s ", "h ", "f ", "g ", "u ", "y ", "t ", "l ", "a ", "chips ", "sold ", "shillow ", "bank ", "dock ", "chat ", "back ", "pete ", "alley ", "hit ", "lease ", "estate ", "depot "];
+    let tags = ["b ", "e ", "s ", "h ", "f ", "g ", "u ", "y ", "t ", "l ", "a ", "chips ", "sold ", "shillow ", "bank ", "dock ", "chat ", "ill ", "back ", "pete ", "alley ", "lucia ", "books ", "hit ", "casita ", "trap ", "lease ", "estate ", "depot "];
     let read: Vec<String> = lines.iter()
         .filter(|l| tags.iter().any(|t| l.starts_with(t)))
         .map(|l| strip(l)).filter(|l| l != "s amount 0").collect();
@@ -638,7 +653,7 @@ pub(crate) unsafe fn tick(image: usize, handler: usize, now: u64) {
     }
     let (loads, seen) = xgamesave::last_load();
     // SAFETY: by contract.
-    let clock = unsafe { crate::shopclock::epoch(image) };
+    let clock = unsafe { crate::shopclock::raw_epoch(image) };
     CLOCK.store(clock, Ordering::Relaxed);
     let mut s = STORE.lock().unwrap_or_else(|e| e.into_inner());
     let first = !READY.load(Ordering::Acquire) && s.noticed.is_none() && GENERATION.load(Ordering::Acquire) == 0;

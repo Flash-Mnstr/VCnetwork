@@ -1,4 +1,5 @@
-//! The phone's own sound when the cursor moves on VC Network's apps. The game
+//! The phone's own sounds: when the cursor moves on VC Network's apps, and
+//! when a text shows as a bubble (shoppopup.rs). The game
 //! keeps its phone's sounds in one bank, `Phone_SoundSet_Default`. Nothing is
 //! played from a file of ours.
 //!
@@ -9,6 +10,7 @@ use crate::modaddr::Addr;
 use crate::shop::call;
 use larp_hle::settings::shop as menu;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const BANK_CREATE: Addr = Addr(0x4bf_1e60);
 const BANK_HAS: Addr = Addr(0x4bf_1db0);
@@ -22,6 +24,25 @@ const CLEANUP: Addr = Addr(0x4bf_1f70);
 const PHONE: u32 = joaat("Phone_SoundSet_Default");
 /// The bank and its voice are given back this long after the last move.
 const KEEP: u64 = 1_500;
+/// (The chime of a text is longer.)
+const KEEP_CHIME: u64 = 3_000;
+/// The bank's sound for a text that comes in.
+const CHIME: &str = "notification";
+static CHIME_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// A text shows: its sound at the next tick.
+pub(crate) fn chime() {
+    CHIME_ASKED.store(true, Ordering::Release);
+}
+
+/// The bank's text tone, one after the other: a warning.
+const BEEP: &str = "Text_Arrive_Tone";
+static BEEP_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// One beep at the next tick; it cuts the last one short.
+pub(crate) fn beep() {
+    BEEP_ASKED.store(true, Ordering::Release);
+}
 
 /// What the move may be called in the bank, the likeliest first: the names
 /// the phone's bank of the game before this one had, then plain ones.
@@ -55,7 +76,7 @@ const fn joaat(name: &str) -> u32 {
 struct State {
     /// The move's name in the bank: not looked for yet, or not there.
     name: Option<Option<&'static str>>,
-    /// The bank, its voice, and when it was asked for.
+    /// The bank, its voice, and when to give them back.
     held: Option<(u32, Option<u32>, u64)>,
 }
 
@@ -86,16 +107,18 @@ unsafe fn release(image: usize, bank: u32, voice: Option<u32>) {
 /// # Safety
 /// As [`call`]: inside a script's call of a native, on its thread.
 pub(crate) unsafe fn tick(image: usize, now: u64) {
-    let asked = menu::moved_taken();
+    let (moved, beep) = (menu::moved_taken(), BEEP_ASKED.swap(false, Ordering::AcqRel));
+    let chime = CHIME_ASKED.swap(false, Ordering::AcqRel) || beep;
+    let asked = moved || chime;
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((bank, voice, at)) = s.held
-        && (asked || now.saturating_sub(at) > KEEP)
+        && (asked || now > at)
     {
         s.held = None;
         // SAFETY: by contract.
         unsafe { release(image, bank, voice) };
     }
-    if !asked || s.name == Some(None) || [BANK_CREATE, BANK_HAS, BANK_CLEANUP, CREATE, PREPARE, PLAY, STOP, CLEANUP].iter().any(|&a| image + a < 0x1_0000) {
+    if !asked || (s.name == Some(None) && !chime) || [BANK_CREATE, BANK_HAS, BANK_CLEANUP, CREATE, PREPARE, PLAY, STOP, CLEANUP].iter().any(|&a| image + a < 0x1_0000) {
         return;
     }
     // SAFETY: by contract; the natives' own argument lists.
@@ -105,7 +128,7 @@ pub(crate) unsafe fn tick(image: usize, now: u64) {
             return;
         }
         let has = |name: &str| call(image + BANK_HAS, &[u64::from(bank), u64::from(joaat(name))])[0] & 0xff != 0;
-        if s.name.is_none() {
+        if !chime && s.name.is_none() {
             let there: Vec<&str> = MOVES.iter().chain(OTHERS).copied().filter(|n| has(n)).collect();
             // None at all: the bank is not loaded yet, asked again next move.
             if !there.is_empty() {
@@ -114,7 +137,7 @@ pub(crate) unsafe fn tick(image: usize, now: u64) {
                 s.name = Some(found);
             }
         }
-        let name = s.name.flatten();
+        let name = if beep { Some(BEEP) } else if chime { Some(CHIME) } else { s.name.flatten() };
         let voice = name.and_then(|name| {
             let options = Options([0; 12]);
             let at = &raw const options.0[1] as u64;
@@ -126,7 +149,7 @@ pub(crate) unsafe fn tick(image: usize, now: u64) {
             call(image + PLAY, &[u64::from(v), at]);
             Some(v)
         });
-        s.held = Some((bank, voice, now));
+        s.held = Some((bank, voice, now + if chime { KEEP_CHIME } else { KEEP }));
     }
 }
 

@@ -9,7 +9,7 @@ use std::sync::Mutex;
 #[path = "shophangar_pickup.rs"]
 mod pickup;
 pub(super) use pickup::tick;
-pub(crate) use pickup::{available, request};
+pub(crate) use pickup::{available, beside, hold, request};
 
 pub(crate) const AIRFIELD: u32 = 0xfac1_0001;
 /// Southpoint Airfield (owner, 2026-12-24; it was the airfield in the north).

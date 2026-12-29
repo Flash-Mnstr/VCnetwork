@@ -23,11 +23,19 @@ const WANTED: [(&str, &[&str]); 6] = [
 const DWNPLY: [u8; 192] = [206, 199, 243, 88, 85, 92, 81, 65, 58, 125, 102, 91, 109, 92, 86, 111, 91, 85, 67, 62, 60, 170, 164, 193, 193, 184, 225, 65, 59, 56, 116, 77, 63, 147, 107, 91, 144, 105, 89, 137, 98, 83, 120, 84, 70, 116, 103, 101, 153, 127, 135, 109, 92, 83, 68, 52, 46, 91, 75, 68, 118, 85, 72, 118, 81, 66, 114, 72, 58, 137, 119, 118, 83, 57, 48, 95, 84, 78, 64, 63, 61, 54, 54, 53, 70, 56, 51, 59, 44, 38, 30, 26, 25, 107, 101, 113, 104, 76, 68, 95, 82, 75, 90, 69, 62, 93, 77, 71, 95, 64, 52, 62, 52, 47, 69, 67, 65, 78, 76, 77, 173, 128, 120, 101, 81, 73, 72, 41, 29, 77, 49, 38, 84, 52, 38, 72, 46, 37, 73, 53, 46, 129, 120, 138, 176, 108, 80, 103, 69, 57, 80, 45, 34, 115, 81, 53, 104, 72, 47, 54, 31, 23, 106, 89, 95, 184, 175, 235, 140, 56, 41, 94, 42, 41, 67, 42, 36, 96, 60, 49, 87, 47, 34, 82, 48, 36, 177, 163, 216, 180, 171, 241];
 const CAL: [u8; 192] = [197, 162, 152, 232, 169, 23, 235, 171, 18, 239, 176, 23, 220, 163, 24, 169, 125, 19, 212, 152, 18, 184, 153, 171, 215, 166, 89, 221, 155, 13, 229, 163, 13, 235, 171, 18, 123, 83, 41, 102, 65, 48, 138, 91, 26, 192, 152, 132, 201, 152, 71, 154, 106, 18, 187, 122, 46, 172, 116, 57, 156, 101, 71, 148, 93, 65, 82, 54, 31, 159, 127, 128, 92, 67, 59, 74, 60, 54, 87, 58, 44, 77, 54, 44, 92, 62, 48, 118, 73, 50, 115, 77, 59, 108, 90, 94, 152, 86, 55, 89, 56, 41, 115, 79, 61, 107, 90, 86, 135, 98, 81, 115, 76, 57, 123, 103, 98, 151, 141, 146, 123, 81, 66, 97, 62, 44, 155, 95, 64, 151, 97, 68, 108, 67, 46, 124, 77, 52, 138, 86, 61, 148, 124, 142, 41, 36, 38, 86, 53, 36, 170, 102, 67, 116, 71, 48, 127, 79, 67, 130, 97, 87, 109, 69, 49, 166, 138, 170, 45, 38, 43, 30, 21, 15, 109, 63, 39, 144, 84, 53, 96, 53, 38, 114, 66, 45, 149, 130, 126, 150, 127, 158];
 
+/// The hashes of their pictures in the game's files.
+static KEYS: Mutex<Vec<(&str, u64)>> = Mutex::new(Vec::new());
 static READY: Mutex<Vec<(&str, PathBuf)>> = Mutex::new(Vec::new());
 
 /// The title's picture of `who`, once it is there.
 pub(crate) fn photo(who: &str) -> Option<PathBuf> {
     READY.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == who).map(|r| r.1.clone())
+}
+
+/// The picture of `who` as the game's own UI names it (shoppopup.rs); the
+/// plain grey one for whom none is known.
+pub(crate) fn portrait(who: &str) -> u64 {
+    KEYS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.0 == who).map_or_else(|| crate::shoprooms::mm3("contact_default"), |k| k.1)
 }
 
 /// Once: on a thread of its own, a while after the start.
@@ -50,12 +58,34 @@ fn ready(who: &'static str, file: PathBuf) {
     READY.lock().unwrap_or_else(|e| e.into_inner()).push((who, file));
 }
 
+fn known(who: &'static str, key: u64) {
+    KEYS.lock().unwrap_or_else(|e| e.into_inner()).push((who, key));
+}
+
+/// Keeps the picture and its hash.
+fn keep(who: &'static str, file: PathBuf, key: u64, side: usize, pixels: &[u8]) -> io::Result<()> {
+    std::fs::write(&file, png(side, pixels))?;
+    std::fs::write(file.with_extension("key"), format!("{key:016x}"))?;
+    known(who, key);
+    ready(who, file);
+    Ok(())
+}
+
 fn fetch() -> io::Result<()> {
     let dir = data_dir().ok_or_else(|| io::Error::other("no folder to keep them in"))?.join("phonemod-contacts");
     let mut left = Vec::new();
     for w in &WANTED {
         let file = dir.join(format!("{}.png", w.0));
-        if file.is_file() { ready(w.0, file) } else { left.push((w, file)) }
+        let there = file.is_file();
+        let key = std::fs::read_to_string(file.with_extension("key")).ok().and_then(|k| u64::from_str_radix(k.trim(), 16).ok());
+        if there {
+            ready(w.0, file.clone());
+        }
+        match key {
+            Some(key) if there => known(w.0, key),
+            // (One kept before dev239 has no hash beside it: looked up once.)
+            _ => left.push((w, file)),
+        }
     }
     if left.is_empty() {
         return Ok(());
@@ -76,9 +106,8 @@ fn fetch() -> io::Result<()> {
         };
         match rgb(&mut decoder, tex) {
             Ok((side, pixels)) => {
-                std::fs::write(&file, png(side, &pixels))?;
+                keep(w.0, file, tex.hash, side, &pixels)?;
                 tracing::info!("contacts: {} is the game's {name} ({}x{})", w.0, tex.width, tex.height);
-                ready(w.0, file);
             }
             Err(e) => tracing::warn!("contacts: {name} not read: {e}"),
         }
@@ -130,9 +159,8 @@ fn by_looks(store: &bcpack::ttpf::Store, all: &[bcpack::ttpf::Texture], unknown:
         }
         let tex = small[b[0].1];
         let (side, pixels) = rgb(&mut decoder, tex)?;
-        std::fs::write(file, png(side, &pixels))?;
+        keep(who, file.clone(), tex.hash, side, &pixels)?;
         tracing::info!("contacts: {who} is the game's {:016x}, by his looks ({:.1} off, the next {:.1})", tex.hash, b[0].0, b[1].0);
-        ready(who, file.clone());
     }
     Ok(())
 }

@@ -12,8 +12,8 @@
 //! the rooms' maker thread makes the target and drives them about. Only the
 //! one he took is ever made, and only when he is near.
 
-use super::alley::{self, ACCURACY, ALLY, BLOCK_EVENTS, CLEAR_TASKS, COMBAT_ATTR, COMBAT_PED, DEAD_OR_DYING, DELETE_PED, DOES_EXIST, DOWN, ENEMY, FLEE_ATTRIBUTES, GET_COORDS, GIVE_LOADOUT, HEALTH, IS_DEAD, KEEP_TASK, LOADOUT, LOADOUT_STAGE, MISSION_ENTITY, REL_BETWEEN, SET_HEADING, SET_REL, WANDER, spent};
-use super::{GET_INTERIOR_FROM_ENTITY, IS_MODEL_IN_CDIMAGE, call, lottest, mm3, place, ray, spawn_allowed, staff, unplace, vehicles_near};
+use super::alley::{self, ACCURACY, ALLY, BLOCK_EVENTS, CLEAR_TASKS, COMBAT_ATTR, COMBAT_PED, DEAD_OR_DYING, DELETE_PED, DOES_EXIST, ENEMY, FLEE_ATTRIBUTES, GET_COORDS, GIVE_LOADOUT, HEALTH, IS_DEAD, KEEP_TASK, LOADOUT, LOADOUT_STAGE, MISSION_ENTITY, REL_BETWEEN, SET_HEADING, SET_REL, WANDER, spent};
+use super::{GET_INTERIOR_FROM_ENTITY, IS_MODEL_IN_CDIMAGE, SET_ENTITY_VISIBLE, call, lottest, mm3, place, ray, spawn_allowed, staff, unplace, vehicles_near};
 use crate::modaddr::Addr;
 use crate::modsave::{self, field};
 use crate::shopmap::{Marker, Status, Want};
@@ -98,6 +98,17 @@ const FAST: f32 = 32.0;
 /// (The owner's pick, 2026-12-26.)
 const SPRITE: u32 = crate::shop::joaat(b"blip_emoji_skull");
 const BLIP: u32 = 0x4849_5401;
+/// The skull is over their head, not on them; in a car over its roof.
+const OVER_HEAD: f32 = 1.3;
+const OVER_ROOF: f32 = 1.9;
+/// This near he has no need of it, and it is in his way; it is back a bit
+/// farther off, so that it does not flicker.
+const SKULL_OFF: f32 = 20.0;
+const SKULL_ON: f32 = 27.0;
+/// Not seen till they have the clothes of the picture on, so that they do not
+/// change before his eyes: this long, and never this near.
+const DRESSES_MS: u64 = 15_000;
+const DRESSES_AT: f32 = 40.0;
 
 /// Who wants one of them gone, why, and what for.
 struct Case {
@@ -499,6 +510,11 @@ struct Run {
     doing: Doing,
     look: Look,
     dressed: u8,
+    /// Not seen yet; since when their clothes are on.
+    unseen: bool,
+    ready: Option<u64>,
+    /// Their clothes were looked at after they knew (for the log).
+    checked: bool,
     /// Their bodyguards, when the next is asked for, and how often in vain;
     /// what was still being made when they were let go.
     crew: Vec<Mate>,
@@ -584,7 +600,7 @@ impl Run {
         Run {
             id: o.id, stage: Stage::Away { near: None, look: 0 }, ped: [0; 2], car: [0; 2], at: home(o), made: 0, drives: false, to: [0.0; 3], spot: [0.0; 3], spot_at: 0, whole: 1, car_whole: 1,
             limp: None, scared: None, told: 0, lost: None, tries: 0, doing: Doing::default(),
-            look: Look::Want, dressed: 0, crew: Vec::new(), crew_at: 0, crew_fails: 0, stale: Vec::new(), rolls: 0, aimed: 0, hands: None, seated: false, way: None, jams: 0,
+            look: Look::Want, dressed: 0, unseen: false, ready: None, checked: false, crew: Vec::new(), crew_at: 0, crew_fails: 0, stale: Vec::new(), rolls: 0, aimed: 0, hands: None, seated: false, way: None, jams: 0,
             looks: 0, rooms: 0, inside: false, outside: false, by: None, tells: 0, guard: false, bar: Bar::default(),
         }
     }
@@ -644,11 +660,13 @@ struct State {
     maker: u64,
     /// What the HUD's meter shows because of us.
     meter: Option<f32>,
+    /// He is so near that the skull is off.
+    near: bool,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     kept: Kept { offers: Vec::new(), next: 0, last_id: 0, done: [0; 4], top: 0, used: [0; N], rest: [0; N], renew: false },
-    generation: 0, epoch: 0, next: 0, page: 0, dice: 0x2545_f491, pos: [0.0; 3], run: None, ends: Vec::new(), left: Vec::new(), bad: Vec::new(), said: None, maker: 0, meter: None,
+    generation: 0, epoch: 0, next: 0, page: 0, dice: 0x2545_f491, pos: [0.0; 3], run: None, ends: Vec::new(), left: Vec::new(), bad: Vec::new(), said: None, maker: 0, meter: None, near: false,
 });
 
 fn state() -> MutexGuard<'static, State> {
@@ -678,12 +696,50 @@ pub(crate) fn is_marker(key: u32) -> bool {
     key == BLIP
 }
 
-/// The skull on the map: over them, wherever they go.
+/// Whether the skull is off, `d` metres from them.
+fn too_near(d: f32, was: bool) -> bool {
+    d < if was { SKULL_ON } else { SKULL_OFF }
+}
+
+fn above(at: Pos, drives: bool) -> Pos {
+    [at[0], at[1], at[2] + if drives { OVER_ROOF } else { OVER_HEAD }]
+}
+
+/// The skull on the map: over their head, wherever they go; none right by
+/// them.
 pub(crate) fn marker() -> Option<Marker> {
-    let s = state();
+    let mut s = state();
     let o = s.kept.taken()?;
-    let at = s.run.as_ref().filter(|r| r.id == o.id).map_or(home(&o), |r| r.at);
+    let there = s.run.as_ref().filter(|r| r.id == o.id && r.stage == Stage::There).map(|r| (r.at, r.drives));
+    s.near = there.is_some_and(|(at, _)| too_near(flat(at, s.pos).hypot(at[2] - s.pos[2]), s.near));
+    if s.near {
+        return None;
+    }
+    let at = match there {
+        Some((at, drives)) => above(at, drives),
+        None => s.run.as_ref().filter(|r| r.id == o.id).map_or(home(&o), |r| r.at),
+    };
     at.iter().all(|v| v.is_finite()).then(|| Marker::new(Want { key: BLIP, at, sprite: SPRITE, label: 0 }, PEOPLE[o.who].cases[o.name].name, Status::Destination))
+}
+
+/// Where the skull is to be in this frame, once they are there.
+///
+/// # Safety
+/// As `call`, on a script thread.
+pub(crate) unsafe fn skull(image: usize) -> Option<Pos> {
+    let (ped, drives) = {
+        let s = STATE.try_lock().ok()?;
+        let r = s.run.as_ref().filter(|r| r.stage == Stage::There)?;
+        (r.ped, r.drives)
+    };
+    // SAFETY: by contract.
+    let at = unsafe {
+        if !there(image, ped) {
+            return None;
+        }
+        unplace(&call(image + GET_COORDS, &[ped[0], ped[1], 1]))
+    };
+    at.iter().all(|v| v.is_finite()).then(|| above(at, drives))
 }
 
 fn flat(a: Pos, b: Pos) -> f32 {
@@ -1048,7 +1104,17 @@ unsafe fn dress(image: usize, s: &mut State, now: u64) {
     use crate::shophome::wardrobe;
     let Some(o) = s.kept.taken() else { return };
     let Some(r) = s.run.as_mut().filter(|r| r.id == o.id && r.stage == Stage::There) else { return };
-    let (Look::Want | Look::Asked(_), Some(c)) = (r.look, &clothes()[o.who]) else { return };
+    let Some(c) = &clothes()[o.who] else { return };
+    // (Whether they still have it all on a moment after they knew.)
+    if !r.checked && r.scared.is_some_and(|t| now >= t + 2_000) {
+        r.checked = true;
+        // SAFETY: by contract; only read.
+        let on = unsafe { there(image, r.ped).then(|| wardrobe::wears(image, r.ped, &c.pieces, c.head)).flatten() };
+        tracing::info!("hits: {} knows and has {on:?} of {} pieces on", PEOPLE[o.who].file, c.pieces.len());
+    }
+    if !matches!(r.look, Look::Want | Look::Asked(_)) {
+        return;
+    }
     // SAFETY: by contract, throughout.
     unsafe {
         if !there(image, r.ped) || s.generation != modsave::generation() {
@@ -1081,7 +1147,7 @@ unsafe fn dress(image: usize, s: &mut State, now: u64) {
                 // first time, 2026-12-26: what is missing is asked for again.)
                 r.look = if all {
                     Look::Done
-                } else if r.dressed < 1 && wardrobe::dress_as(image, r.ped, &c.pieces, c.head) {
+                } else if r.unseen && r.dressed < 1 && wardrobe::dress_as(image, r.ped, &c.pieces, c.head) {
                     r.dressed += 1;
                     Look::Asked(now)
                 } else if on.is_some_and(|(n, _)| 2 * n >= c.pieces.len()) {
@@ -1243,6 +1309,17 @@ unsafe fn delete(image: usize, native: Addr, e: Entity) {
     }
 }
 
+/// They are seen from now on.
+///
+/// # Safety
+/// As `maker_tick`; they exist.
+unsafe fn seen(image: usize, r: &mut Run) {
+    if std::mem::take(&mut r.unseen) {
+        // SAFETY: by contract.
+        unsafe { call(image + SET_ENTITY_VISIBLE, &[r.ped[0], r.ped[1], 1]) };
+    }
+}
+
 /// Nobody is after them any more: they walk or drive on till he is far.
 ///
 /// # Safety
@@ -1261,6 +1338,9 @@ unsafe fn let_go(image: usize, mut r: Run, left: &mut Vec<Left>, now: u64) {
             }
             Stage::Ped { task, holder, .. } => making = Some((task, holder, 0)),
             _ => {}
+        }
+        if there(image, r.ped) {
+            seen(image, &mut r);
         }
         if there(image, r.ped) && !r.drives {
             let [a, b] = r.ped;
@@ -1510,6 +1590,10 @@ unsafe fn step(image: usize, maker: super::Maker, me: Entity, him: Pos, o: &Offe
                 // (Not one off the street in their place: that has other clothes.)
                 let own = call(image + IS_MODEL_IN_CDIMAGE, &[mm3(p.model)])[0] & 0xff != 0;
                 (r.look, r.dressed) = (if own { Look::Want } else { Look::Done }, 0);
+                (r.unseen, r.ready, r.checked) = (own && clothes()[o.who].is_some() && flat(r.at, him) > DRESSES_AT, None, false);
+                if r.unseen {
+                    call(image + SET_ENTITY_VISIBLE, &[a, b, 0]);
+                }
                 tracing::info!("hits: {} ({}) is at {:.0?}, {:.0} m from him, health {}, {}", p.cases[o.name].name, p.file, r.at, flat(r.at, him), r.whole, if r.drives { "driving" } else if r.inside { "in the rooms" } else if o.how == How::Stand { "standing" } else { "walking" });
             }
             Stage::There => return lives(image, maker, me, him, o, r, dice, now),
@@ -1613,11 +1697,24 @@ unsafe fn lives(image: usize, maker: super::Maker, me: Entity, him: Pos, o: &Off
         r.whole = r.whole.max(health);
         let dead = yes(DEAD_OR_DYING, &[a, b, 1]) || yes(IS_DEAD, &[a, b, 0]);
         // (The game calls some with all their health down for a moment.)
-        let down = spent(health, r.whole) || health < r.whole && yes(DOWN, &[a, b]);
+        let down = spent(health, r.whole) || health < r.whole && alley::floored(image, r.ped);
         r.limp = down.then(|| r.limp.unwrap_or(now));
+        if dead || down {
+            seen(image, r);
+        }
         if over(dead, health, r.limp.map_or(0, |t| now.saturating_sub(t))) {
             tracing::info!("hits: {} is done (dead {dead}, down {down}, health {health} of {}), {far:.0} m from him", p.file, r.whole);
             return Some(End::Killed(o.id));
+        }
+        if r.unseen {
+            // (A moment after the last piece: it is still to be drawn.)
+            if matches!(r.look, Look::Done) {
+                r.ready.get_or_insert(now);
+            }
+            if r.ready.is_some_and(|t| now >= t + 700) || now >= r.made + DRESSES_MS || far < DRESSES_AT || health < r.whole || r.scared.is_some() {
+                seen(image, r);
+                tracing::info!("hits: {} is seen after {} ms, {far:.0} m from him: {:?}", p.file, now - r.made, r.look);
+            }
         }
         let has_car = there(image, r.car);
         if r.drives && !r.seated && has_car {
@@ -1636,7 +1733,7 @@ unsafe fn lives(image: usize, maker: super::Maker, me: Entity, him: Pos, o: &Off
             }
         }
         if r.look == Look::Not && r.scared.is_none() {
-            if !r.drives && o.guards() == 0 && far > ROLL_M && r.rolls < ROLLS {
+            if r.unseen && !r.drives && o.guards() == 0 && far > ROLL_M && r.rolls < ROLLS {
                 // Another one, who may come as in the picture.
                 let (tries, rolls) = (r.tries, r.rolls + 1);
                 back(image, r);
@@ -2088,7 +2185,7 @@ unsafe fn armour(image: usize, [a, b]: Entity) {
 ///
 /// # Safety
 /// As `maker_tick`; they exist.
-unsafe fn tough(image: usize, [a, b]: Entity) {
+pub(super) unsafe fn tough(image: usize, [a, b]: Entity) {
     // SAFETY: by contract, throughout.
     unsafe {
         call(image + FLEE_ATTRIBUTES, &[a, b, 0, 0]);
@@ -2273,7 +2370,8 @@ unsafe fn fights(image: usize, me: Entity, stood: bool, r: &mut Run, now: u64) {
             call(image + CLEAR_TASKS, &[a, b, 1, 0]);
             call(image + SET_REL, &[a, b, ENEMY]);
             call(image + REL_BETWEEN, &[5, ENEMY, ALLY]);
-            tough(image, r.ped);
+            // (Tough since they were made. Not again: that gives the loadout
+            // once more, before his eyes. `draws` sees to it that they have a gun.)
             super::guards::draws(image, r.ped);
         } else {
             // (Still at it: not told again, which would interrupt them.)
@@ -2335,7 +2433,7 @@ mod tests {
 
     fn fresh() -> State {
         State {
-            kept: Kept::default(), generation: 0, epoch: 1_000_000, next: 0, page: 0, dice: 77, pos: [0.0; 3], run: None, ends: Vec::new(), left: Vec::new(), bad: Vec::new(), said: None, maker: 0, meter: None,
+            kept: Kept::default(), generation: 0, epoch: 1_000_000, next: 0, page: 0, dice: 77, pos: [0.0; 3], run: None, ends: Vec::new(), left: Vec::new(), bad: Vec::new(), said: None, maker: 0, meter: None, near: false,
         }
     }
 
@@ -2382,6 +2480,13 @@ mod tests {
         s.epoch = 5_000;
         s.clock(0);
         assert!(s.kept.rest.iter().all(|&r| r <= 5_000 + 2 * RESTS * 60) && s.kept.offers.iter().all(|x| x.until <= 5_000 + STAYS * 60));
+    }
+
+    #[test]
+    fn the_skull_is_over_them_and_off_right_by_them() {
+        assert!(!too_near(21.0, false) && too_near(19.0, false) && too_near(25.0, true) && !too_near(28.0, true));
+        assert_eq!(above([1.0, 2.0, 3.0], false), [1.0, 2.0, 3.0 + OVER_HEAD]);
+        const { assert!(OVER_ROOF > OVER_HEAD && SKULL_ON > SKULL_OFF && DRESSES_AT > SKULL_ON) };
     }
 
     #[test]

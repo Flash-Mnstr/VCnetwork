@@ -164,6 +164,43 @@ mod tests {
         show("4", at(At::Thread(6), 0), &v);
     }
 
+    /// `LARP_PHONE_PAGE_OUT=<folder>`, `LARP_CHAT_PHOTOS=<folder>`: Lucia's texts.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn lucia_pages() {
+        let Some(out) = std::env::var_os("LARP_PHONE_PAGE_OUT").map(std::path::PathBuf::from) else { return };
+        let dir = std::env::var_os("LARP_CHAT_PHOTOS").map(std::path::PathBuf::from).unwrap_or_default();
+        let l = |who, text| chat::Line { who, text, sticker: Sticker::None };
+        let c = |name, file: &str, status, last| Contact { name, photo: Some(dir.join(format!("{file}.png"))).filter(|p| p.is_file()), status, near: false, lines: vec![l(Who::Friend, last)], replies: vec![], unread: 0, typing: false };
+        let mut v = vec![c("Brian", "brian", "Has work for you", "you got a boat?"), c("Mandy", "mandy", "Available", "always busy missing you"), c("Cal", "cal", "Available", "bro i found a lizard"), c("Dunk", "dunk", "Available", "yo"), c("Vicki", "vicki", "Available", "kid is asleep. talk quiet"), c("DWNPLY", "dwnply", "Available", "new shoes drop friday"), c("Juan Gomez", "juan", "Cartel contact", "anything else"), c("Lucia", "lucia", "Available", "")];
+        let show = |name: &str, at, v: &[Contact]| {
+            let raw: Vec<u8> = larp_gpu::phonescreen::draw(&draw(&Browser { open: true, at, list: 7, reply: 0 }, v), 512, 1024).iter().flatten().copied().collect();
+            std::fs::write(out.join(format!("lucia-{name}.raw")), raw).unwrap();
+        };
+        v[7].lines.clear();
+        v[7].replies = vec![(0, "Break up with Lucia")];
+        show("1", At::List, &v);
+        show("2", At::Thread(7), &v);
+        v[7].replies.clear();
+        v[7].lines = vec![l(Who::Me, "Dang Lu you gained a lot of weight eating honeybuns in prison, I dont think i can do this anymore take care of Little Tomato for me."), l(Who::Friend, "WTF ARE YOU SERIOUS!!!!!!"), l(Who::Note, "You blocked Lucia")];
+        v[7].status = "Blocked";
+        show("3", At::Thread(7), &v);
+        show("4", At::List, &v);
+        // (Nine: more than fit at once.)
+        v.push(c("Tyrone", "tyrone", "Selling at La Casita", "cash goes on the counter. come get it when you want"));
+        v[8].unread = 3;
+        let all = "Morning. Your businesses made $92,350, it's in your bank. Vice Dock $12,400, The Rusty Anchor $9,800, Dynamix Fitness $8,000, The Vault $7,900, Riverbank Waterside Bar $7,400, Paradise Garage $6,900, Electric Boulevard $6,200, Empowered Electronics $5,900, 24/7 Bayside $5,300, Thorpe Adventures $4,600, Liquor Store NW 1st $4,400, PeeWee's Belville $4,250, Salon Belle $3,800, VC Network $3,000.";
+        v.push(c("Accountant", "accountant", "Keeps your books", all));
+        v[9].lines.insert(0, l(Who::Friend, "Morning. Thorpe Adventures made $4,600. It's in your bank."));
+        show("books", At::Thread(9), &v);
+        v[9].lines.truncate(1);
+        show("books1", At::Thread(9), &v);
+        for list in [0, 8] {
+            let raw: Vec<u8> = larp_gpu::phonescreen::draw(&draw(&Browser { open: true, list, ..Browser::default() }, &v), 512, 1024).iter().flatten().copied().collect();
+            std::fs::write(out.join(format!("lucia-nine{list}.raw")), raw).unwrap();
+        }
+    }
+
     /// `LARP_PHONE_PAGE_OUT=<folder>`, `LARP_CHAT_PHOTOS=<folder>`: the list and Brian's thread.
     #[cfg(target_os = "linux")]
     #[test]

@@ -159,21 +159,29 @@ pub(crate) unsafe fn current_character(image: usize, inventory: u32) -> Option<[
     }
 }
 
-/// A Stash Bag holding `item` that is not on the player (the game moves it
-/// off him at a load, run 133), and his bag holder to put it back in.
+/// A Stash Bag holding `item` (none: any) that is not on the player (the game
+/// moves it off him at a load, run 133), and his bag holder to put it back in.
+/// The bag counts as his still when another duffle took its place on his back
+/// (the owner's log, 2026-12-29: goods put away, and no new ones went in), so
+/// what is asked is whether he wears one.
 ///
 /// # Safety
 /// As `carried`.
-pub(crate) unsafe fn bag_away(image: usize, inventory: u32, item: u32) -> Option<([u32; 4], [u32; 4])> {
+pub(crate) unsafe fn bag_away(image: usize, inventory: u32, item: Option<u32>) -> Option<([u32; 4], [u32; 4])> {
     // SAFETY: by contract.
     unsafe {
-        if crate::shopfence::has_bag(image, inventory) {
+        if !crate::shopfence::worn(image, inventory).is_empty() {
             return None;
         }
         let ch = current_character(image, inventory)?;
         let holder = crate::shop::children(image, inventory, ch).into_iter().find(|c| c.id == crate::shopmoney::BAG_HOLDER)?;
         let bags = stacks_of(image, inventory, crate::shopmoney::STASH_BAG);
-        let bag = bags.into_iter().find(|b| crate::shop::children(image, inventory, b.guid).iter().any(|c| c.id == item && c.count > 0))?;
+        let bag = bags.into_iter().find(|b| match item {
+            Some(item) => crate::shop::children(image, inventory, b.guid).iter().any(|c| c.id == item && c.count > 0),
+            // (One in the other character's holder is not his.)
+            None => b.parent == holder.guid || crate::shop::get_item(image, inventory, b.parent).is_none_or(|p| p.id != crate::shopmoney::BAG_HOLDER),
+        })?;
+        tracing::info!("bag: his Stash Bag {:08x}:{:08x} is not worn: in item {:08x}, slot {:08x}, {} of it counted on him", bag.guid[2], bag.guid[3], crate::shop::get_item(image, inventory, bag.parent).map_or(0, |p| p.id), bag.slot, carried(image, inventory, crate::shopmoney::STASH_BAG));
         Some((bag.guid, holder.guid))
     }
 }
@@ -337,7 +345,14 @@ unsafe fn on_him(image: usize, inventory: u32, item: u32, carries: i64) -> Optio
 /// As `carried`.
 pub(crate) unsafe fn put_away(image: usize, inventory: u32, item: u32) -> u32 {
     // SAFETY: by contract.
-    let all: i64 = unsafe { stacks_of(image, inventory, item) }.iter().map(|s| s.count.max(0)).sum();
+    let mut stacks = unsafe { stacks_of(image, inventory, item) };
+    // (The walk can come to one stack by several ways: 4 bags were told as 12, 2026-12-29.)
+    let mut seen = Vec::new();
+    stacks.retain(|s| !seen.contains(&s.guid) && { seen.push(s.guid); true });
+    if stacks.len() > 1 {
+        tracing::debug!("bag: {item:08x} lies in {:?}", stacks.iter().map(|s| (s.count, s.guid[3], s.parent[3])).collect::<Vec<_>>());
+    }
+    let all: i64 = stacks.iter().map(|s| s.count.max(0)).sum();
     // SAFETY: by contract.
     (all - unsafe { carried(image, inventory, item) }).clamp(0, i64::from(u32::MAX)) as u32
 }
@@ -427,6 +442,9 @@ pub(crate) unsafe fn tick(image: usize) {
                             *phase = Phase::BagAsked;
                             job.new_bag = true;
                             tracing::info!("bag: #{}: the player has no Stash Bag anywhere; one is given where the game keeps it", job.id);
+                            // (With the game's duffle on his back too: 970d49ae, the duffle's
+                            // own item, is refused there, f535bf14, the owner's log, 2026-12-29
+                            // 03:01; a Stash Bag moved to him with it on stayed, 02:41.)
                             Some(add(crate::shopmoney::STASH_BAG, 1))
                         }
                     },
@@ -455,6 +473,13 @@ pub(crate) unsafe fn tick(image: usize) {
                         *phase = Phase::ItemsAsked;
                         Some(add(*item, *units))
                     }
+                    // Refused, as the bag counted as his isn't worn: that one
+                    // back on him, and once more.
+                    Phase::ItemsAsked if last.0 == Some(6) && !job.fetched => bag_away(image, inv, None).map(|(bag, to)| {
+                        *phase = Phase::BagFetched;
+                        job.fetched = true;
+                        call(image + crate::shop::MOVE_REQUEST_AT, &[u64::from(inv), crate::shop::move_struct_count(bag, to, 0x2a0d_e6f6, 1) as u64])[0] & 0xffff_ffff
+                    }),
                     _ => None,
                 }
             }

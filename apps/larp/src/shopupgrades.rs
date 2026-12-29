@@ -60,6 +60,7 @@ const BIZ_UPS: [BizUps; super::N] = [
     BizUps { key: super::LIQUOR, tiers: [("Cold storage", "Keep more stock chilled.", K::UP_LIQUOR_1), ("Special orders", "Source rare bottles on request.", K::UP_LIQUOR_2)], safe: 5_600 },
     BizUps { key: super::PEEWEES, tiers: [("Breakfast specials", "Pair breakfast sandwiches with coffee.", K::UP_PEEWEES_1), ("Catering orders", "Supply lunches for local offices.", K::UP_PEEWEES_2)], safe: 8_400 },
     BizUps { key: super::SALON, tiers: [("Hair care products", "Sell shampoo and conditioner to regulars.", K::UP_SALON_1), ("Bridal packages", "Book styling appointments for wedding parties.", K::UP_SALON_2)], safe: 3_200 },
+    BizUps { key: joaat(b"larp_business_thorpe_adventures"), tiers: [("Gator tours", "Boats go out to see the gators.", K::UP_THORPE_1), ("Fresh bait", "Sells live bait and tackle.", K::UP_THORPE_2)], safe: 9_200 },
 ];
 
 /// An operation's upgrades' prices (bulk supplier, premium product, bigger
@@ -657,6 +658,7 @@ mod tests {
             ("Liquor Store", 2_800, 3_500, 4_200),
             ("Peewees - Belville", 4_200, 5_250, 6_300),
             ("Salon Belle", 1_600, 2_000, 2_400),
+            ("Thorpe Adventures", 4_600, 5_750, 6_900),
         ];
         for (name, base, t1, t2) in table {
             let i = crate::business::BUSINESSES.iter().position(|b| b.name == name).expect(name);
@@ -694,8 +696,8 @@ mod tests {
             ("Palmer Fishing Dock", 100_000, 264, 1_463, 125),
             ("Westline Warehouse", 120_000, 400, 2_200, 100),
             ("Northwood Sawmill", 150_000, 500, 2_750, 100),
-            ("Cottonmouth Meth Lab", 24_000, 240, 1_650, 25),
-            ("Acid Lab", 16_000, 160, 1_100, 25),
+            ("Cottonmouth Meth Lab", 22_000, 320, 1_650, 25),
+            ("Acid Lab", 17_000, 200, 1_210, 25),
         ];
         assert_eq!(table.len(), OPS.len());
         for (k, (name, day, cost, unit, cap)) in table.into_iter().enumerate() {
@@ -752,7 +754,7 @@ mod tests {
         assert_eq!(row_of(key_of(Row::Biz(0, Some(2)))), None);
         // Each business has a page row and two upgrades, each operation three.
         let sold = (0..OPS.len()).filter(|&i| crate::shopempire::listed(i)).count();
-        assert_eq!((sold, rows().len()), (4, crate::business::BUSINESSES.len() * 3 + sold * 4));
+        assert_eq!((sold, rows().len()), (2, crate::business::BUSINESSES.len() * 3 + sold * 4));
         // The operation pages are the empire's own rows.
         let empire: Vec<u32> = crate::shopempire::rows().iter().map(|e| e.key).collect();
         for i in 0..OPS.len() {

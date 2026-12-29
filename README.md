@@ -6,13 +6,24 @@ A phone network for GTA VI story mode on PC, for the unofficial ports VODKA and 
 
 > **This is a modified version of [PandaMart v7](https://github.com/Leering/PandaMart) by Leering.** It is not the original. Please don't report its problems to the original authors.
 
-**Status:** in development. The code here is version 1.7.1, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Status:** in development. The code here is version 1.8.0, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 **One download for both ports.** Made on VODKA. On LarpMoreBetter it is tested by players (0.9.1), so please report any problems. See [Install](#install).
 
 ## Chapter 1 Forever
 
 This source also holds **Chapter 1 Forever** 1.2 (`apps/chapter1forever`), a separate mod that opens later features on a Chapter 1 save. It needs [ViceHook](https://github.com/0x000NULL/vicehook) 0.31.0 or newer.
+
+## New in 1.8.0
+
+- **La Casita**, a trap house: cook crack by hand, let Tyrone sell it, or sell it yourself.
+- **Drug flights** from Southpoint Airfield to buyers in the north. Bigger loads are riskier.
+- **Silk Alley** has a new market look, and you pick how each drug is sold.
+- Cook meth by hand, and sell lab stock wholesale in Key Lento.
+- Thorpe Adventures, daily texts from the Accountant, and the Y Hotel suite for rent.
+- Real time: the game clock follows your computer.
+- Friends follow and fight like the game's own companions.
+- The Westline Warehouse and the Northwood Sawmill are gone. Owners get their money back.
 
 ## New in 1.7.1
 
@@ -70,7 +81,7 @@ The full list is in [CHANGELOG.md](CHANGELOG.md).
 - **Text people.** Mandy, Cal, Dunk, Vicki and DWNPLY talk back, come hang out and fight beside you.
 - **Run drugs** for Brian through the swamp at night, with cops and airboats after you.
 - **Take jobs in the Assassination Market:** pick a target by photo, find them and get paid.
-- **Own drug businesses:** buy the place, keep it supplied and sell the goods at the Key Lento garage.
+- **Own drug businesses:** a trap house and two labs. Sell on Silk Alley, wholesale in Key Lento, or by plane up north.
 - **Control the weather**, including hurricanes that flood the streets.
 - **Buy, rent out and sell property** on Shillow.
 - **Buy cars, boats and aircraft**, bid on military vehicles, and call what you own from the Garage app.

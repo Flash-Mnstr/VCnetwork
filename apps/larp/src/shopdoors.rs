@@ -2,7 +2,7 @@
 //! to a live object first. Never call a door getter over a list of hashes.
 
 use super::{Addr, OBJECT_POOL, Pool, call, entity_place, pool_from, read, read_u64, u32_at, u64_at};
-use crate::shopentry::{BELVILLE, KEYS_TRAILER, KEY_LENTO_BEACH, KEY_LENTO_HOUSE, STAR_POINT};
+use crate::shopentry::{BELVILLE, HOTEL, KEYS_TRAILER, KEY_LENTO_BEACH, KEY_LENTO_HOUSE, STAR_POINT};
 
 const DOOR_TABLE: Addr = Addr(0x7c2_2880);
 const REQUEST_DOOR_FLAGS: Addr = Addr(0x3cd_5ff0);
@@ -79,13 +79,19 @@ pub(crate) fn terrace([x, y, z]: [f32; 3]) -> bool {
 // asked to break in. Their door models were never surveyed: take every
 // registered door hung inside the house instead (lowest and highest corner,
 // from the rooms' measured extents). These are unlocked, never driven open.
-const HOUSES: [(u32, [f32; 3], [f32; 3]); 5] = [
+const HOUSES: [(u32, [f32; 3], [f32; 3]); 7] = [
     // Apt. 201: the whole flat, upstairs in a building that is open below.
     (BAYSIDE, [-480.0, 1228.5, 6.3], [-466.0, 1246.0, 9.9]),
     // Close around it: other trailers stand in the same yard.
     (KEYS_TRAILER, [-2687.5, -6055.2, 2.2], [-2674.8, -6048.4, 5.7]),
     (KEY_LENTO_HOUSE, [-2358.0, -5575.0, 2.7], [-2340.5, -5558.5, 6.0]),
     (KEY_LENTO_BEACH, [-2331.0, -5535.0, 4.9], [-2312.0, -5516.5, 8.5]),
+    // The Y Hotel suite (rented): its balcony door was shut (the owner, 2026-12-28). Wide round the places
+    // known in it; its corners are still to be measured, by the survey in the log.
+    (HOTEL, [1990.0, 1582.0, 23.8], [2028.0, 1614.0, 28.4]),
+    // La Casita, the trap house in Hamlet (the owner's pick, 2026-12-28): off his map to a few metres, with every
+    // floor. The neighbours' houses are outside it.
+    (CASITA, [-2880.5, -3363.0, 4.5], [-2856.0, -3331.0, 13.5]),
     // The acid lab: the Moonstone Boutique and the room behind it. (Wide: its corners are still to be measured, by the
     // survey this writes to the log.)
     (ACID_LAB, [-2958.0, -6388.0, 2.0], [-2937.0, -6365.0, 7.0]),
@@ -122,6 +128,34 @@ pub(crate) fn enter_code() {
 
 fn hangs_at(image: usize, handle: u32) -> Option<(u64, [f32; 3])> {
     panel(&pool_from(OBJECT_POOL.0, read_u64(image + OBJECT_POOL)? as usize)?, handle)
+}
+
+/// La Casita's own key: "CASA". Not sold yet: it is open so that its table's
+/// place can be found.
+pub(crate) const CASITA: u32 = 0x4341_5341;
+/// He stands still so long, and within so much, for his place to be noted.
+const STILL_MS: u64 = 3_000;
+const STILL_M: f32 = 0.15;
+
+/// Where he stood still in or at La Casita: for the log, to put the table there.
+#[derive(Default)]
+pub(crate) struct Stand {
+    at: [f32; 3],
+    since: u64,
+    told: bool,
+}
+
+impl Stand {
+    /// Whether this is a new place he has stood at long enough.
+    pub(crate) fn still(&mut self, pos: [f32; 3], now: u64) -> bool {
+        if house_at(pos, 3.0, 3.0) != Some(CASITA) || (0..3).map(|i| (pos[i] - self.at[i]).powi(2)).sum::<f32>() > STILL_M * STILL_M {
+            *self = Self { at: pos, since: now, told: false };
+            return false;
+        }
+        let new = !self.told && now >= self.since + STILL_MS && house_at(pos, 3.0, 3.0) == Some(CASITA);
+        self.told |= new;
+        new
+    }
 }
 
 /// The acid lab's key (shopempire's; no home and no way of ours).
@@ -179,7 +213,7 @@ fn matches_panel(key: u32, model: u64, at: [f32; 3]) -> bool {
         PENTHOUSE => SLIDERS.contains(&model) && (-26.0..=13.0).contains(&at[0]) && (-926.0..=-901.0).contains(&at[1]) && (182.5..=186.5).contains(&at[2]),
         BELVILLE | STAR_POINT => PANELS.iter().any(|&(k, m, p, _)| key == k && model == m && (0..3).all(|i| (at[i] - p[i]).abs() <= 0.20)),
         BAYSIDE if at_the_entrance(at) => true,
-        BAYSIDE | KEYS_TRAILER | KEY_LENTO_HOUSE | KEY_LENTO_BEACH | ACID_LAB => house_at(at, 0.0, 0.0) == Some(key),
+        BAYSIDE | KEYS_TRAILER | KEY_LENTO_HOUSE | KEY_LENTO_BEACH | HOTEL | CASITA | ACID_LAB => house_at(at, 0.0, 0.0) == Some(key),
         _ => false,
     }
 }
@@ -424,6 +458,9 @@ impl Access {
             if first {
                 self.seen.push(door);
             }
+            if matches!(key, HOTEL | CASITA) && first && let Some((model, at)) = hangs_at(image, door.handle) {
+                tracing::info!("shop doors: {key:08x} id {:#018x} model {model:#018x} hangs at ({:.2} {:.2} {:.2})", door.id, at[0], at[1], at[2]);
+            }
             if key == ACID_LAB && let Some((model, at)) = hangs_at(image, door.handle) {
                 let inner = behind_the_keypad(at);
                 if first {
@@ -499,7 +536,7 @@ impl Access {
                 continue;
             }
             // The first way did nothing: the two others, one at a time.
-            if !restore && key == ACID_LAB && self.refused.contains(&door) {
+            if !restore && matches!(key, ACID_LAB | HOTEL | CASITA) && self.refused.contains(&door) {
                 let tried = self.ways.iter().find(|w| w.0 == door).map_or(0, |w| w.1);
                 if flags & 1 == 0 || tried >= 2 {
                     continue;
@@ -549,6 +586,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_hotels_suite_has_its_own_doors_and_not_the_lobbys() {
+        // Where the game starts him, and where he comes in.
+        for pos in [[2001.7, 1599.5, 25.8], [2006.98, 1595.93, 25.72], [2014.80, 1597.14, 25.81]] {
+            assert_eq!(nearby(pos), Some(HOTEL));
+            assert!(matches_panel(HOTEL, 1, pos));
+        }
+        assert_eq!(nearby([1960.68, 1570.41, 4.63]), None);
+        assert!(!matches_panel(HOTEL, 1, [2006.98, 1595.93, 21.0]) && !matches_panel(HOTEL, 1, [2006.98, 1595.93, 29.5]));
+    }
+
+    #[test]
     fn apartment_201_is_opened_from_the_hall_below_and_not_the_flats_beside_it() {
         assert!(whole_house(BAYSIDE) && !opens(BAYSIDE) && opens(KEYS_TRAILER));
         // At the entrance on the street, and inside the flat.
@@ -564,6 +612,19 @@ mod tests {
         // The building's front doors are looked at, and near him as he stands at them.
         assert!(matches_panel(BAYSIDE, 1, [-467.0, 1231.0, 3.6]) && !matches_panel(KEYS_TRAILER, 1, [-467.0, 1231.0, 3.6]));
         assert_eq!(nearby([-464.4, 1230.7, 3.4]), Some(BAYSIDE));
+    }
+
+    #[test]
+    fn la_casita_is_one_house_and_notes_where_he_stands() {
+        // Where he stood at its corner (his save, 2026-12-28), and next door.
+        let corner = [-2872.9, -3336.4, 7.4];
+        assert_eq!(nearby(corner), Some(CASITA));
+        assert!(matches_panel(CASITA, 1, corner) && nearby([-2872.9, -3315.0, 7.4]).is_none() && nearby([-2890.0, -3375.0, 7.4]).is_none());
+        let mut s = Stand::default();
+        assert!(!s.still(corner, 1_000) && !s.still(corner, 3_900) && s.still(corner, 4_000) && !s.still(corner, 9_000));
+        let on = [corner[0] + 1.0, corner[1], corner[2]];
+        assert!(!s.still(on, 9_100) && s.still(on, 12_100));
+        assert!(!s.still([0.0; 3], 20_000) && !s.still([0.0; 3], 30_000));
     }
 
     #[test]

@@ -69,7 +69,15 @@
 //! - `LARP_GUARDS_AWAY=0`: no mission or cutscene check.
 //! - `LARP_GUARDS_RECIPE=<word>,...`: `nobuddy` (no buddy mode or tag),
 //!   `noarmed` (no buddy_force_armed tag), `nogroup` (follow by task only),
-//!   `link` (also CptnTrainer's follower call 0xC753288C9B024633, unknown).
+//!   `nolink` (friends are not made the game's own companions).
+//!
+//! Friends are also made companions of the player the way the game's scripts
+//! do it (0xC753288C9B024633, 160 calls in 56 of them; ViceHook's native
+//! list calls it VI_ADD_PED_TO_GROUP_OF_PED). Being in his ped group alone
+//! does not do that: the companion number of a person (his part for it at
+//! +0x680) is only given there, and the game's follow code looks at that part
+//! [D: 0x4aeb4a0, 0x39a6ac0]. So the mod leaves a companion's way to the game
+//! until he is far behind.
 //!
 //! Credits: CptnTrainer (CptnMath, github.com/CptnMathh/CptnTrainer,
 //! AGPL-3.0 with attribution terms; its bodyguard set-up credits worldsmith
@@ -146,15 +154,30 @@ const SEPARATION: Addr = Addr(0x4bd_70a0);
 const TELEPORT_TO_LEADER: Addr = Addr(0x4bd_8430);
 /// _SET_ENABLE_GROUP_FOLLOW (group 2, flag) [C: vise name].
 const GROUP_FOLLOW: Addr = Addr(0x4bd_6ab0);
-/// _SET_ENABLE_BUDDY_MODE (ped 2, flag) [C: vise name].
+/// Named _SET_ENABLE_BUDDY_MODE by vise; it only shows or hides the map icon
+/// a companion gets from the game [D: 0x39a74a0].
 const BUDDY_MODE: Addr = Addr(0x4bd_6a30);
 /// _BUDDY_ADD_PED (owner 2, buddy 2) [C: vise name]: recipe `buddyadd`.
 const BUDDY_ADD: Addr = Addr(0x4bc_6fa0);
-/// 0xC753288C9B024633 (ped 2, ped 2, flag, flag) and its undo
-/// 0xF3043095112DFF9F: CptnTrainer's guard calls them; what they do is not
-/// known (recipe `link`).
+/// 0xC753288C9B024633 (ped 2, the player's ped 2, also into his group, a
+/// second flag the scripts mostly leave 0) makes a companion of the player;
+/// 0xF3043095112DFF9F undoes it (the scripts pass 1, 1); VI_ARE_PEDS_BUDDIES
+/// (ped 2, ped 2) tells whether they are.
 const FOLLOWER_LINK: Addr = Addr(0x4bd_5b20);
 const FOLLOWER_UNLINK: Addr = Addr(0x4bd_3de0);
+const ARE_COMPANIONS: Addr = Addr(0x4bc_6b20);
+/// The game's own functions behind them, only looked up in the measured build:
+/// a handle's person, and that person's companion part by his number (+0x9c).
+/// Their first bytes are checked before use.
+const PED_RESOLVE: Addr = Addr(0x526_e340);
+const COMPANION_PART: Addr = Addr(0x7b_a8d0);
+/// Gives a person the parts companions need, if he has none yet (his record).
+/// FOLLOWER_LINK does this itself for both, then writes to them unasked, so
+/// it is done first here and looked at.
+const COMPANION_GIVE: Addr = Addr(0x2db_3830);
+const COMPANION_GIVE_BYTES: [u8; 13] = [0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x50, 0x8b, 0x99, 0x9c, 0, 0, 0];
+const PED_RESOLVE_BYTES: [u8; 6] = [0x56, 0x48, 0x83, 0xec, 0x20, 0xe8];
+const COMPANION_PART_BYTES: [u8; 12] = [0x89, 0xc8, 0x25, 0, 0, 0x3e, 0, 0x3d, 0, 0, 6, 0];
 /// _ADD_PED_BEHAVIOR_TAG (ped 2, tag hash).
 const BEHAVIOR_TAG: Addr = Addr(0x4bd_3a00);
 /// SET_PED_RELATIONSHIP_GROUP_HASH (ped 2, hash).
@@ -206,14 +229,24 @@ const ROBBERY_IGNORES: Addr = Addr(0x4bd_b560);
 const INTIMIDATED: Addr = Addr(0x4bd_0d20);
 const EASE_INTIMIDATED: Addr = Addr(0x44b_dda0);
 const INVINCIBLE: Addr = Addr(0x3c1_4370);
+/// IS_PED_SWIMMING (ped 2). SET_PED_MAX_TIME_IN_WATER and
+/// SET_PED_MAX_TIME_UNDERWATER (ped 2, f32 s; below 0 is the game's default
+/// again [D], which has him drown).
+const SWIMMING: Addr = Addr(0x4bd_1ab0);
+const TIME_IN_WATER: Addr = Addr(0x4bd_99c0);
+const TIME_UNDER_WATER: Addr = Addr(0x4bd_9a50);
+const NEVER_DROWNS_S: f32 = 1.0e6;
 /// GET_SAFE_COORD_FOR_PED (place 2, on ground, out place, flags) -> bool;
 /// GET_GAMEPLAY_CAM_ROT.
 const SAFE_COORD: Addr = Addr(0x4bc_e580);
 const CAMERA_ROT: Addr = Addr(0x3cd_1fc0);
 /// A friend's health is this many times what it takes to put him down, so
-/// that no single hit kills him; how long he stays down.
+/// that no single hit kills him; how long he lies there at the most, for the
+/// game to take him away out of sight; and how long he is in the hospital
+/// then, in seconds of the game's clock (two hours, some 14 minutes).
 const SPARE: i32 = 20;
-const DOWN_MS: u64 = 20_000;
+const LIES_MS: u64 = 600_000;
+const WARD_S: i64 = 2 * 3_600;
 const IS_PISTOL: Addr = Addr(0x4a8_b550);
 const IS_RIFLE: Addr = Addr(0x4a8_b670);
 const IS_SHOTGUN: Addr = Addr(0x4a8_b790);
@@ -353,12 +386,12 @@ pub(crate) static TIERS: [Tier; 8] = [
     person("Private contractor", "contractor", &["s_m_x_aa_privatesecurityhighend_00", "s_m_x_di_privatesecurity_00", "s_m_x_aa_privatesecurityhigh_00"], &[CARBINE, ASSAULT], 2.5, 65, false),
     // Mandy of the story, else adults in the title's club wear. Both guns are
     // given (`friend`), so the submachine gun is the best.
-    person("Mandy", "Mandy", &["cs_mandy", "a_f_x_aa_promotergirl_nightlife_mixed_mid_00", "a_f_x_aa_localrefined_nightlife_mixed_high_00", "a_f_x_aa_hiphop_nightlife_mixed_mid_00"], &[PISTOL, SMG], 1.5, 45, true),
-    person("Cal", "Cal", &["cs_cal", "a_m_x_aa_scubaboat_mixed_mixed_mid_00"], &[PISTOL, SHOTGUN], 1.75, 40, true),
-    person("Dunk", "Dunk", &["cs_dunk", "cs_dunk_porter"], &[REVOLVER, SHOTGUN], 1.25, 30, true),
-    person("Vicki", "Vicki", &["cs_vicki", "cs_vicky"], &[PISTOL, SMG], 1.5, 45, true),
+    person("Mandy", "Mandy", &["cs_mandy", "a_f_x_aa_promotergirl_nightlife_mixed_mid_00", "a_f_x_aa_localrefined_nightlife_mixed_high_00", "a_f_x_aa_hiphop_nightlife_mixed_mid_00"], &[PISTOL, SMG], 1.5, 55, true),
+    person("Cal", "Cal", &["cs_cal", "a_m_x_aa_scubaboat_mixed_mixed_mid_00"], &[PISTOL, SHOTGUN], 1.75, 50, true),
+    person("Dunk", "Dunk", &["cs_dunk", "cs_dunk_porter"], &[REVOLVER, SHOTGUN], 1.25, 45, true),
+    person("Vicki", "Vicki", &["cs_vicki", "cs_vicky"], &[PISTOL, SMG], 1.5, 55, true),
     // (The rapper; the owner's wish, 2026-12-24.)
-    person("DWNPLY", "DWNPLY", &["cs_dwnply"], &[PISTOL, SMG], 1.5, 40, true),
+    person("DWNPLY", "DWNPLY", &["cs_dwnply"], &[PISTOL, SMG], 1.5, 50, true),
 ];
 
 
@@ -473,6 +506,15 @@ impl Still {
 const REGROUP_MS: u32 = 3_000;
 /// So far behind he drops whatever fight he is in and runs.
 const BREAK_OFF_M: f32 = 45.0;
+
+/// A companion nearer than this is left to the game's own following: the
+/// mod's calls and hurry would take him off the way the game found.
+const COMPANION_ROOM_M: f32 = 20.0;
+
+/// How far behind somebody counts for the mod's own catching up.
+fn left_behind(companion: bool, d: f32) -> f32 {
+    if companion && d <= COMPANION_ROOM_M { 0.0 } else { d }
+}
 
 /// How fast a guard moves when he is `d` metres behind on foot (1 as people
 /// do). He is never moved to the player: the game takes the whole group along
@@ -646,9 +688,15 @@ struct Body {
     member: bool,
     joins_failed: u32,
     follow_task: bool,
+    /// The game's own companion of the player (last check), and how often
+    /// that was asked for in vain.
+    companion: bool,
+    links_failed: u32,
     group_check_at: u64,
     regroup: Regroup,
     stuck: Still,
+    /// Told in the log that the player's vehicle has no seat for him.
+    seatless: bool,
     /// Made to run faster than people do, to catch up.
     hurries: bool,
     /// The player's car: since when he is in it without this guard; when the
@@ -673,12 +721,46 @@ struct Body {
     /// The gun last told in the log.
     fights_with: u32,
     called_at: u64,
-    /// A friend is out cold with less health than this; until when; and when
-    /// it is looked at whether he got up.
+    /// A friend goes to the hospital with less health than this.
     floor: i32,
-    down_until: u64,
-    up_check: u64,
+    fit: Fit,
     nerve: Nerve,
+}
+
+/// A friend's health as the mod set it, to tell the game's own changes to it
+/// from harm: made a companion, he has two thirds of it at once (dev250 took
+/// that for being shot, and sent him to the hospital as he arrived).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Fit {
+    /// What it was set to (0: not a friend), and the maximum and the health
+    /// read right after.
+    most: i32,
+    max: i32,
+    health: i32,
+    /// Until then a drop comes from being made a companion.
+    settles: u64,
+    times: u32,
+}
+
+/// How long after he is made a companion his health may still change, and how
+/// often it is set again for one body (after that only the floor moves).
+const SETTLES_MS: u64 = 2000;
+const FITS: u32 = 8;
+
+impl Fit {
+    const fn none() -> Fit {
+        Fit { most: 0, max: 0, health: 0, settles: 0, times: 0 }
+    }
+
+    /// Whether the game changed it, not somebody who hurt him.
+    fn changed(&self, max: i32, health: i32, now: u64) -> bool {
+        self.most != 0 && (max != self.max || (now < self.settles && health < self.health))
+    }
+
+    /// The health he goes to the hospital under: his own less than he has.
+    fn floor(&self) -> i32 {
+        (self.health - self.most / SPARE).max(0)
+    }
 }
 
 impl Body {
@@ -698,9 +780,12 @@ impl Body {
             member: false,
             joins_failed: 0,
             follow_task: false,
+            companion: false,
+            links_failed: 0,
             group_check_at: 0,
             regroup: Regroup::NEW,
             stuck: Still { at: [0.0; 3], clock: 0, calls: 0 },
+            seatless: false,
             hurries: false,
             car_since: None,
             enter_at: 0,
@@ -724,8 +809,7 @@ impl Body {
             fights_with: 0,
             called_at: 0,
             floor: 0,
-            down_until: 0,
-            up_check: 0,
+            fit: Fit::none(),
             nerve: Nerve::NEW,
         }
     }
@@ -746,6 +830,8 @@ struct State {
     hired: [Option<usize>; CAP],
     /// Whether each friend waits (true) or follows (saved).
     friend_waits: [bool; chat::FRIENDS],
+    /// Each friend in the hospital: until when by the game's clock, else 0 (saved).
+    ward: [i64; chat::FRIENDS],
     cal: Wear,
     /// The hook's next step (100 ms apart).
     hook_at: u64,
@@ -761,6 +847,9 @@ struct State {
     groups_ranged: Vec<[u64; 2]>,
     /// When a group was last made for him.
     group_made: Option<Instant>,
+    /// Rooms ms the player last fired, and who he then had his gun on.
+    he_fired_at: u64,
+    his_target: Option<([u64; 2], u64)>,
     /// Mission or cutscene: guards kept away until (rooms ms), and why.
     away_until: u64,
     away_why: &'static str,
@@ -790,7 +879,7 @@ struct State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
-pub(super) fn is_mod_actor(ped: [u64; 2]) -> bool {
+pub(crate) fn is_mod_actor(ped: [u64; 2]) -> bool {
     super::staff::protected_by(&STATE, |state| {
         state.as_ref().is_some_and(|s| s.bodies.iter().any(|b| b.ped == ped))
     })
@@ -866,6 +955,7 @@ impl State {
         let s = State {
             hired: [None; CAP],
             friend_waits: [false; chat::FRIENDS],
+            ward: [0; chat::FRIENDS],
             cal: Wear::default(),
             hook_at: 0,
             notice: None,
@@ -875,6 +965,8 @@ impl State {
             group: [0; 2],
             groups_ranged: Vec::new(),
             group_made: None,
+            he_fired_at: 0,
+            his_target: None,
             away_until: 0,
             away_why: "",
             away: false,
@@ -942,6 +1034,7 @@ pub(crate) fn save_lines() -> Vec<String> {
     let Some(s) = g.as_ref() else { return Vec::new() };
     let mut lines = lines_of(&s.hired);
     lines.extend(chat::save_lines(&s.friend_waits));
+    lines.extend(ward_lines(&s.ward));
     if s.cal.keeps != 0 {
         lines.push(format!("wear cal {:08x}", s.cal.keeps));
     }
@@ -965,6 +1058,28 @@ fn parse_lines(lines: &[String]) -> [Option<usize>; CAP] {
     hired
 }
 
+fn ward_lines(ward: &[i64; chat::FRIENDS]) -> Vec<String> {
+    ward.iter().enumerate().filter(|w| *w.1 != 0).map(|(i, until)| format!("ill {i} {until}")).collect()
+}
+
+/// Who is in the hospital by a save's lines, and until when. (Not the "ward"
+/// lines of dev250: it sent friends there for nothing.)
+fn warded(lines: &[String]) -> [i64; chat::FRIENDS] {
+    let mut ward = [0; chat::FRIENDS];
+    for w in crate::modsave::tagged(lines, "ill") {
+        if let (Some(i), Some(until)) = (w.first().and_then(|i| i.parse::<usize>().ok()).filter(|&i| i < chat::FRIENDS), w.get(1).and_then(|t| t.parse().ok())) {
+            ward[i] = until;
+        }
+    }
+    ward
+}
+
+/// Whether one there until `until` is out again (a clock set back counts too:
+/// nobody stays longer than that).
+fn discharged(until: i64, clock: i64) -> bool {
+    clock != 0 && (clock >= until || until - clock > WARD_S)
+}
+
 /// The outfit Cal keeps, by a save's lines.
 fn worn(lines: &[String]) -> u32 {
     crate::modsave::tagged(lines, "wear").find(|w| w.first() == Some(&"cal")).and_then(|w| u32::from_str_radix(w.get(1)?, 16).ok()).unwrap_or(0)
@@ -976,6 +1091,7 @@ pub(crate) fn restore(lines: &[String]) {
     let friend_waits = chat::restore(lines);
     with_state(|s| {
         s.friend_waits = friend_waits;
+        s.ward = warded(lines);
         s.cal = Wear { keeps: worn(lines), ..Wear::default() };
         s.hired = hired;
         s.reload = true;
@@ -1064,6 +1180,100 @@ unsafe fn vehicle_of(image: usize, ped: [u64; 2]) -> Option<[u64; 2]> {
     }
 }
 
+/// # Safety
+/// As `call`.
+unsafe fn swims(image: usize, ped: [u64; 2]) -> bool {
+    // SAFETY: by contract.
+    image + SWIMMING != 0 && yes(unsafe { call(image + SWIMMING, &[ped[0], ped[1]]) })
+}
+
+/// Whom the mod made companions, and of whom.
+static COMPANIONS: Mutex<Vec<([u64; 2], [u64; 2])>> = Mutex::new(Vec::new());
+
+/// Gives this person the part companions need and tells whether he has it.
+/// People get it only when they are first made companions (dev246 only
+/// looked, so it always said no). Making one without it a companion could
+/// stop the game: it writes to the part unasked when he is the first one
+/// [D: 0x39a6cb0].
+///
+/// # Safety
+/// As `call`, for somebody who exists.
+unsafe fn can_be_companion(image: usize, ped: [u64; 2]) -> bool {
+    let (resolve, part, give) = (image + PED_RESOLVE, image + COMPANION_PART, image + COMPANION_GIVE);
+    let same = |at: usize, bytes: &[u8]| at != 0 && read(at, bytes.len()).is_some_and(|b| b == bytes);
+    if !crate::modaddr::resolving() || !same(resolve, &PED_RESOLVE_BYTES) || !same(part, &COMPANION_PART_BYTES) || !same(give, &COMPANION_GIVE_BYTES) {
+        tracing::info!("guards: no companions: the game's functions for them are not as measured");
+        return false;
+    }
+    // SAFETY: the functions checked just now; the first reads our handle.
+    unsafe {
+        let resolve: extern "win64" fn(*const u64) -> usize = std::mem::transmute(resolve);
+        let part: extern "win64" fn(u32) -> usize = std::mem::transmute(part);
+        let give: extern "win64" fn(usize) = std::mem::transmute(give);
+        let person = resolve(ped.as_ptr());
+        let Some(n) = (person != 0).then(|| read(person + 0x9c, 4)).flatten() else { return false };
+        let Ok(n) = <[u8; 4]>::try_from(&n[..]) else { return false };
+        let n = u32::from_le_bytes(n);
+        if part(n) == 0 {
+            give(person);
+        }
+        let has = part(n) != 0;
+        if !has {
+            tracing::info!("guards: the game gave {ped:x?} no companion part");
+        }
+        has
+    }
+}
+
+/// Makes him the player's companion as the game's scripts do; whether he is.
+/// The game's own map icon for him stays off: the mod draws one.
+///
+/// # Safety
+/// As `call`, on the maker thread, both exist.
+unsafe fn befriend(image: usize, me: [u64; 2], ped: [u64; 2]) -> bool {
+    if [FOLLOWER_LINK, FOLLOWER_UNLINK, ARE_COMPANIONS].iter().any(|&n| image + n == 0) {
+        return false;
+    }
+    // SAFETY: by contract, throughout.
+    unsafe {
+        if !can_be_companion(image, me) || !can_be_companion(image, ped) {
+            return false;
+        }
+        // (Of the other lead before, if he was.)
+        part_ways(image, ped);
+        call(image + FOLLOWER_LINK, &[ped[0], ped[1], me[0], me[1], 1, 0]);
+        call(image + BUDDY_MODE, &[ped[0], ped[1], 0]);
+        let mut all = COMPANIONS.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|c| exists(image, c.0));
+        all.push((ped, me));
+        companions(image, me, ped)
+    }
+}
+
+/// # Safety
+/// As `call`.
+unsafe fn companions(image: usize, me: [u64; 2], ped: [u64; 2]) -> bool {
+    // SAFETY: by contract.
+    image + ARE_COMPANIONS != 0 && yes(unsafe { call(image + ARE_COMPANIONS, &[ped[0], ped[1], me[0], me[1]]) })
+}
+
+/// Undoes `befriend`, before he waits, goes or is deleted, so that no story
+/// script finds him at the player's side.
+///
+/// # Safety
+/// As `call`, on the maker thread.
+unsafe fn part_ways(image: usize, ped: [u64; 2]) {
+    let mut all = COMPANIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(k) = all.iter().position(|c| c.0 == ped) else { return };
+    let (_, of) = all.swap_remove(k);
+    // SAFETY: by contract.
+    unsafe {
+        if exists(image, ped) && exists(image, of) && companions(image, of, ped) {
+            call(image + FOLLOWER_UNLINK, &[ped[0], ped[1], of[0], of[1], 1, 1]);
+        }
+    }
+}
+
 /// Deleted at once (the calling script takes him first).
 ///
 /// # Safety
@@ -1071,6 +1281,7 @@ unsafe fn vehicle_of(image: usize, ped: [u64; 2]) -> Option<[u64; 2]> {
 unsafe fn delete(image: usize, ped: [u64; 2]) {
     // SAFETY: by contract; the native writes 16 bytes at the handle's address.
     unsafe {
+        part_ways(image, ped);
         call(image + MISSION_ENTITY, &[ped[0], ped[1], 1, 1]);
         let mut h = ped;
         call(image + DELETE_PED, &[h.as_mut_ptr() as u64]);
@@ -1084,6 +1295,7 @@ unsafe fn delete(image: usize, ped: [u64; 2]) {
 pub(super) unsafe fn let_go(image: usize, ped: [u64; 2]) {
     // SAFETY: by contract; the native writes 16 bytes at the handle's address.
     unsafe {
+        part_ways(image, ped);
         let mut h = ped;
         call(image + NO_LONGER_NEEDED, &[h.as_mut_ptr() as u64]);
     }
@@ -1094,12 +1306,9 @@ pub(super) unsafe fn let_go(image: usize, ped: [u64; 2]) {
 ///
 /// # Safety
 /// Call on the maker thread, for a live guard created by this slot.
-unsafe fn retire(image: usize, me: [u64; 2], ped: [u64; 2], link: bool) -> bool {
+unsafe fn retire(image: usize, ped: [u64; 2]) -> bool {
     unsafe {
         call(image + REMOVE_FROM_GROUP, &ped);
-        if link {
-            call(image + FOLLOWER_UNLINK, &[me[0], me[1], ped[0], ped[1], 1, 1]);
-        }
         delete(image, ped);
         !exists(image, ped)
     }
@@ -1217,6 +1426,27 @@ pub(super) unsafe fn out_of_sight(image: usize, pos: [f32; 3], slot: usize) -> O
     }
 }
 
+/// Nobody made or taken away at `at` (the ground's height) is seen: behind the
+/// camera, or a wall before both his chest and his head. `pos` is the player's.
+/// Not known counts as seen.
+///
+/// # Safety
+/// As `call`.
+pub(super) unsafe fn unseen(image: usize, pos: [f32; 3], at: [f32; 3]) -> bool {
+    // SAFETY: by contract, throughout; rays against the map only.
+    unsafe {
+        if image + CAMERA_ROT != 0 {
+            let yaw = unplace(&call(image + CAMERA_ROT, &[2]))[2];
+            let yaw = if yaw.abs() > std::f32::consts::TAU + 0.01 { yaw.to_radians() } else { yaw };
+            if yaw.is_finite() && behind(yaw, pos, at) {
+                return true;
+            }
+        }
+        // (The camera is over his shoulder: from there, a bit high.)
+        [1.0, 1.8].iter().all(|h| ray(image, [pos[0], pos[1], pos[2] + 1.2], [at[0], at[1], at[2] + h], 1).is_some())
+    }
+}
+
 /// Distances and turns from the camera's own way, straight behind first.
 fn tries_round(slot: usize) -> impl Iterator<Item = (f32, f32)> {
     let first = [0.0, 25.0, -25.0, 45.0, -45.0, 12.0, -12.0][slot % 7];
@@ -1299,9 +1529,6 @@ unsafe fn join(image: usize, me: [u64; 2], ped: [u64; 2], s: &mut State) -> bool
         let p = ped;
         call(image + SET_MEMBER, &[p[0], p[1], g[0], g[1]]);
         call(image + TELEPORT_TO_LEADER, &[p[0], p[1], g[0], g[1], 1]);
-        if s.has("link") {
-            call(image + FOLLOWER_LINK, &[me[0], me[1], p[0], p[1], 1, 0]);
-        }
         if s.has("buddyadd") {
             call(image + BUDDY_ADD, &[me[0], me[1], p[0], p[1]]);
         }
@@ -1492,10 +1719,21 @@ unsafe fn configure(image: usize, me: [u64; 2], s: &mut State, i: usize, now: u6
         // A friend is never killed: he has far more than his own, and is out
         // cold once he has lost what is his.
         let most = if tier.friend { own * SPARE } else { own };
-        s.bodies[i].floor = if tier.friend { most - own } else { 0 };
         call(image + SET_MAX_HEALTH, &[p[0], p[1], most as u64]);
+        // Beside the player's boat they swim, and drowned bit by bit.
+        for time in [TIME_IN_WATER, TIME_UNDER_WATER] {
+            if image + time != 0 {
+                call(image + time, &[p[0], p[1], f(NEVER_DROWNS_S)]);
+            }
+        }
         call(image + SET_HEALTH, &[p[0], p[1], most as u64, 0, 0, 0, 0]);
         let health = call(image + GET_HEALTH, &[p[0], p[1]])[0] as i32;
+        if tier.friend {
+            let max = call(image + GET_MAX_HEALTH, &[p[0], p[1], 0])[0] as i32;
+            let fit = Fit { most, max, health, ..Fit::none() };
+            s.bodies[i].fit = fit;
+            s.bodies[i].floor = fit.floor();
+        }
         let mut armour = Vec::new();
         for zone in 0..6u64 {
             let before = f32::from_bits(call(image + ARMOUR_GET, &[p[0], p[1], zone])[0] as u32);
@@ -1595,6 +1833,10 @@ pub(super) unsafe fn maker_tick(image: usize, me: [u64; 2], rooms: &mut Rooms, n
         EPOCH.store(crate::shopclock::epoch(image), std::sync::atomic::Ordering::Relaxed);
         for i in 0..CAP {
             slot_step(image, me, pos, my_car, s, i, maker, ok, now);
+        }
+        // (Four looks a second: once a second missed most of his shots.)
+        if image + IS_SHOOTING != 0 && s.bodies[HIRED..].iter().any(|b| b.here == Here::Yes) && yes(call(image + IS_SHOOTING, &[me[0], me[1]])) {
+            s.he_fired_at = now;
         }
         assist(image, me, pos, s, now);
         tests(image, me, pos, rooms, s, maker, now);
@@ -1765,7 +2007,7 @@ unsafe fn slot_step(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u
             if exists(image, b.ped) {
                 if yes(call(image + DEAD_OR_DYING, &[b.ped[0], b.ped[1], 1])) {
                     let_go(image, b.ped);
-                } else if !retire(image, me, b.ped, s.has("link")) {
+                } else if !retire(image, b.ped) {
                     // Keep ownership and retry on the next maker step.
                     return;
                 }
@@ -1808,7 +2050,7 @@ unsafe fn slot_step(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u
                 }
             }
             (Some(_), Here::Yes) => {
-                if i >= HIRED && ok && exists(image, b.ped) && spared(image, s, i, now) {
+                if i >= HIRED && ok && exists(image, b.ped) && hurt(image, s, i, now) {
                     return;
                 }
                 if !exists(image, b.ped) {
@@ -1858,68 +2100,65 @@ unsafe fn slot_step(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u
     }
 }
 
-/// Mandy and Cal do not die: out cold for a while, then on their feet and
-/// with him again. True while that is all there is to do with them.
+/// Friends do not die: one who is shot down goes to the hospital and is no
+/// longer with him (the owner's word, 2026-12-28); he can be asked again once
+/// out. True when that happened now.
 ///
 /// # Safety
 /// As `call`, on the maker thread, for a body that exists.
-unsafe fn spared(image: usize, s: &mut State, i: usize, now: u64) -> bool {
+unsafe fn hurt(image: usize, s: &mut State, i: usize, now: u64) -> bool {
     let b = s.bodies[i];
     let p = b.ped;
     // SAFETY: by contract, throughout.
     unsafe {
         let dead = yes(call(image + DEAD_OR_DYING, &[p[0], p[1], 1]));
         let health = call(image + GET_HEALTH, &[p[0], p[1]])[0] as i32;
-        if b.down_until == 0 {
-            if b.up_check != 0 && now >= b.up_check {
-                s.bodies[i].up_check = 0;
-                if yes(call(image + IS_RAGDOLL, &[p[0], p[1]])) {
-                    tracing::info!("guards: {} did not get up: made again", TIERS[b.tier].name);
-                    delete(image, p);
-                    s.bodies[i] = Body { retry_at: now, wait_at: b.wait_at, ..Body::none() };
-                    return true;
-                }
+        let max = call(image + GET_MAX_HEALTH, &[p[0], p[1], 0])[0] as i32;
+        if !dead && b.fit.changed(max, health, now) {
+            let mut fit = b.fit;
+            fit.times += 1;
+            if fit.times <= FITS {
+                call(image + SET_MAX_HEALTH, &[p[0], p[1], fit.most as u64]);
+                call(image + SET_HEALTH, &[p[0], p[1], fit.most as u64, 0, 0, 0, 0]);
             }
-            if !dead && (b.floor == 0 || health >= b.floor) {
-                return false;
+            fit.max = call(image + GET_MAX_HEALTH, &[p[0], p[1], 0])[0] as i32;
+            fit.health = call(image + GET_HEALTH, &[p[0], p[1]])[0] as i32;
+            s.bodies[i].fit = fit;
+            s.bodies[i].floor = fit.floor();
+            if fit.times <= FITS {
+                tracing::info!("guards: {}: the game changed his health to {health} of {max}; set again, reads {} of {}, down under {}", TIERS[b.tier].name, fit.health, fit.max, fit.floor());
             }
-            let rides = vehicle_of(image, p).is_some();
-            tracing::info!("guards: {} is down (health {health} of {}, dead {dead}, in a car {rides})", TIERS[b.tier].name, b.floor);
-            if !dead {
-                call(image + INVINCIBLE, &[p[0], p[1], 1]);
-                if !rides && image + KNOCK_OUT != 0 {
-                    call(image + BLOCK_EVENTS, &[p[0], p[1], 1]);
-                    call(image + KNOCK_OUT, &[p[0], p[1], DOWN_MS, 0]);
-                    call(image + KNOCK_TIME, &[p[0], p[1], DOWN_MS]);
-                }
-            }
-            s.bodies[i].down_until = now + DOWN_MS;
-            chat::down(i - HIRED);
-            s.say(format!("{} is down. Give it a moment.", chat::name(i - HIRED)));
-            return true;
+            return false;
         }
-        if now < b.down_until {
-            return true;
+        if !dead && (b.floor == 0 || health >= b.floor) {
+            return false;
         }
-        if dead {
-            // The body as it lies does not wake: another, beside him.
+        let rides = vehicle_of(image, p).is_some();
+        tracing::info!("guards: {} is down (health {health} of {}, dead {dead}, in a car {rides}, swimming {}): to the hospital", TIERS[b.tier].name, b.floor, swims(image, p));
+        call(image + REMOVE_FROM_GROUP, &p);
+        if rides && !dead {
+            // (Nobody lies down in a seat.)
             delete(image, p);
-            s.bodies[i] = Body { retry_at: now, wait_at: b.wait_at, ..Body::none() };
         } else {
-            let most = call(image + GET_MAX_HEALTH, &[p[0], p[1], 0])[0];
-            call(image + WAKE, &[p[0], p[1]]);
-            call(image + CLEAR_TASKS, &[p[0], p[1], 1, 0]);
-            call(image + SET_HEALTH, &[p[0], p[1], most, 0, 0, 0, 0]);
-            call(image + BLOCK_EVENTS, &[p[0], p[1], 0]);
-            call(image + INVINCIBLE, &[p[0], p[1], 0]);
-            let bm = &mut s.bodies[i];
-            (bm.down_until, bm.up_check) = (0, now + 6_000);
-            (bm.member, bm.joins_failed, bm.group_check_at, bm.told_wait) = (false, 0, 0, false);
+            // He lies there until the game takes him away out of sight.
+            if !dead && image + KNOCK_OUT != 0 {
+                call(image + INVINCIBLE, &[p[0], p[1], 1]);
+                call(image + BLOCK_EVENTS, &[p[0], p[1], 1]);
+                call(image + KNOCK_OUT, &[p[0], p[1], LIES_MS, 0]);
+                call(image + KNOCK_TIME, &[p[0], p[1], LIES_MS]);
+            }
+            let_go(image, p);
         }
-        tracing::info!("guards: {} is back up (body anew: {dead})", TIERS[b.tier].name);
-        s.say(format!("{} is back up.", chat::name(i - HIRED)));
-        true
     }
+    let friend = i - HIRED;
+    s.bodies[i] = Body::none();
+    s.hired[i] = None;
+    s.friend_waits[friend] = false;
+    // (The clock is read before every step.)
+    s.ward[friend] = EPOCH.load(std::sync::atomic::Ordering::Relaxed) + WARD_S;
+    chat::warded(friend);
+    s.say(format!("{} is hurt and on the way to the hospital.", chat::name(friend)));
+    true
 }
 
 /// Asks the title for guard `i`'s body (the table guard first).
@@ -2022,6 +2261,7 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
         if s.waits(i) {
             s.bodies[i].regroup = Regroup::NEW;
             if !b.told_wait {
+                part_ways(image, p);
                 call(image + REMOVE_FROM_GROUP, &[p[0], p[1]]);
                 call(image + CLEAR_TASKS, &[p[0], p[1], 1, 0]);
                 call(image + STAND_STILL, &[p[0], p[1], u64::from(u32::MAX)]);
@@ -2030,6 +2270,7 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
                 let bm = &mut s.bodies[i];
                 bm.told_wait = true;
                 bm.member = false;
+                bm.companion = false;
                 bm.wait_at = Some(at);
                 tracing::info!("guards: guard {} waits at ({:.2} {:.2} {:.2})", i + 1, at[0], at[1], at[2]);
             }
@@ -2185,6 +2426,22 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
         if now >= b.group_check_at {
             s.bodies[i].group_check_at = now + 1000;
             no_robbery_victim(image, p);
+            // A friend first becomes the player's companion: that puts him in
+            // the group too, a moment later.
+            if i >= HIRED && !s.has("nogroup") && !s.has("nolink") {
+                let mut is = companions(image, me, p);
+                if !is && b.links_failed < 3 {
+                    is = befriend(image, me, p);
+                    s.bodies[i].links_failed = if is { 0 } else { b.links_failed + 1 };
+                    tracing::info!("guards: guard {} ({}) as the game's own companion: {is}", i + 1, TIERS[b.tier].name);
+                    if is {
+                        s.bodies[i].fit.settles = now + SETTLES_MS;
+                        s.bodies[i].companion = true;
+                        return;
+                    }
+                }
+                s.bodies[i].companion = is;
+            }
             let member = !s.has("nogroup") && {
                 let g = player_group(image, me, s);
                 yes(call(image + IS_MEMBER, &[p[0], p[1], g[0], g[1], 0]))
@@ -2211,7 +2468,8 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
         // Keep native events enabled so combat and boarding can take
         // priority. Only poll these natives while observing actual drift.
         let member = s.bodies[i].member;
-        if s.bodies[i].regroup.due(now, d, || {
+        let behind = left_behind(s.bodies[i].companion, d);
+        if s.bodies[i].regroup.due(now, behind, || {
             member && my_car.is_none() && his_car.is_none()
                 && now >= b.enter_at && now >= b.leave_at
                 && !yes(call(image + GETTING_IN, &[me[0], me[1]]))
@@ -2227,8 +2485,7 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
             let clock = EPOCH.load(std::sync::atomic::Ordering::Relaxed);
             let still = s.bodies[i].stuck.after(at, clock);
             if still >= STUCK && d > 20.0 {
-                let link = s.has("link");
-                if retire(image, me, p, link) {
+                if retire(image, p) {
                     tracing::info!("guards: guard {} has not moved for {still} calls, {d:.0} m off: another comes for him", i + 1);
                     s.bodies[i] = Body { retry_at: now + 500, ..Body::none() };
                     return;
@@ -2239,7 +2496,7 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
         }
         // The farther behind, the faster he runs.
         if image + MOVE_RATE != 0 && image + MOVE_RATE_CLEAR != 0 {
-            let rate = if my_car.is_none() && his_car.is_none() { hurry(d) } else { 1.0 };
+            let rate = if my_car.is_none() && his_car.is_none() { hurry(behind) } else { 1.0 };
             if rate > 1.0 {
                 call(image + MOVE_RATE, &[p[0], p[1], f(rate)]);
             } else if s.bodies[i].hurries {
@@ -2268,8 +2525,19 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
                     if std::mem::take(&mut s.bodies[i].boards) {
                         call(image + BLOCK_EVENTS, &[p[0], p[1], 0]);
                     }
+                    if !std::mem::replace(&mut s.bodies[i].seatless, true) {
+                        tracing::info!("guards: guard {} finds no free seat of {seats} in the player's car ({d:.0} m, swimming {})", i + 1, swims(image, p));
+                    }
                     return;
                 };
+                // Out of the water straight into the boat: they climb aboard
+                // too slowly for one that moves.
+                if now >= since + 1_000 && swims(image, p) {
+                    call(image + INTO_VEHICLE, &[p[0], p[1], v[0], v[1], seat as u64]);
+                    tracing::info!("guards: guard {} taken out of the water into seat {seat} ({d:.0} m away)", i + 1);
+                    s.bodies[i].seat = Some(seat);
+                    return;
+                }
                 // In a shootout he went back to it each time he let go of it
                 // to get in, told so by `assist` (the owner, 2026-12-24).
                 s.bodies[i].boards = true;
@@ -2311,6 +2579,7 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
                     let bm = &mut s.bodies[i];
                     bm.car_since = None;
                     bm.seat = None;
+                    bm.seatless = false;
                     if std::mem::take(&mut bm.boards) {
                         // (Out again before he sat: back to it.)
                         call(image + BLOCK_EVENTS, &[p[0], p[1], 0]);
@@ -2375,7 +2644,7 @@ unsafe fn dud(image: usize, s: &mut State, i: usize) -> bool {
 /// As `call`, on the maker thread.
 unsafe fn press(image: usize, my_car: Option<[u64; 2]>, s: &mut State, i: usize, attackers: &[([u64; 2], [f32; 3])], now: u64) {
     let b = s.bodies[i];
-    if b.here != Here::Yes || b.down_until != 0 || b.boards || b.arm_at != 0 || image + IS_SHOOTING == 0 {
+    if b.here != Here::Yes || b.boards || b.arm_at != 0 || image + IS_SHOOTING == 0 {
         return;
     }
     // SAFETY: by contract, throughout.
@@ -2416,8 +2685,35 @@ unsafe fn press(image: usize, my_car: Option<[u64; 2]>, s: &mut State, i: usize,
 }
 
 pub(super) const IS_PLAYER: Addr = Addr(0x4bc_fb50);
+/// IS_PLAYER_FREE_AIMING_AT_ENTITY and IS_PLAYER_TARGETTING_ENTITY (player,
+/// entity 2, flag), as in shophits.rs.
+const HE_AIMS_AT: [Addr; 2] = [Addr(0xf000_0001), Addr(0xf000_0002)];
+/// Whom he fires at stays his friends' business this long.
+const HIS_FIGHT_MS: u64 = 8_000;
+
+/// How far off a friend takes up a fight, on foot and with the player in a car.
+const FRIENDS_FIGHT_M: f32 = 70.0;
+
+/// The one he has his gun on while he fires, kept for a few seconds.
+///
+/// # Safety
+/// As `call`, on the maker thread.
+unsafe fn his_target(image: usize, people: &[([u64; 2], [f32; 3])], s: &mut State, now: u64) -> Option<[u64; 2]> {
+    if s.he_fired_at != 0 && now < s.he_fired_at + 1_200 && crate::modaddr::resolving() {
+        // SAFETY: by contract.
+        let on = people.iter().find(|(h, _)| HE_AIMS_AT.iter().any(|&native| image + native != 0 && yes(unsafe { call(image + native, &[0, h[0], h[1], 0]) })));
+        if let Some((h, _)) = on {
+            s.his_target = Some((*h, now + HIS_FIGHT_MS));
+        }
+    }
+    s.his_target = s.his_target.filter(|t| now < t.1);
+    s.his_target.map(|t| t.0)
+}
+
 /// Anyone in combat with the player within 50 m is given to every guard not
-/// already fighting (once a second). As `call`, on the maker thread.
+/// already fighting (once a second). His friends go further: within 70 m,
+/// also for those who fight one of them, and for the one he fires at himself
+/// (twice a second while there is a fight). As `call`, on the maker thread.
 unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: u64) {
     if now < s.assist_at || !s.bodies.iter().any(|b| b.here == Here::Yes) {
         return;
@@ -2428,7 +2724,9 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
         let ours: Vec<[u64; 2]> = s.bodies.iter().filter(|b| b.here == Here::Yes).map(|b| b.ped).collect();
         // (From a car they are farther off.)
         let my_car = vehicle_of(image, me);
-        let attackers: Vec<([u64; 2], [f32; 3])> = people_within(image, pos, if my_car.is_some() { 90.0 } else { 50.0 })
+        let friends: Vec<[u64; 2]> = s.bodies[HIRED..].iter().filter(|b| b.here == Here::Yes).map(|b| b.ped).collect();
+        let near = if my_car.is_some() { 90.0 } else { 50.0 };
+        let people: Vec<([u64; 2], [f32; 3])> = people_within(image, pos, if friends.is_empty() { near } else { near.max(FRIENDS_FIGHT_M) })
             .into_iter()
             .filter(|(h, _, _)| !ours.contains(h) && *h != me)
             // (Himself, when he has just been put somewhere else.)
@@ -2436,9 +2734,26 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             // (One who has been made to know the owner of the place.)
             .filter(|(h, _, _)| call(image + GET_REL, &[h[0], h[1]])[0] as u32 != REL_PLAYER_ALLY)
             .filter(|(h, _, _)| !super::palmer::at_peace(call(image + GET_REL, &[h[0], h[1]])[0] as u32, now))
-            .filter(|(h, _, _)| yes(call(image + IN_COMBAT, &[h[0], h[1], me[0], me[1]])) && !yes(call(image + DEAD_OR_DYING, &[h[0], h[1], 1])))
+            .filter(|(h, _, _)| !yes(call(image + DEAD_OR_DYING, &[h[0], h[1], 1])))
             .map(|(h, _, p)| (h, p))
             .collect();
+        let target = if friends.is_empty() { None } else { his_target(image, &people, s, now) };
+        // Those against him, and for his friends the wider list.
+        let (mut attackers, mut foes) = (Vec::new(), Vec::new());
+        for (h, p) in people {
+            let fights = yes(call(image + IN_COMBAT, &[h[0], h[1], 0, 0]));
+            let against_him = fights && yes(call(image + IN_COMBAT, &[h[0], h[1], me[0], me[1]]));
+            if against_him && dist(p, pos) <= near {
+                attackers.push((h, p));
+            }
+            if against_him || target == Some(h) || fights && friends.iter().any(|f| yes(call(image + IN_COMBAT, &[h[0], h[1], f[0], f[1]]))) {
+                foes.push((h, p));
+            }
+        }
+        if !friends.is_empty() && !foes.is_empty() {
+            s.assist_at = now + 500;
+        }
+        let against = |i: usize| if i >= HIRED { &foes } else { &attackers };
         // The gang of a place that is his now is let be (his guards' last fight
         // with them went on by itself).
         let made_up: Vec<[u64; 2]> = people_within(image, pos, 120.0)
@@ -2446,13 +2761,13 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             .map(|p| p.0)
             .filter(|h| !ours.contains(h) && super::palmer::at_peace(call(image + GET_REL, &[h[0], h[1]])[0] as u32, now))
             .collect();
-        for (i, p) in s.bodies.iter().enumerate().filter(|(_, b)| b.here == Here::Yes && b.down_until == 0).map(|(i, b)| (i, b.ped)) {
+        for (i, p) in s.bodies.iter().enumerate().filter(|(_, b)| b.here == Here::Yes).map(|(i, b)| (i, b.ped)) {
             if made_up.iter().any(|h| yes(call(image + IN_COMBAT, &[p[0], p[1], h[0], h[1]]))) {
                 call(image + CLEAR_TASKS, &[p[0], p[1], 1, 0]);
                 tracing::info!("guards: guard {} lets the gang be: they work for him now", i + 1);
             }
         }
-        if attackers.is_empty() {
+        if attackers.is_empty() && foes.is_empty() {
             for b in s.bodies.iter_mut().filter(|b| b.here == Here::Yes && b.drives_by) {
                 b.drives_by = false;
                 if vehicle_of(image, b.ped).is_some() {
@@ -2462,11 +2777,11 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             return;
         }
         for i in 0..CAP {
-            press(image, my_car, s, i, &attackers, now);
+            press(image, my_car, s, i, against(i), now);
         }
         for i in 0..CAP {
             let b = s.bodies[i];
-            if b.here != Here::Yes || b.down_until != 0 || b.boards || b.drives_by {
+            if b.here != Here::Yes || b.boards || b.drives_by {
                 continue;
             }
             if yes(call(image + IN_COMBAT, &[b.ped[0], b.ped[1], 0, 0])) {
@@ -2488,7 +2803,10 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             if dist(at, pos) > 80.0 {
                 continue;
             }
-            let Some((target, tp)) = attackers.iter().min_by(|a, c| dist(a.1, at).total_cmp(&dist(c.1, at))).copied() else { continue };
+            // (The one he fires at himself first, else the nearest.)
+            let list = against(i);
+            let his = list.iter().find(|f| i >= HIRED && target == Some(f.0));
+            let Some((target, tp)) = his.or_else(|| list.iter().min_by(|a, c| dist(a.1, at).total_cmp(&dist(c.1, at)))).copied() else { continue };
             call(image + COMBAT_PED, &[b.ped[0], b.ped[1], target[0], target[1], 0, 0, u64::from(u32::MAX), 0]);
             let clock = EPOCH.load(std::sync::atomic::Ordering::Relaxed);
             let bm = &mut s.bodies[i];
@@ -2496,7 +2814,7 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             // (Nobody can while the game is paused.)
             bm.told += u32::from(clock != b.told_clock);
             bm.told_clock = clock;
-            tracing::info!("guards: guard {} told to fight {target:x?} at ({:.1} {:.1} {:.1}), {:.0} m from him; {} in combat with the player", i + 1, tp[0], tp[1], tp[2], dist(tp, at), attackers.len());
+            tracing::info!("guards: guard {} told to fight {target:x?} at ({:.1} {:.1} {:.1}), {:.0} m from him; {} in combat with the player, {} the friends' business", i + 1, tp[0], tp[1], tp[2], dist(tp, at), attackers.len(), foes.len());
         }
     }
 }
@@ -2682,6 +3000,16 @@ mod tests {
     use crate::shop::joaat;
 
     #[test]
+    fn the_hospital_is_kept_with_the_save_and_ends() {
+        let ward = [0, 5_000 + WARD_S, 0, 9_000, 0];
+        assert_eq!(warded(&ward_lines(&ward)), ward);
+        assert_eq!(warded(&["ill 9 5".into(), "ill 1 x".into(), "ill".into(), "ward 1 9000".into()]), [0; chat::FRIENDS]);
+        let until = 5_000 + WARD_S;
+        assert!(!discharged(until, 0) && !discharged(until, 5_000) && !discharged(until, until - 1));
+        assert!(discharged(until, until) && discharged(until, 4_999));
+    }
+
+    #[test]
     fn they_come_from_where_he_does_not_look() {
         for slot in 0..CAP {
             // Looking north, then west.
@@ -2712,6 +3040,40 @@ mod tests {
         // From far behind he is still called (250 m: left there).
         let mut r = Regroup::NEW;
         assert!(!r.due(0, 100.0, || true) && r.due(1_500, 100.0, || true));
+    }
+
+    #[test]
+    fn being_made_a_companion_is_not_being_hurt() {
+        let mut fit = Fit { most: 4500, max: 4500, health: 4500, ..Fit::none() };
+        assert_eq!(fit.floor(), 4275);
+        // The maximum goes with it, or the health alone, a moment after.
+        assert!(fit.changed(3000, 3000, 10_000));
+        fit.settles = 12_000;
+        assert!(fit.changed(4500, 3000, 11_000));
+        assert!(!fit.changed(4500, 4500, 11_000));
+        // Later a drop is harm, also if the game keeps the lower health.
+        assert!(!fit.changed(4500, 4200, 12_000));
+        fit = Fit { max: 3000, health: 3000, ..fit };
+        assert_eq!(fit.floor(), 2775);
+        assert!(!fit.changed(3000, 2700, 12_000));
+        // Hired guards have none of this.
+        assert!(!Fit::none().changed(500, 300, 0));
+    }
+
+    #[test]
+    fn a_companion_is_left_to_the_game_until_far_behind() {
+        for d in [0.0, 9.0, 12.0, COMPANION_ROOM_M] {
+            assert_eq!(left_behind(true, d), 0.0);
+            assert_eq!(hurry(left_behind(true, d)), 1.0);
+            assert_eq!(left_behind(false, d), d);
+        }
+        assert_eq!(left_behind(true, 30.0), 30.0);
+        assert!(hurry(left_behind(true, 30.0)) > 1.0);
+        let mut r = Regroup::NEW;
+        assert!(!r.due(1_000, left_behind(true, 15.0), || true));
+        assert!(!r.due(2_500, left_behind(true, 15.0), || true));
+        assert!(!r.due(3_000, left_behind(true, 30.0), || true));
+        assert!(r.due(4_100, left_behind(true, 30.0), || true));
     }
 
     #[test]

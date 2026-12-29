@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex};
 pub struct Drug {
     pub at: usize,
     pub name: &'static str,
-    pub dot: u32,
     /// "113g".
     pub have: String,
     /// What the street pays for one unit, and whether that is a piece.
@@ -15,6 +14,21 @@ pub struct Drug {
     pub piece: bool,
     /// Up for sale.
     pub on: bool,
+    /// What all of it would bring.
+    pub worth: u64,
+    /// The ways it can be sold, each on or off by itself; none: just `on`.
+    pub ways: Vec<Way>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Way {
+    pub name: &'static str,
+    pub what: &'static str,
+    /// About what a gram brings.
+    pub each: u32,
+    pub on: bool,
+    /// Something to press, not a switch: what its button says. (`on`: it can be.)
+    pub tag: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,11 +36,14 @@ pub struct Order {
     pub id: u32,
     /// "28g of crystal".
     pub what: String,
-    pub dot: u32,
+    /// Its place among the kinds.
+    pub kind: usize,
     pub pay: u32,
     pub area: &'static str,
     /// How far off, "0.4 mi".
     pub away: String,
+    /// The buyer comes to La Casita.
+    pub here: bool,
     /// He is on his way there.
     pub going: bool,
     pub said: [String; 2],
@@ -38,6 +55,8 @@ pub struct View {
     pub ready: bool,
     pub stash: Vec<Drug>,
     pub orders: Vec<Order>,
+    /// Deals done.
+    pub deals: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +69,8 @@ pub enum Ask {
 pub enum Press {
     /// Up for sale or not.
     Switch(usize),
+    /// The same for one way of it.
+    Way(usize, usize),
     Order(u32, Ask),
 }
 

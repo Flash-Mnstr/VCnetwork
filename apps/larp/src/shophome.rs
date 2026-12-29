@@ -345,6 +345,8 @@ unsafe fn wait_step(image: usize, me: [u64; 2], now: u64) {
                 Some("You can't wait while the cops are after you.")
             } else if fights {
                 Some("You can't wait during a fight.")
+            } else if crate::shopclock::real() {
+                Some("Real time is on. Turn it off to wait.")
             } else if crate::shopweather::mission() {
                 Some("You can't wait during a mission.")
             } else if busy || g.is_some() || !crate::modsave::ready() {
@@ -628,7 +630,7 @@ unsafe fn step(image: usize, handler: usize, now: u64) {
         let spot = spot.filter(|_| !gives_way(home, game_prompt(image, now)));
         BED_SHOWS.store(spot.is_some_and(|s| s.1 == Kind::Bed), Ordering::Relaxed);
         let bed_at = SCAN.lock().unwrap_or_else(|e| e.into_inner()).1.map_or(pos, |b| b.1);
-        let bed = bed_near(image, [me[0], me[1]], pos, now, home).map(|(d, owned)| (d, Kind::Bed, owned, bed_at));
+        let bed = bed_near(image, [me[0], me[1]], pos, now, home).filter(|_| !crate::shoprooms::casita::along_the_bench(pos)).map(|(d, owned)| (d, Kind::Bed, owned, bed_at));
         let nearest = match (spot, bed) {
             (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
             (a, b) => a.or(b),
@@ -878,7 +880,7 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
                     None => {}
                     // B: up by the scenario's own exit, no sleep (the game holds
                     // a scenario of the player's through his buttons: run 885).
-                    Some(_) if larp_hle::settings::shop::b_down() => {
+                    Some(_) if crate::shopprompt::b_stops() => {
                         call(image + NORMAL_EXIT, &[me[0], me[1]]);
                         call(image + CLEAR_TASKS, &[me[0], me[1], 0, 0]);
                         l.stage = 2;

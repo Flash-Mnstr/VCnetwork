@@ -50,7 +50,7 @@ const BUTLER: &str = "staff:butler";
 /// staff in the trailer, a cook (the formal kitchen staff, run 733) in the condo
 /// only (the penthouse's and the beach house's were dropped: a cook bought there
 /// has no post, so nobody is made and the flag is left as it is).
-const POSTS: [Post; 16] = [
+const POSTS: [Post; 17] = [
     // Key Lento House, revision 3 (R31): back inside at run 681's spot, facing east-north-east over the rug (at 30
     // the fridge's Eat took the Y in front of her, 736; on the porch she was outside the interior, 747).
     Post { who: "housekeeper", home: 0x2bfc_1c7d, groups: &["staff"], model: "s_f_x_aa_mansionstaffhousekeeper_00", at: [-2346.90, -5570.00, 3.43, 295.0], when: When::InHome, line: Some(("Hold Y   Have a meal", "You had a meal. Health restored.")) , scen: "stand_sweep_withpushbroom" },
@@ -82,7 +82,18 @@ const POSTS: [Post; 16] = [
     Post { who: "housekeeper", home: crate::shopentry::SKY_LOFT, groups: &["staff"], model: "s_f_x_aa_mansionstaffhousekeeper_00", at: [-1026.28, -1008.69, 35.51, 200.0], when: When::InHome, line: Some(("Hold Y   Have a meal", "You had a meal. Health restored.")) , scen: "stand_sweep_withpushbroom" },
     Post { who: "housekeeper", home: crate::shopentry::STAR_POINT, groups: &["staff"], model: "s_f_x_aa_mansionstaffhousekeeper_00", at: [-7441.73, 669.36, 2.67, 60.0], when: When::InHome, line: Some(("Hold Y   Have a meal", "You had a meal. Health restored.")), scen: "stand_sweep_withpushbroom" },
     Post { who: "housekeeper", home: crate::shopentry::CUBA_UPSTAIRS, groups: &["staff"], model: "s_f_x_aa_mansionstaffhousekeeper_00", at: [-1143.42, 205.54, 5.41, 190.0], when: When::InHome, line: Some(("Hold Y   Have a meal", "You had a meal. Health restored.")), scen: "stand_sweep_withpushbroom" },
+    // La Casita: Tyrone, who sells for him (shoptrap.rs), as the story's Raymond
+    // (the owner's picture and word, 2026-12-28; before: one of the San 4 San), smokes there (the
+    // owner's picture; his log, 2026-12-28 21:48:20 UTC), the wall at his back:
+    // turned to it he was "facing the wrong way".
+    Post { who: "Tyrone", home: super::casita::SITE, groups: &[], model: "cs_raymond|u_m_m_tower_raymond|g_m_m_san4san_00", at: [-2867.2, -3339.35, 6.64, 343.9], when: When::Near, line: None, scen: "stand_smoke" },
 ];
+
+/// Where Tyrone stands.
+pub(super) fn tyrone() -> [f32; 3] {
+    let p = POSTS.iter().find(|p| p.home == super::casita::SITE).map_or([0.0; 4], |p| p.at);
+    [p[0], p[1], p[2]]
+}
 
 /// A post near the player is staffed within this distance (flat) and height.
 const NEAR_POST: f32 = 30.0;
@@ -316,6 +327,8 @@ pub(super) fn is_mod_actor(ped: [u64; 2]) -> bool {
         || super::grouper::is_mod_actor(ped)
         || super::alley::is_mod_actor(ped)
         || super::raid::is_mod_actor(ped)
+        || super::flight::is_mod_actor(ped)
+        || super::gang::is_mod_actor(ped)
         || super::hits::is_mod_actor(ped)
 }
 
@@ -337,6 +350,7 @@ fn wanted(s: &Rooms, pos: [f32; 3]) -> Vec<usize> {
             When::InHome => inside == Some(p.home),
             When::Near => ((p.at[0] - pos[0]).powi(2) + (p.at[1] - pos[1]).powi(2)).sqrt() < NEAR_POST && (p.at[2] - pos[2]).abs() < NEAR_POST_UP,
         })
+        .filter(|(_, p)| p.home != super::casita::SITE || super::casita::inside() || super::casita::floored())
         .filter(|(_, p)| p.groups.iter().all(|g| super::has_fixture(p.home, g)))
         .map(|(i, _)| i)
         .collect()
@@ -406,12 +420,12 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
                 st.thread = maker.thread;
             }
             // 3 s on: in his interior? Made again once a visit if not.
-            if st.set_up && !st.checked && now >= st.set_at + 3000 {
+            if st.set_up && !st.checked && now >= st.set_at + 3000 && (p.home != super::casita::SITE || super::casita::inside()) {
                 st.checked = true;
                 let e = st.entity;
                 let (hers, his) = (call(image + super::GET_INTERIOR_FROM_ENTITY, &[e[0], e[1]])[0] as u32, call(image + super::GET_INTERIOR_FROM_ENTITY, &[me[0], me[1]])[0] as u32);
                 let mut remade = REMADE.lock().unwrap_or_else(|e| e.into_inner());
-                if p.when == When::InHome && his != 0 && hers != his && !remade.contains(&st.post) {
+                if (p.when == When::InHome || p.home == super::casita::SITE && hers == 0) && his != 0 && hers != his && !remade.contains(&st.post) {
                     remade.push(st.post);
                     st.redo = true;
                     tracing::warn!("staff: the {} is in interior {hers:#x}, not his {his:#x}: made again", who);
@@ -491,7 +505,8 @@ pub(super) unsafe fn tick(image: usize, me: [u64; 2], s: &mut Rooms, now: u64) {
             Some((i, POSTS[i].at))
         }) else { return };
         let p = &POSTS[post];
-        let model = p.model;
+        // (Of several, the first the game has.)
+        let model = p.model.split('|').find(|m| call(image + super::IS_MODEL_IN_CDIMAGE, &[mm3(m)])[0] & 0xff != 0).unwrap_or(p.model);
         let Some((task, holder)) = ask(image, maker, mm3(model), at) else { return };
         staff.push(Staff { post, task: Some((task, holder, now)), entity: [0; 2], set_up: false, thread: maker.thread, at: None, set_at: 0, checked: false, redo: false, idle_checked: 0 });
         tracing::info!("staff: the {} asked ({}) at ({:.2} {:.2} {:.2})", p.who, model, at[0], at[1], at[2]);

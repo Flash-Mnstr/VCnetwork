@@ -192,7 +192,7 @@ unsafe fn did(image: usize, did: Did) {
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     // At once where the record is known, before the save that follows a sleep.
     // SAFETY: by contract.
-    let now = unsafe { crate::shopclock::epoch(image) };
+    let now = unsafe { crate::shopclock::raw_epoch(image) };
     s.owed.retain(|o| o.1 != did);
     if let Some((of, place, then)) = s.live
         && of == who
@@ -222,7 +222,7 @@ pub(crate) unsafe fn tick(image: usize) {
         return;
     }
     // SAFETY: by contract.
-    let (who, now) = unsafe { (s.owed.first().map(|o| o.0).unwrap_or_else(|| call(image + PLAYER_CHARACTER, &[0])[0] as u32), crate::shopclock::epoch(image)) };
+    let (who, now) = unsafe { (s.owed.first().map(|o| o.0).unwrap_or_else(|| call(image + PLAYER_CHARACTER, &[0])[0] as u32), crate::shopclock::raw_epoch(image)) };
     if now <= 0 || !WHO.iter().any(|x| x.1 == who) {
         s.owed.clear();
         return;

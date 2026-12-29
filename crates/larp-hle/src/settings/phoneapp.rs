@@ -72,7 +72,7 @@ const LAWYER: &str = "Grifter & Grifts";
 
 const TABS: [(&str, &[&str]); 5] = [
     ("Vehicles", &["Cars", "Motorcycles & bicycles", "Trucks, vans & service", "Surplus State Vehicle Auctions", "Boats", "Helicopters", "Planes", "Other", "My Vehicles"]),
-    ("Homes", &["Garages", "Homes"]),
+    ("Homes", &["Garages", "Homes", "Airfield"]),
     ("Businesses", &[MINE, "Businesses"]),
     ("Drugs", &["Empire", "Buyers"]),
     ("Bribes", &["Bribes"]),
@@ -95,7 +95,7 @@ const NET: [(AppIcon, &str, &str, &[&str]); 11] = [
     (AppIcon::Shillow, "Shillow", "Buy property, rent it, sell it", &[]),
     (AppIcon::Market, "Market", "Buy and sell vehicles", &["My Vehicles", "Cars", "Motorcycles & bicycles", "Trucks, vans & service", "Surplus State Vehicle Auctions", "Boats", "Helicopters", "Planes", "Other"]),
     (AppIcon::Garage, "Garage", "Every vehicle you own. Call one, or sell it", &[]),
-    (AppIcon::Homes, "Homes & Storage", "Homes and garages you can use", &["Homes", "Garages"]),
+    (AppIcon::Homes, "Homes & Storage", "Homes, garages and an airfield", &["Homes", "Garages", "Airfield"]),
     (AppIcon::Business, "ZitBuySell", "Your businesses, and more to buy", &[MINE, "Businesses"]),
     (AppIcon::Underworld, "Underworld", "Drugs, contracts and a crooked law firm", &["Empire", "Buyers", "Bribes"]),
     (AppIcon::Messages, "Messages", "Text your people", &[]),
@@ -561,7 +561,7 @@ fn tab_line(tab: &str) -> Option<&'static str> {
 }
 
 /// The groups whose listings have photos (a page without one says so).
-const PHOTO_GROUPS: [&str; 12] = ["Surplus State Vehicle Auctions", MINE, "Buyers", "Cars", "Motorcycles & bicycles", "Trucks, vans & service", "Boats", "Helicopters", "Planes", "Garages", "Homes", "Businesses"];
+const PHOTO_GROUPS: [&str; 13] = ["Surplus State Vehicle Auctions", MINE, "Buyers", "Cars", "Motorcycles & bicycles", "Trucks, vans & service", "Boats", "Helicopters", "Planes", "Garages", "Homes", "Airfield", "Businesses"];
 
 /// The buttons, at the foot of each page.
 const FOOT_HOME: &str = "A  Open     LB RB  Skip     B  Back";

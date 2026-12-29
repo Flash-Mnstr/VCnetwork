@@ -6,7 +6,7 @@
 //! The script thread says when they are wanted (`rob`) and reads how they
 //! stand (`stand`); the rooms' maker thread makes them and keeps them.
 
-use super::alley::{ACCURACY, ALLY, BLOCK_EVENTS, CLEAR_TASKS, COMBAT_ATTR, COMBAT_PED, DEAD_OR_DYING, DELETE_PED, DOES_EXIST, DOWN, ENEMY, FLEE_ATTRIBUTES, GET_COORDS, GIVE_LOADOUT, HEALTH, IS_DEAD, IS_RAGDOLL, KEEP_TASK, LOADOUT, LOADOUT_STAGE, MISSION_ENTITY, REL_BETWEEN, SET_HEADING, SET_REL, WANDER, beaten, spent};
+use super::alley::{ACCURACY, ALLY, BLOCK_EVENTS, CLEAR_TASKS, COMBAT_ATTR, COMBAT_PED, DEAD_OR_DYING, DELETE_PED, DOES_EXIST, ENEMY, FLEE_ATTRIBUTES, GET_COORDS, GIVE_LOADOUT, HEALTH, IS_DEAD, IS_RAGDOLL, KEEP_TASK, LOADOUT, LOADOUT_STAGE, MISSION_ENTITY, REL_BETWEEN, SET_HEADING, SET_REL, WANDER, beaten, floored, spent};
 use super::{IS_MODEL_IN_CDIMAGE, TASK_UNPIN, call, mm3, ray, read, spawn_allowed, staff, u64_at, unplace};
 use std::sync::Mutex;
 
@@ -26,7 +26,7 @@ const POSTS: [([f32; 4], f32); 4] = [
 const SEEN_M: f32 = 28.0;
 /// Nobody is taken away while he could see it.
 const GONE_M: f32 = 90.0;
-const PEOPLE: [&str; 8] = [
+pub(super) const PEOPLE: [&str; 8] = [
     "a_m_x_aa_criminalcitycrime_casual_mixed_mid_00", "a_m_x_aa_criminalcity_casual_mixed_mid_00", "a_m_x_aa_criminalrural_casual_mixed_mid_00", "a_m_x_aa_tweaker_mixed_mixed_low_00",
     "a_m_x_aa_trailerparkcity_mixed_mixed_low_00", "a_m_x_aa_trailerpark_mixed_mixed_low_00", "a_m_x_aa_junkie_mixed_mixed_low_00", "a_m_x_aa_swampfolk_casual_mixed_low_00",
 ];
@@ -225,7 +225,7 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, n
                     }
                     let dead = call(image + DEAD_OR_DYING, &[e[0], e[1], 1])[0] & 0xff != 0 || call(image + IS_DEAD, &[e[0], e[1], 0])[0] & 0xff != 0;
                     // (Down so long, not for a moment: three with all their health read so at once, 2026-12-24.)
-                    let down = image + DOWN != 0 && call(image + DOWN, &[e[0], e[1]])[0] & 0xff != 0;
+                    let down = floored(image, e);
                     let health = call(image + HEALTH, &[e[0], e[1]])[0] as i32;
                     let whole = whole.max(health);
                     let is_limp = call(image + IS_RAGDOLL, &[e[0], e[1]])[0] & 0xff != 0 || spent(health, whole) || down;

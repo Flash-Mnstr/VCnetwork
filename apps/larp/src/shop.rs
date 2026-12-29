@@ -750,6 +750,8 @@ fn work(original: usize) {
             step(&"shopsound");
             crate::shopsound::tick(image, now);
             crate::shopfence::tick(image);
+            step(&"shoppopup");
+            crate::shoppopup::tick(image);
         }
         step(&"business");
         crate::business::tick(image, original);
@@ -798,10 +800,28 @@ fn work(original: usize) {
         step(&"shopgrouper");
         // SAFETY: as above.
         unsafe { crate::shoprooms::grouper::tick(image, original) };
+        // The drug flights (shopflight.rs).
+        step(&"shopflight");
+        // SAFETY: as above.
+        unsafe { crate::shoprooms::flight::tick(image, original) };
         // Silk Alley (shopalley.rs).
         step(&"shopalley");
         // SAFETY: as above.
         unsafe { crate::shoprooms::alley::tick(image, original) };
+        // La Casita (shopcasita.rs).
+        step(&"shopcasita");
+        // SAFETY: as above.
+        unsafe {
+            crate::shoprooms::casita::tick(image, original);
+            crate::shoprooms::chair::tick(image, original);
+        };
+        step(&"shoptrap");
+        // SAFETY: as above.
+        unsafe { crate::shoprooms::trap::tick(image, original) };
+        // The Accountant's text of the day (shopbooks.rs).
+        step(&"shopbooks");
+        // SAFETY: as above.
+        unsafe { crate::shoprooms::books::tick(image) };
         // The Assassination Market (shophits.rs).
         step(&"shophits");
         // SAFETY: as above.
@@ -1172,6 +1192,9 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
             .collect();
         list.sort_by(|a, b| a.name.cmp(&b.name));
         list.extend(property_rows());
+        if crate::shopentry::in_settings(crate::shopentry::HOTEL) {
+            list.push(Entry { key: crate::shopentry::HOTEL, name: "Y Hotel".into() });
+        }
         if crate::shopisland::listed() {
             list.push(Entry { key: crate::shopisland::KEY, name: crate::shopisland::NAME.into() });
             list.extend(crate::shopisland::UPGRADES.iter().map(|&(key, name, _)| Entry { key, name: name.into() }));
@@ -1181,6 +1204,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         list.extend(crate::business::BUSINESSES.iter().map(|b| Entry { key: b.key, name: crate::business::row_name(b) }));
         list.push(Entry { key: menu::PANDAMART, name: "VC Network".into() });
         list.extend(crate::shopempire::rows());
+        list.extend(crate::shoprooms::trap::rows());
         // The main home's rows (shopstash.rs).
         list.extend(crate::shopstash::rows());
         // Bayside's rent, move out and sale (shoplease.rs).
@@ -1834,11 +1858,15 @@ fn buy_tick() {
                     menu::status(text);
                     return;
                 }
+                if crate::shoprooms::trap::is_ours(key) {
+                    crate::shoprooms::trap::ask(key);
+                    return;
+                }
                 if crate::shopempire::is_ours(key) {
                     crate::shopempire::ask(key);
                     return;
                 }
-                if key == crate::shopentry::BAYSIDE || crate::shoplease::is_ours(key) {
+                if crate::shoplease::is_page(key) || crate::shoplease::is_ours(key) {
                     crate::shoplease::ask(key);
                     return;
                 }
@@ -2548,6 +2576,7 @@ extern "win64" fn phone_peek(context: *mut Context) {
         if phone {
             on_phone_event((*context).argc, (*context).args, (*context).results);
         }
+        crate::shoppopup::pump(IMAGE.load(Ordering::Relaxed));
     }
 }
 

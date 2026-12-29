@@ -26,7 +26,7 @@ const CASH: u32 = 0x7c40_7083;
 
 /// The groups in the order the app lists them, with their symbols
 /// (Segoe UI Symbol).
-const GROUPS: [(&str, char); 16] = [
+const GROUPS: [(&str, char); 17] = [
     ("Cars", '\u{1F697}'),
     ("Motorcycles & bicycles", '\u{1F3CD}'),
     ("Trucks, vans & service", '\u{1F69A}'),
@@ -44,6 +44,7 @@ const GROUPS: [(&str, char); 16] = [
     ("My Vehicles", ' '),
     ("Buyers", '\u{1F4B5}'),
     ("Surplus State Vehicle Auctions", '\u{1F528}'),
+    ("Airfield", '\u{2708}'),
 ];
 
 // The phone's three model queries can be masked while My Vehicles is
@@ -312,8 +313,9 @@ pub(crate) fn install() {
                 parent = Some(e.key & !0xf);
             }
             let about = match crate::shopempire::OPS.get(op) {
+                _ if crate::shoprooms::trap::is_ours(e.key) => crate::shoprooms::trap::ABOUT.to_owned(),
                 Some(o) if op == crate::shopempire::ACID => format!("Fill the supplies and it makes {} by itself. Collect them in the lab in Key Lento, then take them to the buyer.", o.product),
-                Some(o) if let Some(l) = crate::shopempire::lab(op) => format!("Get supplies, {} at the {}, then pick up the {} and take them to the buyer in Key Lento.", if op == crate::shopempire::LAB { "cook" } else { "make a batch" }, l.bench, o.product),
+                Some(_) if op == crate::shopempire::LAB => "Get supplies and cook at the stove, a batch at a time. Pick up the meth and it goes in your stock. Sell it on Silk Alley, to buyers all over the map.".to_owned(),
                 Some(o) if !summary => format!(
                     "Load {} here and take them to the buyer in Key Lento.",
                     o.product
@@ -348,8 +350,8 @@ pub(crate) fn install() {
             (12, about, "bribes")
         } else if e.key == hangar::AIRFIELD {
             initial.push((e.key, menu::Live { disabled: true, price: Some("Loading".into()), ..Default::default() }));
-            // (With the garages, not the planes: the owner, 2026-12-25.)
-            (6, "Keep one of each plane and helicopter here. They come out on the runway for free when you're there. Runway access at Vice City Airport comes with it.".into(), "buildings")
+            // (A page of its own beside homes and garages: the owner, 2026-12-29.)
+            (16, "Keep one of each plane and helicopter here. They come out on the runway for free when you're there. Runway access at Vice City Airport comes with it.".into(), "buildings")
         } else if let Some((page, _, about)) = crate::shoprooms::lot::detail(e.key) {
             // The parking lot, with the garages (shoplot.rs).
             parent = page;
@@ -396,6 +398,8 @@ pub(crate) fn install() {
             (7, "An upper-floor lounge converted into a home. Hold Y at the street pickup west of the tower to go up.".to_owned(), "buildings")
         } else if e.key == crate::shopentry::PENTHOUSE {
             (7, "The top of Pegassi Residences. Take the building's own elevator up from the lobby.".to_owned(), "buildings")
+        } else if e.key == crate::shopentry::HOTEL {
+            (7, "A comfortable bed, a wardrobe and a hot shower are waiting upstairs. No deposit, no lease, no questions. Stay one night or stay all year, and leave whenever you like. Hold Y in the lobby and head on up. Your room is ready.".to_owned(), "buildings")
         } else if crate::shopentry::walk_in(e.key) {
             (7, "A home with its own map blip. Its door is unlocked for you once it is yours: just walk in.".to_owned(), "buildings")
         } else if homes.iter().any(|h| h.0 == e.key) {
@@ -436,7 +440,7 @@ pub(crate) fn install() {
             Some(crate::shopempire::SELL_POINTS[0].name.to_owned())
         } else if crate::shopempire::is_ours(e.key) {
             let op = (e.key >> 4 & 0xfff) as usize;
-            Some(if e.key & 0xfff0 == 0xfff0 { "Summary".to_owned() } else { crate::shopempire::OPS.get(op).map_or_else(String::new, |o| o.name.to_owned()) })
+            Some(if crate::shoprooms::trap::is_ours(e.key) { crate::shoprooms::trap::HOUSE.to_owned() } else if e.key & 0xfff0 == 0xfff0 { "Summary".to_owned() } else { crate::shopempire::OPS.get(op).map_or_else(String::new, |o| o.name.to_owned()) })
         } else if let Some((_, name, _)) = crate::shoppacks::detail(e.key).or_else(|| crate::shopstash::detail(e.key)).or_else(|| crate::shoplease::detail(e.key)).or_else(|| crate::business::privacy_detail(e.key)).or_else(|| crate::shoprooms::yacht::detail(e.key)) {
             Some(name)
         } else {
@@ -589,6 +593,9 @@ pub(crate) fn tick(image: usize, handler: usize) {
         // come with their live state.
         if crate::shopempire::is_ours(e.key) {
             if e.key & 0xf == 0 && e.key & 0xfff0 != 0xfff0 {
+                if e.key == crate::shoprooms::trap::KEY {
+                    prices.push((e.key, crate::shoprooms::trap::price().into()));
+                }
                 if let Some(op) = crate::shopempire::OPS.get((e.key >> 4 & 0xfff) as usize) {
                     prices.push((e.key, op.price().max(0) as u64));
                 }
@@ -597,7 +604,7 @@ pub(crate) fn tick(image: usize, handler: usize) {
         }
         // A home's "Make it your main home" row costs nothing and has no price
         // (run 824: it showed the Sultan's lent $5,400).
-        if crate::shopstash::is_ours(e.key) || crate::shoplease::is_ours(e.key) {
+        if crate::shopstash::is_ours(e.key) || crate::shoplease::is_ours(e.key) || e.key == crate::shopentry::HOTEL {
             continue;
         }
         // The homes: their own price (shop.rs HOME_PRICES).
@@ -1042,7 +1049,10 @@ fn live_tick(image: usize, handler: usize, now: u64) {
         }
     }
     if let Some(v) = view {
-        menu::empire::publish(crate::shopempire::page_view(&v));
+        let mut page = crate::shopempire::page_view(&v);
+        page.ops.push(crate::shoprooms::trap::page());
+        menu::empire::publish(page);
+        live.extend(crate::shoprooms::trap::live());
         let sold = (0..v.ops.len()).filter(|&i| crate::shopempire::listed(i)).count();
         let mut lines = vec![
             format!("Operations owned: {} of {}.", v.owned, sold),
@@ -1094,7 +1104,7 @@ fn live_tick(image: usize, handler: usize, now: u64) {
                     ("Stock".into(), op.stock, op.cap, format!("{}/{}  {}", op.stock, op.cap, money(op.value))),
                 ];
                 let product = crate::shopempire::OPS.get(index).map_or("units", |o| o.product);
-                l.lines = vec![if let Some(l) = crate::shopempire::lab(index) { format!("Nothing gets made here until you {} it at the {}.", if index == crate::shopempire::LAB { "cook" } else { "make" }, l.bench) } else { format!("Makes {} {product} per in-game hour while supplies last.", (op.rate * 10.0).round() / 10.0) }];
+                l.lines = vec![if let Some(l) = crate::shopempire::lab(index) { format!("Nothing gets made here until you cook it at the {}.", l.bench) } else { format!("Makes {} {product} per in-game hour while supplies last.", (op.rate * 10.0).round() / 10.0) }];
                 if op.rented {
                     (l.tag, l.disabled) = (Some("Rented".into()), false);
                     (l.button, l.price) = (Some("Buy it".into()), Some(money(crate::shopempire::OPS[index].price())));
@@ -1166,6 +1176,11 @@ fn live_tick(image: usize, handler: usize, now: u64) {
     if let Some((buttons, hidden)) = crate::shopempire::rent_live() {
         live.extend(buttons);
         menu::set_hidden_part("lab_rent", hidden);
+    }
+    // The labs' stock in a bag for Key Lento.
+    if let Some((buttons, hidden)) = crate::shopempire::whole::live() {
+        live.extend(buttons);
+        menu::set_hidden_part("wholesale", hidden);
     }
     // The upgrades: buttons on owned businesses' and operations' pages.
     let (ups, hidden) = crate::business::upgrades::live();

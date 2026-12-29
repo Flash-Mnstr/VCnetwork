@@ -147,9 +147,42 @@ pub(crate) mod grouper;
 /// Silk Alley: drugs from the cartel, sold in person (shopalley.rs).
 #[path = "shopalley.rs"]
 pub(crate) mod alley;
+/// Lucia's thread in Messages, beside The World Is Yours (shoplucia.rs).
+#[path = "shoplucia.rs"]
+pub(crate) mod lucia;
+/// The Accountant's one text a day (shopbooks.rs).
+#[path = "shopbooks.rs"]
+pub(crate) mod books;
+/// The Stash Bag on his back (shopworn.rs).
+#[path = "shopworn.rs"]
+pub(crate) mod worn;
 /// The Assassination Market: people there is a price on (shophits.rs).
 #[path = "shophits.rs"]
 pub(crate) mod hits;
+
+/// La Casita: the crack bench, its radio, the cook (shopcasita.rs).
+#[path = "shopcasita.rs"]
+pub(crate) mod casita;
+
+/// The lawn chair before La Casita (shopchair.rs).
+#[path = "shopchair.rs"]
+pub(crate) mod chair;
+
+/// La Casita as a business, and Tyrone who sells for him (shoptrap.rs).
+#[path = "shoptrap.rs"]
+pub(crate) mod trap;
+
+/// Drugs flown from Southpoint to the north (shopflight.rs).
+#[path = "shopflight.rs"]
+pub(crate) mod flight;
+
+/// The men who come with a robber of Silk Alley (shopgang.rs).
+#[path = "shopgang.rs"]
+mod gang;
+
+/// The cash and the bag a buyer and the player pass each other (shophands.rs).
+#[path = "shophands.rs"]
+mod hands;
 
 /// The men who rob the acid lab (shopraid.rs).
 #[path = "shopraid.rs"]
@@ -181,7 +214,7 @@ const CREATE_PED: Addr = Addr(0x4bc_8dc0);
 const REQUEST_MODEL_ASYNC: Addr = Addr(0x446_1000);
 const DELETE_OBJECT: Addr = Addr(0x4c1_2de0);
 const DOES_ENTITY_EXIST: Addr = Addr(0x3c0_7510);
-const GET_ENTITY_MODEL: Addr = Addr(0x3c0_a460);
+pub(crate) const GET_ENTITY_MODEL: Addr = Addr(0x3c0_a460);
 const FREEZE_ENTITY_POSITION: Addr = Addr(0x3c0_8a00);
 /// PLACE_OBJECT_ON_GROUND_PROPERLY: entity 2, two flags [D: 0x144c16080].
 const PLACE_ON_GROUND: Addr = Addr(0x4c1_6080);
@@ -2251,6 +2284,11 @@ static SITE_MADE: Mutex<Vec<(u32, usize)>> = Mutex::new(Vec::new());
 pub(crate) fn site_props() -> Vec<([f32; 3], [u64; 2])> {
     SITE_PROPS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
+/// The props of La Casita in the world, as of this frame: (model, prop).
+fn site_props_of(key: u32) -> Vec<(u64, [u64; 2])> {
+    CASITA_PROPS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|p| p.0 == key).map(|p| (p.1, p.2)).collect()
+}
+static CASITA_PROPS: Mutex<Vec<(u32, u64, [u64; 2])>> = Mutex::new(Vec::new());
 static SITE_PROPS: Mutex<Vec<([f32; 3], [u64; 2])>> = Mutex::new(Vec::new());
 
 /// The places of the props of site `key` the game took since the last look
@@ -2616,6 +2654,14 @@ fn sync_extras(image: usize, s: &mut Rooms, pos: [f32; 3], now: u64) {
         v.clear();
         if near.contains(&grouper::SITE) {
             v.extend(s.props.iter().filter(|p| p.extra == Some(grouper::SITE) && p.state == PropState::Made && p.until > now).map(|p| (p.at, p.entity)));
+        }
+    }
+    // La Casita's, for its radio, and the chair before it.
+    {
+        let mut v = CASITA_PROPS.lock().unwrap_or_else(|e| e.into_inner());
+        v.clear();
+        for k in [casita::SITE, chair::SITE].into_iter().filter(|k| near.contains(k)) {
+            v.extend(s.props.iter().filter(|p| p.extra == Some(k) && p.state == PropState::Made && p.until > now).map(|p| (k, p.model, p.entity)));
         }
     }
     // The sites' props in the world, for their owners (the empire's piles).
@@ -4688,8 +4734,11 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                 if let Some(maker) = s.maker {
                     depot::maker_tick(image, maker, me, now);
                     grouper::maker_tick(image, maker, me, now);
-                    alley::maker_tick(image, maker, me, now);
+                    alley::maker_tick(image, maker, me, &mut s.props, now);
+                    worn::maker_tick(image, me, &mut s.props, now);
+                    gang::maker_tick(image, maker, me, now);
                     raid::maker_tick(image, maker, me, now);
+                    flight::maker_tick(image, maker, me, now);
                     hits::maker_tick(image, maker, me, now);
                 }
             }
@@ -5236,7 +5285,8 @@ fn interior_sites() -> &'static [InteriorSite] {
             sites.push(InteriorSite { site: Site::Way(way.key), at, radius });
         }
         // look146/interiors-named.tsv. A collection marker on a public
-        // sidewalk is not a valid interior probe. Two sites are open air.
+        // sidewalk is not a valid interior probe. Two sites are open air, and
+        // Thorpe Adventures' inside was not surveyed.
         for b in &crate::business::BUSINESSES {
             let at = match b.name {
                 "Bump & Grind Coffee" => [-1381.42, 799.37, 4.66],
@@ -5687,7 +5737,7 @@ mod tests {
         assert!(nearby_interior([f32::NAN; 3]).is_none());
         let sites = interior_sites();
         assert_eq!(sites.iter().filter(|s| matches!(s.site, Site::Operation(_))).count(), crate::shopempire::OPS.len());
-        assert_eq!(sites.iter().filter(|s| matches!(s.site, Site::Business(_))).count(), crate::business::BUSINESSES.len() - 2);
+        assert_eq!(sites.iter().filter(|s| matches!(s.site, Site::Business(_))).count(), crate::business::BUSINESSES.len() - 3);
     }
 
     #[test]
