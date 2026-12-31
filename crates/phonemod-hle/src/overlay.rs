@@ -10,6 +10,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
+/// The speedometer, in a small window of its own.
+pub mod speedo;
 #[cfg(windows)]
 mod window;
 #[cfg(windows)]

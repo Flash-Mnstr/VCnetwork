@@ -66,8 +66,6 @@ const MODEL_RELEASE: Addr = Addr(0x446_0770);
 /// with others behind it the list ran on to the boombox by itself ("the boombox
 /// is back idk why", 2026-12-29).
 const RADIO: &str = "prop_am_speaker_portable_01a";
-/// GET_PLAYER_INTERACTION_TARGET_ENTITY (player, out handle*, 0, 1).
-const INTERACTION_TARGET: Addr = Addr(0x450_1370);
 const STATION: u32 = crate::shop::joaat(b"radio_dirty_south_classics");
 const VOLUME: f32 = 0.7;
 /// The radio stands on the floor between the mattress and the white doors,
@@ -75,44 +73,9 @@ const VOLUME: f32 = 0.7;
 /// he stood at -2868.56 -3350.97 and looked west), its front to the east.
 const RADIO_AT: Pos = [-2869.18, -3351.0, FLOOR];
 const RADIO_TURNED: f32 = 95.0;
-/// He changes its station from so near, if the game has no prompt of its own.
+/// So near it none of ours shows: the game's own "Radio" has the button. (Ours,
+/// "Change station", is out: the owner, 2026-12-31 18:37 UTC.)
 const TUNES_AT: f32 = 1.3;
-/// GET_NUM_UNLOCKED_RADIO_STATIONS; GET_RADIO_STATION_NAME (index) -> the
-/// station's hash, as the game's radio has it (ours by name was refused).
-const STATIONS: Addr = Addr(0x4bf_4630);
-const STATION_NAME: Addr = Addr(0x4bf_4a40);
-const STATION_NAMES: [(&[u8], &str); 29] = [
-    (b"bonus_tracks", "Bonus Tracks"),
-    (b"public_bodega_the_dj", "Bodega the DJ"),
-    (b"public_dj_stevie_j", "DJ Stevie J"),
-    (b"public_the_sniper_of_la_perle", "The Sniper of La Perle"),
-    (b"radio_afrobank_fm", "AfroBank FM"),
-    (b"radio_back_country", "Back Country Radio"),
-    (b"radio_circoloco", "CircoLoco Records Radio"),
-    (b"radio_cocoteo_fm", "Cocoteo FM"),
-    (b"radio_dirty_south_classics", "Dirty South Classics"),
-    (b"radio_emotion", "Emotion 98.3"),
-    (b"radio_flash_fm", "Flash FM"),
-    (b"radio_gloriana_blues", "Gloriana Blues Radio"),
-    (b"radio_honey_fm", "Honey FM"),
-    (b"radio_kaleidoscope_fm", "Kaleidoscope FM"),
-    (b"radio_la_ola", "Radio La Ola"),
-    (b"radio_leonida_jazz_radio", "Leonida Jazz Radio"),
-    (b"radio_mudclub", "Mud Club"),
-    (b"radio_on_u", "Radio On-U"),
-    (b"radio_stockyard_fm", "Stockyard FM"),
-    (b"radio_symphony_fm", "Symphony FM"),
-    (b"radio_the_chamber", "The Chamber 106.6"),
-    (b"radio_the_vault", "The Vault Radio"),
-    (b"radio_the_wipe", "The Wipe"),
-    (b"radio_v_rock", "V-Rock"),
-    (b"radio_vcrr", "VCRR"),
-    (b"radio_vice_city_fm", "Vice City FM"),
-    (b"radio_wktt", "WKTT"),
-    (b"radio_wwfm", "Worldwide FM"),
-    (b"weazel_news", "Weazel News"),
-];
-
 /// The lamp: a slim one on a pole, the first the game has. (The three-legged
 /// prop_am_light_floor_lamp_01a before the door was the wrong one: the owner,
 /// 2026-12-28, "use diff one move closer to corner".)
@@ -346,16 +309,11 @@ struct State {
     held: bool,
     /// Put back to it once in a cook, if the scenario let him go by itself.
     again: bool,
-    /// The radio's, among those the game has unlocked.
-    station: u32,
-    /// The game's own prompt was seen at this radio; else since when it shows.
-    own: bool,
-    offers: Option<u64>,
     /// Where the lamp touches its wall, once felt for.
     wall: Option<[f32; 2]>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { next: 0, step: Step::Idle, bags: 0, bench: None, top: None, came: None, said: None, plays: None, kind: 0, asked: 0, held: false, again: false, station: 0, own: false, offers: None, wall: None });
+static STATE: Mutex<State> = Mutex::new(State { next: 0, step: Step::Idle, bags: 0, bench: None, top: None, came: None, said: None, plays: None, kind: 0, asked: 0, held: false, again: false, wall: None });
 
 /// The bags on the tray, for those who can't wait for the state.
 static ON_TRAY: AtomicU32 = AtomicU32::new(0);
@@ -386,10 +344,10 @@ fn state() -> MutexGuard<'static, State> {
 
 pub(crate) fn save_lines() -> Vec<String> {
     let s = state();
-    if s.bags == 0 && !s.own {
+    if s.bags == 0 {
         return vec![];
     }
-    vec![format!("casita {} -1 {}", s.bags, if s.own { 0 } else { -1 })]
+    vec![format!("casita {} -1 -1", s.bags)]
 }
 
 pub(crate) fn restore(lines: &[String]) {
@@ -398,10 +356,9 @@ pub(crate) fn restore(lines: &[String]) {
     let mut s = state();
     s.bags = word(0).unwrap_or(0).clamp(0, BAGS_MOST as i32) as u32;
     ON_TRAY.store(s.bags, Ordering::Relaxed);
-    // (The second was the acid lab's bench: it is always the same one now.)
-    s.own = word(2) == Some(0);
+    // (The second was the acid lab's bench, the third the radio's own prompt.)
     (s.step, s.bench, s.top, s.said) = (Step::Idle, None, None, None);
-    (s.came, s.plays, s.offers) = (None, None, None);
+    (s.came, s.plays) = (None, None);
     drop(s);
     // What stands there is of the save before.
     super::set_site(SITE, STOOD, 0.0);
@@ -680,68 +637,6 @@ pub(crate) unsafe fn lets_go(image: usize, me: [u64; 2]) {
     }
 }
 
-/// Whether the game offers something of its own at the radio now (its "Radio"
-/// on the D-pad): ours yields.
-///
-/// # Safety
-/// As `call`.
-unsafe fn game_offers(image: usize, s: &mut State, now: u64) -> bool {
-    let model = mm3(RADIO);
-    let Some(e) = site_props_of(SITE).into_iter().find(|p| p.0 == model).map(|p| p.1) else {
-        return false;
-    };
-    let mut target = [0u64; 2];
-    // SAFETY: by contract; the entity was made by us and is there this frame.
-    let aimed = unsafe { call(image + INTERACTION_TARGET, &[0, target.as_mut_ptr() as u64, 0, 1])[0] } & 0xff != 0 && target == e;
-    if s.own {
-        // (An action that shows for 20 s on end isn't counted: no asking again.)
-        return true;
-    }
-    // At the deck's speaker there are two, "Examine" and "Radio". One alone may
-    // be "Dance", which comes with any music.
-    let (n, kind, with) = super::game_prompts_shown(image);
-    if aimed || n >= 2 {
-        let since = *s.offers.get_or_insert(now);
-        if now >= since + 800 {
-            tracing::info!("la casita: the game has its own prompt at {} (aimed at it: {aimed}; {n} actions, the first of type {kind}, with {with:#x})", RADIO);
-            s.own = true;
-        }
-        return true;
-    }
-    s.offers = None;
-    false
-}
-
-/// The radio's next station: its name, if we know it.
-///
-/// # Safety
-/// As `call`.
-unsafe fn next_station(image: usize, s: &mut State) -> Option<&'static str> {
-    let model = mm3(RADIO);
-    let e = site_props_of(SITE).into_iter().find(|p| p.0 == model)?.1;
-    // SAFETY: by contract; the entity was made by us and is there this frame.
-    unsafe {
-        let n = (call(image + STATIONS, &[])[0] as u32).min(64);
-        for _ in 0..n {
-            s.station = (s.station + 1) % n;
-            let hash = call(image + STATION_NAME, &[u64::from(s.station)])[0] as u32;
-            if hash == 0 || call(image + RADIO_STATION, &[e[0], e[1], u64::from(hash), 0, 0])[0] & 0xff == 0 {
-                continue;
-            }
-            let name = station_name(hash);
-            tracing::info!("la casita: the radio is on station {} of {n}, {hash:08x} {name:?}", s.station);
-            return Some(name.unwrap_or("another station"));
-        }
-        let all: Vec<u32> = (0..n).map(|i| call(image + STATION_NAME, &[u64::from(i)])[0] as u32).collect();
-        tracing::warn!("la casita: the radio took none of the {n} stations {all:08x?}");
-    }
-    None
-}
-
-fn station_name(hash: u32) -> Option<&'static str> {
-    // (The sound's own hashes have 29 bits.)
-    STATION_NAMES.iter().find(|n| (crate::shop::joaat(n.0) ^ hash) & 0x1fff_ffff == 0).map(|n| n.1)
-}
 
 /// The cook: his press, the wait, the bagging.
 ///
@@ -804,14 +699,6 @@ unsafe fn works(image: usize, me: [u64; 2], s: &mut State, b: &Bench, pos: Pos, 
         if pressed && talk {
             s.said = Some((super::trap::talks(), now + TOLD_MS));
         }
-        let radio = !faces && !tray && cash == 0 && !talk && s.step == Step::Idle && well && s.top.is_some() && at_radio(pos);
-        let radio = if at_radio(pos) && s.step == Step::Idle { !game_offers(image, s, now) && radio } else { radio };
-        if radio {
-            *SIGN.lock().unwrap_or_else(|e| e.into_inner()) = Some([RADIO_AT[0], RADIO_AT[1], FLOOR + 0.45]);
-        }
-        if pressed && radio {
-            s.said = Some((next_station(image, s).map_or_else(|| "The radio stays on this station.".into(), |n| format!("Radio: {n}")), now + 2_000));
-        }
         if s.step != Step::Idle {
             let using = yes(USING_SCENARIO, &[me[0], me[1], 0]);
             if using && !s.held {
@@ -859,7 +746,7 @@ unsafe fn works(image: usize, me: [u64; 2], s: &mut State, b: &Bench, pos: Pos, 
             _ => {}
         }
         s.said = s.said.take().filter(|x| now < x.1);
-        let text = s.said.as_ref().map(|x| x.0.clone()).or_else(|| line(s.step, faces, s.bags, [super::trap::supplies(), super::trap::coming()], now)).or_else(|| (tray && s.bags > 0).then(|| picks(s.bags))).or_else(|| (cash > 0).then(|| format!("Hold Y   Pick up {}", crate::shopmoney::money(cash.into())))).or_else(|| talk.then(|| format!("Hold Y   Talk to {}", super::trap::NAME))).or_else(|| radio.then(|| "Hold Y   Change station".into()));
+        let text = s.said.as_ref().map(|x| x.0.clone()).or_else(|| line(s.step, faces, s.bags, [super::trap::supplies(), super::trap::coming()], now)).or_else(|| (tray && s.bags > 0).then(|| picks(s.bags))).or_else(|| (cash > 0).then(|| format!("Hold Y   Pick up {}", crate::shopmoney::money(cash.into())))).or_else(|| talk.then(|| format!("Hold Y   Talk to {}", super::trap::NAME)));
         shopprompt::offer(Source::Casita, text.map(|t| (off, t)));
     }
 }
@@ -953,16 +840,14 @@ mod tests {
     }
 
     #[test]
-    fn a_station_is_known_by_either_hash() {
-        let h = crate::shop::joaat(b"radio_flash_fm");
-        assert_eq!((station_name(h), station_name(h & 0x1fff_ffff), station_name(1)), (Some("Flash FM"), Some("Flash FM"), None));
+    fn the_radio_is_not_the_bench() {
         assert!(at_radio([-2868.56, -3350.97, 7.67]) && !at_radio([BENCH_X, STOOD[1] - 0.4, 7.67]));
     }
 
     #[test]
     fn the_bags_are_kept_with_the_save() {
         restore(&["casita 0 -1 0".into()]);
-        assert_eq!(save_lines(), ["casita 0 -1 0"]);
+        assert!(save_lines().is_empty());
         // (The boombox of a save before dev273 is the speaker again.)
         restore(&["casita 0 -1 3".into()]);
         assert!(save_lines().is_empty());

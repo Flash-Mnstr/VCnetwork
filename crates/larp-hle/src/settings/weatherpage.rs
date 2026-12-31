@@ -81,16 +81,21 @@ pub(super) fn act(a: &mut App, act: u32) -> bool {
             }
             return true;
         }
-        weather::ask(kind);
-        a.notice_refused = false;
-        let on = weather::view().is_some_and(|v| v.dynamic);
-        let line = if kind == DYNAMIC { tr(if on { "Dynamic weather is off." } else { "Dynamic weather is on." }) } else if kind == 0 { tr("The game picks the weather again.") } else { tr_args("{0} is on its way.", &[&tr(KINDS[kind].name)]) };
-        a.notice = Some((line, std::time::Instant::now()));
+        change(a, kind);
     }
     if !a.weather.open {
         weather::watch(false);
     }
     true
+}
+
+/// To this kind of weather, or the switch (one he may choose).
+pub(super) fn change(a: &mut App, kind: usize) {
+        weather::ask(kind);
+        a.notice_refused = false;
+        let on = weather::view().is_some_and(|v| v.dynamic);
+        let line = if kind == DYNAMIC { tr(if on { "Dynamic weather is off." } else { "Dynamic weather is on." }) } else if kind == 0 { tr("The game picks the weather again.") } else { tr_args("{0} is on its way.", &[&tr(KINDS[kind].name)]) };
+        a.notice = Some((line, std::time::Instant::now()));
 }
 
 pub(super) fn page(a: &mut App, notice: Option<String>) -> Page {
@@ -109,6 +114,7 @@ pub(super) fn page(a: &mut App, notice: Option<String>) -> Page {
             let v = view.unwrap_or_default();
             [tr(KINDS[HAARP].name), if v.haarp { tr("Yours") } else if v.price > 0 { money(v.price as u64) } else { tr("Free") }, tr(KINDS[HAARP].about)]
         }
+        Some(&8) if view.is_some_and(|v| v.storm.is_some()) => [tr(KINDS[8].name), tr("Right now"), tr(view.and_then(|v| v.storm).unwrap_or_default())],
         Some(&k) => [tr(KINDS[k].name), if now == Some(k) { tr("Right now") } else if locked(k) && !view.is_some_and(|v| v.haarp) { tr("Locked") } else { String::new() }, tr(KINDS[k].about)],
         None => [tr("Weather"), String::new(), tr("Looking at the sky...")],
     };
@@ -121,7 +127,7 @@ pub(super) fn page(a: &mut App, notice: Option<String>) -> Page {
             chosen: at,
             card,
             change: None,
-            hints: [tr(match (shown.get(at), view) { (Some(&WAIT), _) => "A  Open", (Some(&REAL), _) => if wait::real() { "A  Turn off" } else { "A  Turn on" }, (Some(&HAARP), Some(v)) if !v.haarp => if a.weather.sure { "A  Yes, buy it" } else { "A  Buy it" }, (Some(&HAARP), _) => "A  Look", (Some(&DYNAMIC), Some(v)) if v.dynamic => "A  Turn off", (Some(&DYNAMIC), _) => "A  Turn on", _ => "A  Change to this" }), tr("B  Back")],
+            hints: [tr(match (shown.get(at), view) { (Some(&WAIT), _) => "A  Open", (Some(&REAL), _) => if wait::real() { "A  Turn off" } else { "A  Turn on" }, (Some(&HAARP), Some(v)) if !v.haarp => if a.weather.sure { "A  Yes, buy it" } else { "A  Buy it" }, (Some(&HAARP), _) => "A  Look", (Some(&DYNAMIC), Some(v)) if v.dynamic => "A  Turn off", (Some(&DYNAMIC), _) => "A  Turn on", (Some(&8), Some(v)) if v.storm.is_some() => "A  Skip ahead", _ => "A  Change to this" }), tr("B  Back")],
             notice,
             ..Network::default()
         }),

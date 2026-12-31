@@ -21,6 +21,15 @@ pub(crate) fn pitch(key: u32, group: usize, name: &str) -> Option<&'static str> 
         crate::shopentry::CUBA_UPSTAIRS => Some("Upstairs in Little Cuba. The previous tenant left the computer."),
         crate::shopentry::SKY_LOFT => Some("The bar stays. The regulars have other plans."),
         crate::shopentry::HOTEL => Some("Wake up in Ocean Beach! Your own suite at the Y Hotel, by the day."),
+        crate::shopentry::RAUL_BOAT => Some("Raul won't be needing it. Ask no questions, get no answers."),
+        crate::shopentry::WANING_SANDS => Some("Quiet up here. That is the whole idea."),
+        crate::shopentry::SALTON => Some("Two beds and one way in. Somebody thought about that."),
+        crate::shopentry::SOUTHSIDE => Some("Good bones. Previous owner left in a hurry."),
+        crate::shopentry::KELLY_COUNTY => Some("Out in the country, where a loud noise is just a loud noise."),
+        crate::shopentry::LUMMOX_COUNTY => Some("Two floors, three beds, no neighbours worth the name."),
+        crate::shopentry::SOUTH_KEYS_TRAILER => Some("The end of the road. People stop asking around here."),
+        crate::shopentry::NORTH_TRAILER => Some("Four walls, more or less. Cash only."),
+        crate::shopentry::NORTHWEST_TRAILER => Some("As far from Vice City as the money goes."),
         0x398a_64a7 => Some("A quiet street. It stays quiet."),
         0x3bbf_01dd => Some("Modest, private, and a long way from anyone who might ask."),
         0x5c9c_70e7 => Some("A doorman, a concierge, and a shared understanding that you were never here."),
@@ -102,7 +111,7 @@ pub(crate) fn pitch(key: u32, group: usize, name: &str) -> Option<&'static str> 
             None
         };
     }
-    if crate::shopempire::is_ours(key) || crate::shopstash::is_ours(key) || crate::shoplease::is_ours(key) || crate::business::is_privacy(key) || crate::business::upgrades::is_ours(key) {
+    if crate::shopempire::is_ours(key) || crate::shoplease::is_ours(key) || crate::shoprooms::resale::is_ours(key) || crate::business::is_privacy(key) || crate::business::upgrades::is_ours(key) {
         return None;
     }
     // Garages, then vehicles by class.

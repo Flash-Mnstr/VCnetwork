@@ -116,8 +116,16 @@ fn price(p: &Place) -> i64 {
     i64::from(crate::shopconfig::money(p.price))
 }
 
-/// A month's rent at a price, to the next $50.
+/// A month's rent at a price, to the next $50. The penthouse's is nothing with
+/// `pegassi_free_rent` on; such a lease has no deposit, so its days cost nothing.
 fn month(p: &Place, price: i64) -> i64 {
+    month_at(p, price, crate::shopconfig::int(crate::shopconfig::K::PEGASSI_FREE_RENT) == 1)
+}
+
+fn month_at(p: &Place, price: i64, free: bool) -> i64 {
+    if free && p.key == PENTHOUSE {
+        return 0;
+    }
     (price * p.share / 10_000 + 25) / 50 * 50
 }
 
@@ -151,6 +159,18 @@ pub(crate) fn lives(key: u32) -> bool {
 const LENT: u32 = crate::shop::joaat(b"TheWorldIsYoursTowerLent");
 const HAS_TAG: Addr = Addr(0x3cc_f7c0);
 const MARK_OFF: Addr = Addr(0x3cc_f6a0);
+
+/// The other mod asked for the deed to lend. (Its own way, the story's award, made the
+/// game put him before Jason's house: the owner, 2026-12-30.)
+static WANTS_DEED: AtomicBool = AtomicBool::new(false);
+
+/// From the other mod: the penthouse's deed, to be lent to him. It comes on the next
+/// tick, the way a bought one does, if he rents it and has none.
+pub(crate) fn lend_deed() -> bool {
+    let rents = lives(PENTHOUSE);
+    WANTS_DEED.store(rents, Ordering::Release);
+    rents
+}
 
 /// # Safety
 /// On the script thread.
@@ -315,7 +335,7 @@ fn shows(i: usize, p: &Place, s: &State, bank: i64, deed: bool) -> (Option<menu:
                 lines: vec![format!("Rent: {} a month.", money(rent)), format!("Deposit to rent: {}.", money(rent)), in_bank],
                 ..Default::default()
             };
-            (own(page), vec![(RENT, button(format!("Rent for {} a month", money(rent))))])
+            (own(page), vec![(RENT, button(if rent == 0 { "Rent for free".into() } else { format!("Rent for {} a month", money(rent)) }))])
         }
         Hold::Rented { day, deposit, owed } => {
             let ahead = (day - s.today).max(0);
@@ -324,7 +344,9 @@ fn shows(i: usize, p: &Place, s: &State, bank: i64, deed: bool) -> (Option<menu:
             let only = p.share == ONLY_RENT;
             let page = menu::Live { tag: Some("Rented".into()), button: Some(if only { "Rented".into() } else { format!("Buy it for {}", money(asked(price))) }), price: Some("Rented".into()), disabled: only, lines, ..Default::default() };
             let leave = if sure(LEAVE) { "Press again to move out".into() } else { "Move out".into() };
-            let pay = if ahead + WEEK > MOST_AHEAD {
+            let pay = if !only && deposit == 0 {
+                menu::Live { button: Some("No rent to pay".into()), disabled: true, ..Default::default() }
+            } else if ahead + WEEK > MOST_AHEAD {
                 menu::Live { button: Some("Rent paid ahead".into()), tag: Some(format!("{ahead} days")), disabled: true, ..Default::default() }
             } else {
                 button(format!("Pay {WEEK} days early for {}", money(a_day(p, price, deposit) * WEEK)))
@@ -368,6 +390,7 @@ fn press(p: &Place, what: u32, hold: Hold, price: i64, today: i64) -> Option<(Ve
             (pay, Hold::Bought { paid: price }, format!("{name} is yours, for {}.", money(price)))
         }
         (RENT, Hold::Not) if p.share == ONLY_RENT => (vec![(-price, p.rent)], Hold::Rented { day: today, deposit: 0, owed: 0 }, format!("You are renting {name}. {} a day comes out of your bank.", money(price))),
+        (RENT, Hold::Not) if rent == 0 => (Vec::new(), Hold::Rented { day: today, deposit: 0, owed: 0 }, format!("You are renting {name} for free.")),
         (RENT, Hold::Not) => (vec![(-rent, p.deposit)], Hold::Rented { day: today, deposit: rent, owed: 0 }, format!("You are renting {name}. {} a day comes out of your bank.", money(rent / MONTH))),
         (AHEAD, Hold::Rented { day, deposit, owed }) => {
             let paid = day.max(today) + WEEK;
@@ -470,6 +493,13 @@ pub(crate) unsafe fn tick(image: usize, away: [bool; 3], deed: bool) {
     if clock <= 0 {
         return;
     }
+    // (Only under the other mod's mark: without it the deed would pass for bought.)
+    // SAFETY: by contract.
+    if WANTS_DEED.swap(false, Ordering::AcqRel) && lives(PENTHOUSE) && !deed && unsafe { lent(image) } {
+        // SAFETY: by contract.
+        let asked = unsafe { crate::shop::deed_for_nothing(image, PENTHOUSE) };
+        tracing::info!("lease: the penthouse's deed to lend him asked for: {asked}");
+    }
     let today = clock.div_euclid(DAY);
     for (i, s) in state().iter_mut().enumerate() {
         // Bought while he rented it: the deposit comes back.
@@ -543,6 +573,7 @@ pub(crate) fn restore(lines: &[String]) {
         *s = State { hold, today: 0, sure: None };
     }
     DEED.store(false, Ordering::Relaxed);
+    WANTS_DEED.store(false, Ordering::Release);
     GIVES_UP.store(false, Ordering::Release);
 }
 
@@ -655,6 +686,17 @@ mod tests {
         assert_eq!((shown(&s, true), shown(&s, false), shown(&State { hold, ..s }, false)), (vec![LEAVE], vec![RENT], vec![AHEAD, LEAVE]));
         restore(&[]);
     }
+}
+
+#[test]
+fn a_free_lease_costs_nothing_and_lasts() {
+    let (p, price) = (&PLACES[TOWER], 25_000_000);
+    assert_eq!([month_at(p, price, true), month_at(p, price, false), month_at(&PLACES[0], 465_000, true)], [0, 135_000, 2_700]);
+    let mut hold = Hold::Rented { day: 50, deposit: 0, owed: 0 };
+    assert_eq!((days(p, &mut hold, price, 400), back(p, hold, price, 400)), (0, 0));
+    assert_eq!(press(p, LEAVE, hold, price, 400).unwrap().1, Hold::Not);
+    // Bought while rented for nothing: at its own price.
+    assert_eq!(press(p, 0, hold, price, 400).unwrap().0, vec![(-price, "Pegassi Penthouse")]);
 }
 
 #[test]

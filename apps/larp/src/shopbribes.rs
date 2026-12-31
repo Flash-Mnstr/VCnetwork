@@ -40,7 +40,7 @@ const GET_MAX_WANTED: Addr = Addr(0x3e8_6760);
 /// SET_POLICE_IGNORE_PLAYER (ped 2, bool) (vise: toggles CWanted+0x10 bit 11).
 const POLICE_IGNORE: Addr = Addr(0x3e9_0ff0);
 /// GET_INVENTORY_ID_FROM_PED (ped 2): the money's inventory.
-const INVENTORY_ID_FROM_PED: Addr = Addr(0x3e8_a2d0);
+pub(super) const INVENTORY_ID_FROM_PED: Addr = Addr(0x3e8_a2d0);
 
 /// The rows' keys ("BR").
 pub(crate) const CLEAR: u32 = 0x4252_0001;
@@ -80,6 +80,17 @@ const END_LAW_RESPONSE: Addr = Addr(0x3e8_24f0);
 /// stars; on while a clear's time to get away, the look-away
 /// holds (vise sets it each tick on the player).
 const ACTION_IGNORED: Addr = Addr(0x3e9_1860);
+/// No police, ambulance or fire engine comes in the hurricane (the owner,
+/// 2026-12-30: "emergency services shoudlnt work while hurricane is in
+/// effect"): SET_CREATE_RANDOM_COPS (on), and two unnamed ones (stop) that set
+/// bit 6 and bit 5 of the flags at 0xa1e8940, which the title tests before it
+/// makes a medical (0x2f48e92) or a fire incident (0x1c39233).
+const RANDOM_COPS: Addr = Addr(0x4bd_5f60);
+const NO_MEDICS: Addr = Addr(0x3e9_0930);
+const NO_FIRE_CREWS: Addr = Addr(0x3e9_0630);
+/// Set again this often (a mission or a load may take it back): each call
+/// holds the game up a little in the storm.
+const STORM_AGAIN_MS: u64 = 2_000;
 /// Whether ACTION_IGNORED is on now (set off once when nothing holds).
 static IGNORED_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// He takes a vehicle our driver has just brought (shopdepot.rs): no crime.
@@ -152,6 +163,8 @@ struct State {
     /// guards' fight 2 stars came back 1.5 s after a paid clear, then 3).
     /// The ceiling to put back (-1: the look-away's to keep).
     grace: Option<(Instant, i32)>,
+    /// The hurricane: the ceiling to put back, and when all is set again.
+    storm: Option<(i32, u64)>,
     score: i32,
     incident: i32,
 }
@@ -177,6 +190,7 @@ impl State {
             raises: parse("LARP_BRIBES_WANTED").into_iter().filter_map(|(a, t)| Some((a.parse().ok()?, t, false))).collect(),
             hook_at: 0,
             grace: None,
+            storm: None,
             score: 0,
             incident: 0,
         }
@@ -255,6 +269,7 @@ pub(crate) fn live() -> Vec<(u32, menu::Live)> {
             let left = end.saturating_duration_since(Instant::now()).as_secs();
             menu::Live { button: Some("Police look away".into()), price: Some(money(i64::from(look_price()))), disabled: true, tag: Some("Active".into()), lines: vec![larp_i18n::tr_args("Time left: {0}:{1}.", &[&(left / 60).to_string(), &format!("{:02}", left % 60)])], ..Default::default() }
         }
+        None if s.storm.is_some() => off("Police look away", "Not now", NO_POLICE, Some(look_price())),
         None if s.stars > 0 => off("Police look away", "Wanted", "Clear your wanted level first.", Some(look_price())),
         None if s.objective => off("Police look away", "Not now", "Not during a mission.", Some(look_price())),
         None => menu::Live { button: Some(larp_i18n::tr_args("Pay {0}", &[&money(i64::from(look_price()))])), price: Some(money(i64::from(look_price()))), ..Default::default() },
@@ -313,6 +328,13 @@ pub(crate) fn tick(image: usize, original: usize) {
         s.incident = incident;
         s.stars = stars;
         s.objective = crate::shophud::title_objective_shows(image);
+        // (The look-away and a paid clear keep the police off him: nothing then.)
+        let left_alone = s.look.is_some() || s.grace.is_some() || s.storm.is_some();
+        // ("in story missions the new police system doesnt apply", the owner: by the
+        // title's own mark too, as its objective comes and goes.)
+        let off = s.objective || left_alone || crate::shopweather::story_now(image);
+        super::police::says(if left_alone { 0 } else { stars }, off);
+        super::police::hook(image, [me[0], me[1]], if left_alone { 0 } else { stars }, incident, off, now);
         let pos = unplace(&call(image + GET_COORDS, &[me[0], me[1], 1]));
         s.airport.update(image, [me[0], me[1]], pos, stars, score, incident, s.objective);
         // Test switches.
@@ -395,6 +417,48 @@ pub(crate) fn tick(image: usize, original: usize) {
                 }
             }
         }
+        // The hurricane: nobody comes. (After the two above, which may have
+        // put the ceiling back.)
+        let wild = crate::shopweather::wild();
+        let all = [RANDOM_COPS, NO_MEDICS, NO_FIRE_CREWS].iter().all(|&a| image + a != 0);
+        match s.storm {
+            None if wild && all => {
+                let ceiling = ceiling(image, s);
+                s.storm = Some((ceiling, 0));
+                tracing::info!("bribes: the hurricane: no police, ambulance or fire engine comes; the wanted ceiling was {ceiling}");
+            }
+            Some((ceiling, _)) if !wild => {
+                s.storm = None;
+                call(image + RANDOM_COPS, &[1]);
+                call(image + NO_MEDICS, &[0]);
+                call(image + NO_FIRE_CREWS, &[0]);
+                if s.look.is_none() && s.grace.is_none_or(|g| g.1 < 0) {
+                    call(image + SET_MAX_WANTED, &[ceiling as u32 as u64]);
+                    call(image + POLICE_IGNORE, &[me[0], me[1], 0]);
+                }
+                if !hold {
+                    call(image + ACTION_IGNORED, &[me[0], me[1], 0]);
+                }
+                tracing::info!("bribes: the hurricane is over: police, ambulances and fire engines come again; the wanted ceiling back to {ceiling}");
+            }
+            _ => {}
+        }
+        if let Some((_, again)) = &mut s.storm {
+            if s.stars > 0 || now >= *again {
+                *again = now + STORM_AGAIN_MS;
+                call(image + SET_MAX_WANTED, &[0]);
+                call(image + POLICE_IGNORE, &[me[0], me[1], 1]);
+                call(image + ACTION_IGNORED, &[me[0], me[1], 1]);
+                call(image + RANDOM_COPS, &[0]);
+                call(image + NO_MEDICS, &[1]);
+                call(image + NO_FIRE_CREWS, &[1]);
+            }
+            if s.stars > 0 {
+                clear(image, [me[0], me[1]]);
+                tracing::info!("bribes: a wanted level of {} cleared in the hurricane", s.stars);
+                s.stars = 0;
+            }
+        }
         // A charge settled.
         if let Some((ticket, job)) = s.job {
             let Some(o) = crate::shopmoney::take(ticket) else { return };
@@ -435,6 +499,10 @@ pub(crate) fn tick(image: usize, original: usize) {
                 return;
             }
             CLEAR => Job::Clear { stars: s.stars, price: clear_price(s.stars) },
+            LOOK if s.storm.is_some() => {
+                refuse(NO_POLICE);
+                return;
+            }
             LOOK if s.look.is_some() => {
                 refuse("The police are already looking away.");
                 return;
@@ -498,19 +566,33 @@ unsafe fn clear(image: usize, me: [u64; 2]) {
     }
 }
 
+const NO_POLICE: &str = "No police are out in the hurricane.";
+
+/// The wanted ceiling as the title has it: what the look-away, the clear or
+/// the hurricane keeps to put back, if one of them holds it at 0.
+///
+/// # Safety
+/// As `call`, on the hook's script thread.
+unsafe fn ceiling(image: usize, s: &State) -> i32 {
+    let kept = s.storm.map(|k| k.0).or(s.look.map(|l| l.1)).or(s.grace.map(|g| g.1).filter(|&c| c >= 0));
+    // SAFETY: by contract.
+    kept.unwrap_or_else(|| unsafe { call(image + GET_MAX_WANTED, &[]) }[0] as u32 as i32)
+}
+
 /// The clear's time to get away begins: the ceiling kept (unless the
 /// look-away keeps it), then 0, the police ignoring him.
 ///
 /// # Safety
 /// As `call`, on the hook's script thread.
 unsafe fn start_grace(image: usize, me: [u64; 2], s: &mut State) {
+    super::police::forget();
     // SAFETY: by contract.
     unsafe {
         let other = s.look.is_some();
         let ceiling = match s.grace {
             Some((_, c)) => c,
             None if other => -1,
-            None => call(image + GET_MAX_WANTED, &[])[0] as u32 as i32,
+            None => ceiling(image, s),
         };
         if !other {
             call(image + SET_MAX_WANTED, &[0]);
@@ -538,7 +620,7 @@ unsafe fn start_look(image: usize, me: [u64; 2], s: &mut State) {
     unsafe {
         // (A look-away already on keeps the first ceiling; one bought in the
         // clear's time to get away takes the ceiling the clear kept.)
-        let ceiling = s.look.map_or_else(|| take_grace_ceiling(s).unwrap_or_else(|| call(image + GET_MAX_WANTED, &[])[0] as u32 as i32), |l| l.1);
+        let ceiling = s.look.map_or_else(|| take_grace_ceiling(s).unwrap_or_else(|| ceiling(image, s)), |l| l.1);
         call(image + SET_MAX_WANTED, &[0]);
         call(image + POLICE_IGNORE, &[me[0], me[1], 1]);
         let minutes = State::look_minutes();

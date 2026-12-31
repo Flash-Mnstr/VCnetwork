@@ -64,6 +64,10 @@ fn story_opened(locks: &[bool]) -> bool {
 
 /// Whether he can walk into `key` through its own door.
 pub(crate) fn opens(key: u32) -> bool {
+    if crate::shopentry::map_home(key) {
+        // (Until its door is seen, only the line leads in.)
+        return FRONTS.lock().unwrap_or_else(|e| e.into_inner()).contains(&key);
+    }
     whole_house(key) && (key != BAYSIDE || STORY_OPEN.load(std::sync::atomic::Ordering::Relaxed))
 }
 
@@ -162,7 +166,35 @@ impl Stand {
 pub(crate) const ACID_LAB: u32 = 0xe3e0_0080;
 
 pub(crate) fn whole_house(key: u32) -> bool {
-    HOUSES.iter().any(|h| h.0 == key)
+    HOUSES.iter().any(|h| h.0 == key) || crate::shopentry::map_home(key)
+}
+
+/// A map home's doors hang this near its interior's place, a floor up or down.
+const MAP_HOME_REACH: f32 = 22.0;
+const MAP_HOME_FLOORS: f32 = 5.0;
+/// The map homes one of whose front doors was seen hanging.
+static FRONTS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// The map homes the owner wants no line at, their doors being there (2026-12-30,
+/// Waning Sands: "no need to have to leave ... door should naturally unlock").
+const WALK_THROUGH: [u32; 1] = [crate::shopentry::WANING_SANDS];
+
+fn round_map_home(key: u32, p: [f32; 3], more: f32) -> bool {
+    crate::shopentry::map_home_at(key).is_some_and(|c| (p[0] - c[0]).hypot(p[1] - c[1]) < MAP_HOME_REACH + more && (p[2] - c[2]).abs() < MAP_HOME_FLOORS + more)
+}
+
+/// What the eight places round a door say of it: whether the home is on a side
+/// of it, and the way out where another side is in the open.
+fn sides(home: i32, round: [i32; 8]) -> (bool, Option<[f32; 2]>) {
+    let ours = home != 0 && round.contains(&home);
+    let (mut x, mut y) = (0.0, 0.0);
+    for (i, _) in round.iter().enumerate().filter(|(_, r)| **r == 0) {
+        let (s, c) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+        x += s;
+        y += c;
+    }
+    let n = f32::hypot(x, y);
+    (ours, (ours && n > 0.5).then(|| [x / n, y / n]))
 }
 
 /// The house whose box, grown by `side` metres around and `down` below,
@@ -176,6 +208,9 @@ fn house_at(p: [f32; 3], side: f32, down: f32) -> Option<u32> {
 pub(crate) fn nearby(pos: [f32; 3]) -> Option<u32> {
     // From the yard and the steps too, before he reaches the door.
     if let Some(key) = house_at(pos, 6.0, 3.0) {
+        return Some(key);
+    }
+    if let Some(key) = crate::shopentry::MAP_HOMES.into_iter().find(|k| round_map_home(*k, pos, 6.0)) {
         return Some(key);
     }
     let [x, y, z] = pos;
@@ -202,10 +237,12 @@ const SLIDERS: [u64; 5] = [
 // Measured hinges, run trimbends-142845. The kitchen door model is reused.
 // Site, model, closed hinge and opening distance. A repeated model elsewhere
 // (in particular, the front door at Star Point) is not an owner entrance here.
-const PANELS: [(u32, u64, [f32; 3], f32); 3] = [
+const PANELS: [(u32, u64, [f32; 3], f32); 4] = [
     (BELVILLE, 0x70b7_4a41_ea47_b688, [-1436.45, 2997.01, 14.24], 2.5),
     (BELVILLE, 0x3ec0_4287_db34_4401, [-1435.24, 2988.12, 14.23], 5.0),
     (STAR_POINT, 0x97ad_e274_d15a_e599, [-7439.77, 668.77, 10.67], 3.0),
+    // Its garage door, for the car that is kept in there.
+    (crate::shopentry::WANING_SANDS, 0x9722_38b5_83c7_7c6a, [-22.52, 3511.60, 2.68], 6.0),
 ];
 
 fn matches_panel(key: u32, model: u64, at: [f32; 3]) -> bool {
@@ -213,7 +250,10 @@ fn matches_panel(key: u32, model: u64, at: [f32; 3]) -> bool {
         PENTHOUSE => SLIDERS.contains(&model) && (-26.0..=13.0).contains(&at[0]) && (-926.0..=-901.0).contains(&at[1]) && (182.5..=186.5).contains(&at[2]),
         BELVILLE | STAR_POINT => PANELS.iter().any(|&(k, m, p, _)| key == k && model == m && (0..3).all(|i| (at[i] - p[i]).abs() <= 0.20)),
         BAYSIDE if at_the_entrance(at) => true,
+        crate::shopentry::jasons::KEY => (0..3).all(|i| (JASONS.0[i]..=JASONS.1[i]).contains(&at[i])),
         BAYSIDE | KEYS_TRAILER | KEY_LENTO_HOUSE | KEY_LENTO_BEACH | HOTEL | CASITA | ACID_LAB => house_at(at, 0.0, 0.0) == Some(key),
+        // (Whether it is the home's own is asked of the game: Access::ours.)
+        _ if crate::shopentry::map_home(key) => round_map_home(key, at, 0.0),
         _ => false,
     }
 }
@@ -360,6 +400,64 @@ fn survey(image: usize, key: u32, pos: [f32; 3]) {
     tracing::info!("shop doors: {key:08x} survey: {n} registered doors within 10 m of ({:.2} {:.2} {:.2})", pos[0], pos[1], pos[2]);
 }
 
+/// Jason's house, up on its posts, and what is under it.
+const JASONS: ([f32; 3], [f32; 3]) = ([-2364.0, -5549.0, 0.5], [-2341.0, -5519.0, 12.0]);
+
+/// Keeps the doors of Jason's house locked until it is bought, and gives back
+/// each lock it has set once it is.
+#[derive(Default)]
+pub(crate) struct Shut {
+    next: u64,
+    save: u64,
+    set: Vec<Door>,
+    refused: Vec<Door>,
+}
+
+impl Shut {
+    /// # Safety
+    /// As `Access::tick`.
+    pub(crate) unsafe fn tick(&mut self, image: usize, now: u64, pos: [f32; 3]) {
+        let key = crate::shopentry::jasons::KEY;
+        let c = crate::shopentry::jasons::MIDDLE;
+        if now < self.next {
+            return;
+        }
+        self.next = now + 1000;
+        let save = crate::modsave::generation();
+        if self.save != save {
+            *self = Self { next: self.next, save, ..Self::default() };
+        }
+        let locked = crate::shopentry::jasons::locked();
+        if !locked && self.set.is_empty() || !crate::modsave::ready() || (pos[0] - c[0]).hypot(pos[1] - c[1]) > 60.0 {
+            return;
+        }
+        let request = image + REQUEST_DOOR_FLAGS;
+        let Some(doors) = listed(image, key, &[]).filter(|_| request != 0) else { return };
+        self.set.retain(|d| doors.contains(d));
+        self.refused.retain(|d| doors.contains(d));
+        for door in doors {
+            let Some(flags) = door.status().filter(|s| !s.broken()).map(|s| s.flags) else { continue };
+            let ours = self.set.contains(&door);
+            if self.refused.contains(&door) || (flags & 1 != 0) == locked || !locked && !ours {
+                continue;
+            }
+            // SAFETY: a live door of the registry by its own id; bit 0 only,
+            // as in Access::tick.
+            unsafe { call(request, &[door.id, 1, 1, u64::from(locked), 0]) };
+            let after = door.status().map(|s| s.flags);
+            tracing::info!("shop doors: Jason's house id {:#018x} locked {locked} flags {flags:#x} -> {after:#x?}", door.id);
+            if after.is_none_or(|f| (f & 1 != 0) != locked) {
+                self.refused.push(door);
+            } else if !ours {
+                self.set.push(door);
+            }
+            // One request a look.
+            self.next = now + 150;
+            return;
+        }
+    }
+}
+
 fn unlockable(flags: u32, in_range: bool) -> bool {
     // A hard lock gets one ordinary native request only at an exact,
     // measured panel. Never drive through a refused lock.
@@ -380,6 +478,8 @@ pub(crate) struct Access {
     surveyed: bool,
     /// The front doors' locks were written to the log on this visit.
     told: bool,
+    /// A map home's doors, by id: its own, or a neighbour's.
+    asked: Vec<(u64, bool)>,
 }
 
 impl Access {
@@ -390,6 +490,50 @@ impl Access {
         self.seen.clear();
         self.refused.clear();
         self.opening.retain(|o| o.accepted);
+    }
+
+    /// Whether `door` hangs in the map home `key`: the game says which interior
+    /// is on each side of it. Asked once a door; a front one is noted.
+    ///
+    /// # Safety
+    /// As `tick`.
+    unsafe fn ours(&mut self, image: usize, key: u32, door: Door) -> bool {
+        const INTERIOR_AT: Addr = Addr(0x3e8_5d40);
+        if let Some(a) = self.asked.iter().find(|a| a.0 == door.id) {
+            return a.1;
+        }
+        let (Some((model, at)), Some(c)) = (hangs_at(image, door.handle), crate::shopentry::map_home_at(key)) else { return false };
+        // SAFETY: by contract; a place in two cells.
+        let interior = |p: [f32; 3]| unsafe { call(image + INTERIOR_AT, &[u64::from(p[0].to_bits()) | u64::from(p[1].to_bits()) << 32, u64::from(p[2].to_bits())]) }[0] as i32;
+        let home = interior([c[0], c[1], c[2] + 1.0]);
+        if home == 0 {
+            return false;
+        }
+        let round = std::array::from_fn(|i| {
+            let (s, c) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            interior([at[0] + 1.0 * s, at[1] + 1.0 * c, at[2] + 1.0])
+        });
+        let (ours, out) = sides(home, round);
+        tracing::info!("shop doors: {key:08x} id {:#018x} model {model:#018x} at ({:.2} {:.2} {:.2}) its own {ours}, way out {out:.2?}", door.id, at[0], at[1], at[2]);
+        if let Some([x, y]) = out {
+            let mut fronts = FRONTS.lock().unwrap_or_else(|e| e.into_inner());
+            if !fronts.contains(&key) {
+                fronts.push(key);
+                let heading = (-x).atan2(y).to_degrees().rem_euclid(360.0);
+                crate::shopentry::set_door(key, [at[0] + 1.2 * x, at[1] + 1.2 * y, at[2] + 0.5, heading]);
+            }
+        }
+        // The game counts the yard as the house's own, so no side of these
+        // doors is ever in the open. They hang unlocked, and he walks through.
+        if ours && WALK_THROUGH.contains(&key) {
+            let mut fronts = FRONTS.lock().unwrap_or_else(|e| e.into_inner());
+            if !fronts.contains(&key) {
+                fronts.push(key);
+                tracing::info!("shop doors: {key:08x}: in and out by its own doors, no line");
+            }
+        }
+        self.asked.push((door.id, ours));
+        ours
     }
 
     /// Only while near an owned property. Restore only a lock we changed on
@@ -411,13 +555,17 @@ impl Access {
         let restore = Some(key) != near_owned;
         self.next = now + if matches!(key, BELVILLE | STAR_POINT) || whole_house(key) { 500 } else { 1000 };
         let request = image + REQUEST_DOOR_FLAGS;
-        let drive = if matches!(key, BELVILLE | STAR_POINT) { image + SET_DOOR_OPEN_RATIO } else { 0 };
-        let Some(doors) = listed(image, key, &self.opening) else {
+        let drive = if matches!(key, BELVILLE | STAR_POINT | crate::shopentry::WANING_SANDS) { image + SET_DOOR_OPEN_RATIO } else { 0 };
+        let Some(mut doors) = listed(image, key, &self.opening) else {
             if restore {
                 *self = Self::default();
             }
             return;
         };
+        if crate::shopentry::map_home(key) {
+            // SAFETY: by contract.
+            doors.retain(|d| unsafe { self.ours(image, key, *d) });
+        }
         if !restore && !self.surveyed && whole_house(key) && (house_at(pos, 1.5, 1.5) == Some(key) || key == BAYSIDE && at_the_entrance(pos)) {
             self.surveyed = true;
             survey(image, key, pos);
@@ -536,7 +684,7 @@ impl Access {
                 continue;
             }
             // The first way did nothing: the two others, one at a time.
-            if !restore && matches!(key, ACID_LAB | HOTEL | CASITA) && self.refused.contains(&door) {
+            if !restore && (matches!(key, ACID_LAB | HOTEL | CASITA) || crate::shopentry::map_home(key)) && self.refused.contains(&door) {
                 let tried = self.ways.iter().find(|w| w.0 == door).map_or(0, |w| w.1);
                 if flags & 1 == 0 || tried >= 2 {
                     continue;
@@ -594,6 +742,22 @@ mod tests {
         }
         assert_eq!(nearby([1960.68, 1570.41, 4.63]), None);
         assert!(!matches_panel(HOTEL, 1, [2006.98, 1595.93, 21.0]) && !matches_panel(HOTEL, 1, [2006.98, 1595.93, 29.5]));
+    }
+
+    #[test]
+    fn a_map_homes_door_is_told_from_a_neighbours_by_what_is_round_it() {
+        // North of it in the open, south of it the home.
+        let (ours, out) = sides(7, [0, 0, 7, 7, 7, 7, 7, 0]);
+        let [x, y] = out.unwrap();
+        assert!(ours && x.abs() < 0.01 && y > 0.99);
+        // Between two rooms, a neighbour's, and a home not in the map.
+        assert_eq!(sides(7, [7; 8]), (true, None));
+        assert_eq!(sides(7, [0, 0, 9, 9, 9, 9, 9, 0]), (false, None));
+        assert_eq!(sides(0, [0; 8]), (false, None));
+        let key = crate::shopentry::SALTON;
+        assert_eq!(nearby([-1352.8, -733.9, 3.8]), Some(key));
+        assert!(whole_house(key) && !opens(key) && matches_panel(key, 1, [-1358.0, -732.0, 2.7]));
+        assert!(!matches_panel(key, 1, [-1380.0, -732.0, 2.7]) && nearby([-1352.8, -770.0, 3.8]).is_none());
     }
 
     #[test]
@@ -664,7 +828,7 @@ mod tests {
             assert_eq!(nearby(p), Some(key));
             assert!(matches_panel(key, model, p));
             assert!(!matches_panel(PENTHOUSE, model, p));
-            assert!(!matches_panel(key, model, [p[0] + 0.5, p[1], p[2]]));
+            assert!(crate::shopentry::map_home(key) || !matches_panel(key, model, [p[0] + 0.5, p[1], p[2]]));
         }
     }
 

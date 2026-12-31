@@ -98,7 +98,6 @@ const BEING_ARRESTED: Addr = Addr(0x3e8_bb00);
 const PED_BEING_ARRESTED: Addr = Addr(0x44c_0500);
 const PED_CUFFED: Addr = Addr(0x44c_05e0);
 /// LAW: VI_RAISE_PLAYER_WANTED_LEVEL(ped 2 cells, level), GET_PLAYER_WANTED_LEVEL(ped 2 cells).
-const RAISE_WANTED: Addr = Addr(0x3e9_1db0);
 const GET_WANTED: Addr = Addr(0x3e8_85a0);
 
 /// (It was blip_gang_san4san, a gang's logo: nothing said "buyer" to
@@ -301,6 +300,10 @@ const NEAR_Z: f32 = 4.0;
 const KEY_BASE: u32 = 0xe3e0_0000;
 const KEY_MASK: u32 = 0xffff_0000;
 const SUMMARY: u32 = KEY_BASE | 0xfff0;
+/// Fills up the supplies of every place, one payment after another (the
+/// Master Terminal's button).
+const FILL_ALL: u32 = KEY_BASE | 0xfff1;
+static FILLING: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// The buyers' blips' keys (not rows).
 const SELL_KEY: u32 = KEY_BASE | 0xf000;
 /// The acid lab's own: rented from Brian, given back to him, sold (the owner's
@@ -1986,7 +1989,18 @@ unsafe fn step(image: usize, handler: usize, e: &mut Empire, now: u64) {
                 continue;
             }
             done.push(k);
+            if k == FILL_ALL {
+                *FILLING.lock().unwrap_or_else(|x| x.into_inner()) = lacking(e);
+                continue;
+            }
             act(image, inventory, e, k);
+        }
+
+        if e.job.is_none() {
+            let next = FILLING.lock().unwrap_or_else(|x| x.into_inner()).pop();
+            if let Some(i) = next {
+                act(image, inventory, e, key(i, 1));
+            }
         }
 
         // The line at a spot.
@@ -1998,6 +2012,14 @@ unsafe fn step(image: usize, handler: usize, e: &mut Empire, now: u64) {
             rename_rows(e);
         }
     }
+}
+
+/// The places that lack supplies, the dearest first (the last is taken first).
+fn lacking(e: &Empire) -> Vec<usize> {
+    let cost = |i: usize| i64::from(e.ops[i].supply_cap(&OPS[i]).saturating_sub(e.ops[i].supplies)) * crate::business::upgrades::supply_cost(&OPS[i]);
+    let mut v: Vec<usize> = (0..OPS.len()).filter(|&i| listed(i) && e.ops[i].owned && e.ops[i].shut == 0 && cost(i) > 0).collect();
+    v.sort_by_key(|&i| std::cmp::Reverse(cost(i)));
+    v
 }
 
 /// `op:<n>`, `sell:<n>` or `x,y,z[,h]`.
@@ -2873,7 +2895,7 @@ unsafe fn cops_of(image: usize, me: [u64; 2], pos: [f32; 3], e: &mut Empire, now
             let level = || call(image + GET_WANTED, &[me[0], me[1]])[0] as i32;
             let before = level();
             if before < stars {
-                call(image + RAISE_WANTED, &[me[0], me[1], stars as u64]);
+                crate::shoprooms::police::wanted_unseen(image, [me[0], me[1]], stars);
             }
             (before, level())
         };
@@ -3039,7 +3061,7 @@ unsafe fn trouble(image: usize, me: [u64; 2], pos: [f32; 3], e: &mut Empire, now
             } else if t.left <= 0 && far <= LAB_NEAR {
                 let (before, stars) = (level(), cfg::int(K::LAB_RAID_STARS) as i32);
                 if before < stars {
-                    call(image + RAISE_WANTED, &[me[0], me[1], stars as u64]);
+                    crate::shoprooms::police::wanted_unseen(image, [me[0], me[1]], stars);
                 }
                 tracing::info!("empire: the police at the acid lab: wanted level {before} -> {}", level());
                 shut(e);
@@ -3368,7 +3390,7 @@ unsafe fn heat(image: usize, me: [u64; 2], e: &mut Empire, l: Load) -> String {
     // SAFETY: by contract; the ped's two cells and the level.
     unsafe {
         let before = call(image + GET_WANTED, &[me[0], me[1]])[0] as i32;
-        call(image + RAISE_WANTED, &[me[0], me[1], heat_level()]);
+        crate::shoprooms::police::wanted_unseen(image, [me[0], me[1]], heat_level() as i32);
         let after = call(image + GET_WANTED, &[me[0], me[1]])[0] as i32;
         tracing::info!("empire heat: wanted level {before} -> {after}");
     }
@@ -3925,10 +3947,12 @@ pub(crate) fn page_view(v: &View) -> menu::empire::View {
             note: o.words.first().cloned(),
             left: (i == LAB && o.supplies > 0).then(|| match cook::batches(o.supplies) { 1 => "Supplies for 1 batch".to_owned(), n => format!("Supplies for {n} batches") }),
             sells: if i == LAB { "Sells in Key Lento or on Silk Alley" } else { "Sells in Key Lento" },
+            fill: o.actions.first().and_then(|a| a.2).filter(|_| o.now.as_deref().is_none_or(|n| !n.starts_with("Shut"))).unwrap_or(0),
         }).collect(),
         // (Without "from <place>": it stands on that place's page.)
         load: v.load.as_ref().map(|l| l.split(" from ").next().unwrap_or(l).to_owned()),
         owed: (v.owed > 0).then_some((v.summary, v.owed)),
+        fill_all: FILL_ALL,
     }
 }
 

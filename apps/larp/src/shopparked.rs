@@ -35,6 +35,47 @@ type Own = (u32, [u32; 4]);
 /// Jason's house, and how far round it a car counts as parked at home.
 const HOUSE: [f32; 2] = [-2350.0, -5536.6];
 const RANGE: f32 = 80.0;
+
+/// The garage of the Waning Sands house, once it is his (the owner, 2026-12-30:
+/// "any car jason owns when called spawns here and stays here make sure it
+/// doesnt duplicate"): its middle on the floor. Since 2026-12-31
+/// only a place to park, for any car.
+const GARAGE: Pos = [-18.79, 3511.87, 2.71];
+const GARAGE_R: f32 = 2.8;
+/// On its drive the game parks an SUV of the street ("make sure it doesnt").
+/// What he parks there himself stays, his or not ("where cars should be parked
+/// like random cars off the street"), as in the garage.
+const DRIVE: Pos = [-21.40, 3505.75, 2.27];
+const DRIVE_R: f32 = 3.5;
+/// The parking spot beside Donnie's trailer, where the owner stood (2026-12-30:
+/// "also parking spot where im standing", "how vanilla parking spots work like
+/// the one infrontof the y hotel"). The game's are lots of an owned estate with
+/// blip_parking on the map: what he parks there stays. A car that is called
+/// comes to the street as the game has it, and if it is the one that stands
+/// here, that one goes ("when calling the same car it gets removed from the
+/// parking spot and put in the street", the owner, 2026-12-31 15:36 UTC).
+const LOT: Pos = [-2674.51, -6044.29, 2.12];
+const LOT_R: f32 = 3.2;
+
+/// A place to park at a home of his: what he parks there stays, and the street's
+/// cars are kept out of it. A car he calls is never put in ("jasons car gets
+/// removed from garage and put infront of the house street", the owner,
+/// 2026-12-31 15:42 UTC; dev313 to dev337 put it in).
+#[derive(Clone, Copy)]
+struct Yard {
+    home: u32,
+    at: Pos,
+    has: fn(Pos) -> bool,
+}
+const YARDS: [Yard; 2] = [
+    Yard { home: crate::shopentry::WANING_SANDS, at: GARAGE, has: at_waning },
+    Yard { home: crate::shopentry::KEYS_TRAILER, at: LOT, has: in_lot },
+];
+/// The street's cars are kept off both while he is this near.
+const VISIT: f32 = 200.0;
+/// So long after he asked for a car on the phone it may come any moment.
+const ASKED: u64 = 60_000;
+
 /// Made when he is this near, taken away this far.
 const COME: f32 = 250.0;
 const GO: f32 = 320.0;
@@ -75,7 +116,7 @@ struct Kept {
     /// Its item, if it is a car of his.
     own: Option<Own>,
     at: Pos,
-    /// Degrees.
+    /// Radians, as the title has it.
     turn: Pos,
     rec: Record,
     /// The car in the world, and whether it is the mod's (made here, or one
@@ -102,6 +143,11 @@ struct Make {
 }
 
 struct State {
+    /// Those he drove in this session (none of them is the street's).
+    driven: Vec<Entity>,
+    /// Cars near there that somebody drove on this visit.
+    visit: Vec<Entity>,
+    visit_next: u64,
     kept: Vec<Kept>,
     /// The car he sits in, its item, and whether he was at its wheel; and the
     /// one he just got out of.
@@ -120,7 +166,9 @@ struct State {
     loaded: Option<u64>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { kept: Vec::new(), drives: None, left: None, make: None, away: Vec::new(), seen: 0, ids: 0, next: 0, look: 0, near: None, loaded: None });
+/// Where he was last seen, for the map.
+static HERE: Mutex<Option<Pos>> = Mutex::new(None);
+static STATE: Mutex<State> = Mutex::new(State { driven: Vec::new(), visit: Vec::new(), visit_next: 0, kept: Vec::new(), drives: None, left: None, make: None, away: Vec::new(), seen: 0, ids: 0, next: 0, look: 0, near: None, loaded: None });
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -135,6 +183,14 @@ fn line(k: &Kept) -> String {
     )
 }
 
+/// The title gives and takes a turn in radians, so that is what is kept.
+/// (Until dev313 the one it gave was turned to radians once more as the car was
+/// put back: a car left facing east came back facing north, across the garage.
+/// Only what dev313 itself put in the garage was written in degrees.)
+fn radians(turn: Pos) -> Pos {
+    if turn.iter().any(|v| v.abs() > 6.4) { turn.map(f32::to_radians) } else { turn }
+}
+
 fn parse(line: &str) -> Option<Kept> {
     let (head, look) = line.split_once(" lot-rt ")?;
     let w: Vec<&str> = head.split_whitespace().collect();
@@ -145,8 +201,9 @@ fn parse(line: &str) -> Option<Kept> {
     let inv = u32::from_str_radix(w[1], 16).ok()?;
     let own = if inv == 0 { None } else { Some((inv, w[2].split('-').filter_map(|x| u32::from_str_radix(x, 16).ok()).collect::<Vec<u32>>().try_into().ok()?)) };
     let &[x, y, z, p, r, h] = n.as_slice() else { return None };
+    let turn = radians([p, r, h]);
     let (_, rec, _) = copy::from_line(&format!("lot-rt {look}"))?;
-    (at_home([x, y, z]) && rec.model != 0).then_some(Kept { id: 0, own, at: [x, y, z], turn: [p, r, h], rec, car: None, ours: false, held: false, missing: 0 })
+    (at_home([x, y, z]) && rec.model != 0).then_some(Kept { id: 0, own, at: [x, y, z], turn, rec, car: None, ours: false, held: false, missing: 0 })
 }
 
 pub(crate) fn save_lines() -> Vec<String> {
@@ -165,7 +222,7 @@ pub(crate) fn restore(lines: &[String]) {
     }
     let ids = kept.len() as u32;
     let loaded = (!kept.is_empty()).then_some(0);
-    *state() = State { kept, drives: None, left: None, make: None, away: Vec::new(), seen: 0, ids, next: 0, look: 0, near: None, loaded };
+    *state() = State { driven: Vec::new(), visit: Vec::new(), visit_next: 0, kept, drives: None, left: None, make: None, away: Vec::new(), seen: 0, ids, next: 0, look: 0, near: None, loaded };
 }
 
 fn off(a: Pos, b: [f32; 2]) -> f32 {
@@ -173,7 +230,50 @@ fn off(a: Pos, b: [f32; 2]) -> f32 {
 }
 
 fn at_home(p: Pos) -> bool {
-    off(p, HOUSE) < RANGE
+    off(p, HOUSE) < RANGE || at_waning(p) || in_lot(p)
+}
+
+fn at_waning(p: Pos) -> bool {
+    in_garage(p) || in_drive(p)
+}
+
+fn in_lot(p: Pos) -> bool {
+    off(p, [LOT[0], LOT[1]]) < LOT_R && (p[2] - LOT[2]).abs() < 2.5
+}
+
+/// The game's own icon at the places to park of the homes he owns, while he is
+/// about.
+pub(crate) fn markers() -> Vec<crate::shopmap::Marker> {
+    use crate::shopmap::{Marker, Status, Want};
+    let Some(here) = *HERE.lock().unwrap_or_else(|e| e.into_inner()) else { return Vec::new() };
+    [(crate::shopentry::WANING_SANDS, DRIVE), (crate::shopentry::KEYS_TRAILER, LOT)]
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (home, at))| off(here, [at[0], at[1]]) < VISIT && crate::shopentry::owned(*home))
+        .map(|(n, (_, at))| Marker::new(Want { key: 0x4f42_2000 | n as u32, at: [at[0], at[1], at[2] + 0.5], sprite: crate::shop::joaat(b"blip_parking"), label: 0 }, "Parking", Status::Destination))
+        .collect()
+}
+
+fn in_drive(p: Pos) -> bool {
+    off(p, [DRIVE[0], DRIVE[1]]) < DRIVE_R && (p[2] - DRIVE[2]).abs() < 2.5
+}
+
+fn in_garage(p: Pos) -> bool {
+    off(p, [GARAGE[0], GARAGE[1]]) < GARAGE_R && (p[2] - GARAGE[2]).abs() < 2.0
+}
+
+/// Whether he asked for a car on the phone a moment ago.
+fn asked() -> bool {
+    match crate::shopphonepage::vehicle_request_ms() {
+        0 => false,
+        at => crate::shop::now_ms().saturating_sub(at) < ASKED,
+    }
+}
+
+/// How far a car may be from its place before it is no longer kept there. The
+/// one that was called may come only a few metres, to the street.
+fn may_be_off(at: Pos, empty: bool, asked: bool) -> f32 {
+    if (in_lot(at) || at_waning(at)) && asked { 3.0 } else if empty { 30.0 } else { 5.0 }
 }
 
 fn name(k: &Kept) -> String {
@@ -242,7 +342,7 @@ unsafe fn remove(image: usize, e: Entity) {
 /// # Safety
 /// As `call`; it exists and nobody is in it.
 unsafe fn put(image: usize, e: Entity, at: Pos, turn: Pos) {
-    let (q, r) = (place(at), place(turn.map(f32::to_radians)));
+    let (q, r) = (place(at), place(turn));
     // SAFETY: by contract.
     unsafe {
         call(image + SET_COORDS_NO_OFFSET, &[e[0], e[1], q[0], q[1], 0, 0, 0, 0]);
@@ -278,7 +378,9 @@ pub(in crate::shoprooms) unsafe fn tick(image: usize, native: usize, me: Entity,
         } else {
             s.loaded = None;
         }
-        let far = off(here, HOUSE);
+        garage(image, here, s, now);
+        // (How far he is from the nearest of them.)
+        let far = s.kept.iter().map(|k| off(here, [k.at[0], k.at[1]])).fold(f32::INFINITY, f32::min);
         if s.kept.is_empty() || far > GO {
             if let Some(m) = s.make.take_if(|m| m.step != 1) {
                 call(image + MODEL_RELEASE, &[s.kept.iter().find(|k| k.id == m.id).map_or(0, |k| k.rec.model)]);
@@ -306,7 +408,7 @@ pub(in crate::shoprooms) unsafe fn tick(image: usize, native: usize, me: Entity,
         }
         let since = *s.near.get_or_insert(now);
         for k in s.kept.iter_mut().filter(|k| k.held) {
-            if let Some(e) = k.car.filter(|_| off(here, [k.at[0], k.at[1]]) < LOOSE) {
+            if let Some(e) = k.car.filter(|_| off(here, [k.at[0], k.at[1]]) < if at_waning(k.at) { 25.0 } else { LOOSE }) {
                 call(image + FREEZE, &[e[0], e[1], 0]);
                 call(image + SET_INVINCIBLE, &[e[0], e[1], 0]);
                 k.held = false;
@@ -320,8 +422,8 @@ pub(in crate::shoprooms) unsafe fn tick(image: usize, native: usize, me: Entity,
         if now < since + WAIT || crate::shopweather::mission() || s.left.is_some() {
             return;
         }
-        let Some(k) = s.kept.iter().find(|k| k.car.is_none() && k.missing == 0) else { return };
-        if !super::super::spawn_allowed(image) || !clear(image, k.at) {
+        let Some(k) = s.kept.iter().find(|k| k.car.is_none() && k.missing == 0 && off(here, [k.at[0], k.at[1]]) < COME) else { return };
+        if !super::super::spawn_allowed(image) || !clear(image, k.at, k.turn[2], [0; 2]) {
             return;
         }
         // (One made here for that item is still out in the town.)
@@ -385,6 +487,43 @@ unsafe fn back(image: usize, here: Pos, s: &mut State, now: u64) {
             put(image, h, k.at, k.turn);
             (k.car, k.ours, k.held) = (Some(h), own.is_none(), true);
             tracing::info!("yard: after the load the game's own copy of {} stood at {at:.1?}, {gap:.1} m off: put in its place, now at {:.1?}", name(k), pos(image, h));
+        }
+    }
+}
+
+/// The street's cars are kept out of the places to park at his homes.
+///
+/// # Safety
+/// As `tick`.
+unsafe fn garage(image: usize, here: Pos, s: &mut State, now: u64) {
+    *HERE.lock().unwrap_or_else(|e| e.into_inner()) = Some(here);
+    let Some(y) = YARDS.into_iter().find(|y| off(here, [y.at[0], y.at[1]]) <= VISIT && crate::shopentry::owned(y.home)) else {
+        s.visit.clear();
+        return;
+    };
+    if now < s.visit_next || crate::shopweather::mission() {
+        return;
+    }
+    s.visit_next = now + 1_000;
+    let asked = asked();
+    // SAFETY: by contract, throughout.
+    unsafe {
+        s.visit.retain(|&e| there(image, e));
+        for (model, at, entry) in super::super::vehicles_near(image, y.at, 60.0) {
+            let h = super::super::entity_handle(image, entry);
+            if h == [0; 2] || s.drives.is_some_and(|d| d.0 == h) || s.left.is_some_and(|l| l.0 == h) || s.driven.contains(&h) || s.visit.contains(&h)
+                || s.kept.iter().any(|k| k.car == Some(h)) || s.make.as_ref().is_some_and(|m| m.car == h) {
+                continue;
+            }
+            if !empty(image, h) {
+                s.visit.push(h);
+                continue;
+            }
+            // (Just asked for: it may be his in a moment.)
+            if (y.has)(at) && !asked && item(image, h).is_none() && call(image + IS_MISSION, &h)[0] & 0xff == 0 && tie(image, h).0 & 0xf000_0000 != 0xc000_0000 {
+                remove(image, h);
+                tracing::info!("garage: a street car ({model:#018x}) at {at:.1?} taken away");
+            }
         }
     }
 }
@@ -474,6 +613,12 @@ unsafe fn sits(image: usize, me: Entity, s: &mut State, now: u64) {
         // (The tie is read once for each car he gets in.)
         if s.drives.is_none_or(|d| d.0 != v) {
             (s.drives, s.left) = (Some((v, item(image, v), false)), None);
+            if !s.driven.contains(&v) {
+                if s.driven.len() >= 32 {
+                    s.driven.remove(0);
+                }
+                s.driven.push(v);
+            }
         }
         let Some(d) = s.drives.as_mut() else { return };
         if !d.2 {
@@ -542,6 +687,12 @@ unsafe fn parks(image: usize, me: Entity, s: &mut State, now: u64) {
         if (own.is_none() && crate::shopweather::mission()) || crate::shopphone::aircraft_model(model) || KINDS.iter().any(|q| call(image + *q, &[model])[0] & 0xff != 0) {
             return;
         }
+        if at_waning(at) && !crate::shopentry::owned(crate::shopentry::WANING_SANDS) {
+            return;
+        }
+        if in_lot(at) && !crate::shopentry::owned(crate::shopentry::KEYS_TRAILER) {
+            return;
+        }
         let Some(rec) = look(image, e) else {
             tracing::warn!("yard: model {model:#018x} could not be read: not kept");
             return;
@@ -555,7 +706,7 @@ unsafe fn parks(image: usize, me: Entity, s: &mut State, now: u64) {
         let out = s.away.iter().position(|a| a.0 == e).map(|i| s.away.remove(i));
         if s.kept.len() >= MOST {
             tracing::info!("yard: full ({MOST}): not kept");
-            larp_hle::settings::shop::status("Jason's house is full. This car will not stay.");
+            larp_hle::settings::shop::status("Keys Beach House is full. This car will not stay.");
             return;
         }
         let ours = own.is_none() || out.is_some() || was.as_ref().is_some_and(|k| k.ours && k.car == Some(e));
@@ -570,9 +721,9 @@ unsafe fn parks(image: usize, me: Entity, s: &mut State, now: u64) {
             call(image + MISSION_ENTITY, &[e[0], e[1], 1, 1]);
         }
         let k = Kept { id, own, at, turn, rec, car: Some(e), ours, held: false, missing: 0 };
-        tracing::info!("yard: {} (model {model:#018x}) parked at {at:.2?} turned {turn:.1?}, {} items; the mod's {ours}, {} at the house", name(&k), k.rec.items.len(), s.kept.len() + 1);
+        tracing::info!("yard: {} (model {model:#018x}) parked at {at:.2?} turned {turn:.2?}, {} items; the mod's {ours}, {} at the house", name(&k), k.rec.items.len(), s.kept.len() + 1);
         s.kept.push(k);
-        larp_hle::settings::shop::status("Parked at Jason's house. This car stays here.");
+        larp_hle::settings::shop::status(if in_garage(at) { "Parked in the garage. This car stays here." } else if in_drive(at) { "Parked in the driveway. This car stays here." } else if in_lot(at) { "Parked by the trailer. This car stays here." } else { "Parked at Keys Beach House. This car stays here." });
     }
 }
 
@@ -622,7 +773,7 @@ unsafe fn looks(image: usize, me: Entity, s: &mut State, since: u64, now: u64) {
                 call(image + SET_INVINCIBLE, &[e[0], e[1], 0]);
                 k.held = false;
             }
-            if Some(e) != drives && Some(e) != left && s.loaded.is_none() && moved > if empty { 30.0 } else { 5.0 } {
+            if Some(e) != drives && Some(e) != left && s.loaded.is_none() && moved > may_be_off(k.at, empty, k.own.is_some() && asked()) {
                 if k.ours {
                     let_go(image, k, e);
                 }
@@ -636,7 +787,7 @@ unsafe fn looks(image: usize, me: Entity, s: &mut State, since: u64, now: u64) {
             s.near = Some(now);
         }
         // The title brought its own as he came: that one instead of one made here.
-        for (model, at, entry) in super::super::vehicles_near(image, [HOUSE[0], HOUSE[1], 0.0], RANGE) {
+        for (model, at, entry) in super::super::vehicles_near(image, [HOUSE[0], HOUSE[1], 0.0], RANGE).into_iter().chain(super::super::vehicles_near(image, GARAGE, GARAGE_R)).chain(super::super::vehicles_near(image, DRIVE, DRIVE_R)).chain(super::super::vehicles_near(image, LOT, LOT_R)) {
             if !s.kept.iter().any(|k| k.own.is_some() && k.rec.model == model) {
                 continue;
             }
@@ -676,16 +827,28 @@ unsafe fn looks(image: usize, me: Entity, s: &mut State, since: u64, now: u64) {
     }
 }
 
-/// Whether its place is free; an empty car of the street's is taken away.
+/// Whether a car standing at `p` would touch one put at `at`, facing `turn`
+/// (radians): two car lengths long, a car and a half wide, whichever way it
+/// stands.
+fn touches(p: Pos, at: Pos, turn: f32) -> bool {
+    let d = [p[0] - at[0], p[1] - at[1]];
+    let along = -turn.sin() * d[0] + turn.cos() * d[1];
+    let across = turn.cos() * d[0] + turn.sin() * d[1];
+    (p[2] - at[2]).abs() < 3.0 && (along.abs() < 5.4 && across.abs() < 2.2 || d[0].hypot(d[1]) < 3.4)
+}
+
+/// Whether its place is free ("make sure it doesnt spawn on top of another car",
+/// the owner, 2026-12-31); an empty car of the street's is taken away. `it` is
+/// the one that is to go there.
 ///
 /// # Safety
 /// As `tick`.
-unsafe fn clear(image: usize, at: Pos) -> bool {
+unsafe fn clear(image: usize, at: Pos, turn: f32, it: Entity) -> bool {
     // SAFETY: by contract, throughout.
     unsafe {
-        super::super::vehicles_near(image, at, 2.6).into_iter().filter(|(_, p, _)| (p[2] - at[2]).abs() < 3.0).all(|(model, _, entry)| {
+        super::super::vehicles_near(image, at, 6.0).into_iter().filter(|(_, p, _)| touches(*p, at, turn)).all(|(model, _, entry)| {
             let h = super::super::entity_handle(image, entry);
-            if h == [0; 2] {
+            if h == [0; 2] || h == it {
                 return true;
             }
             if call(image + IS_MISSION, &h)[0] & 0xff != 0 || tie(image, h).0 & 0xf000_0000 == 0xc000_0000 || !empty(image, h) {
@@ -740,7 +903,7 @@ unsafe fn makes(image: usize, native: usize, s: &mut State, now: u64) {
                     s.make = Some(m);
                     return;
                 }
-                let Some((task, pin)) = start_vehicle(image, native, model, [k.at[0], k.at[1], k.at[2], k.turn[2]]) else {
+                let Some((task, pin)) = start_vehicle(image, native, model, [k.at[0], k.at[1], k.at[2], k.turn[2].to_degrees()]) else {
                     tracing::warn!("yard: {} was not started", m.id);
                     call(image + MODEL_RELEASE, &[model]);
                     // (Tried again a while later.)
@@ -806,10 +969,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nothing_is_put_on_top_of_another_car() {
+        let turn = 75.3_f32.to_radians();
+        let by = |along: f32, across: f32| [LOT[0] - turn.sin() * along + turn.cos() * across, LOT[1] + turn.cos() * along + turn.sin() * across, LOT[2]];
+        // In it, half in it from the front or the back, across it.
+        for (a, b) in [(0.0, 0.0), (4.5, 0.5), (-4.5, -0.5), (1.0, 3.0)] {
+            assert!(touches(by(a, b), LOT, turn), "{a} {b}");
+        }
+        // Beside it, or a car length on.
+        for (a, b) in [(0.0, 3.6), (6.0, 0.0)] {
+            assert!(!touches(by(a, b), LOT, turn), "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn the_garage_is_a_place_to_park_the_house_is_not() {
+        assert!(at_home([GARAGE[0], GARAGE[1], 3.3]) && !at_home([-10.8, 3508.1, 3.7]) && !at_home([GARAGE[0], GARAGE[1], 9.0]));
+    }
+
+    #[test]
+    fn a_turn_is_kept_in_radians() {
+        assert_eq!(radians([-0.0, 0.0, -1.45]), [-0.0, 0.0, -1.45]);
+        assert!((radians([0.0, 0.0, 95.0])[2] - 1.658).abs() < 0.001);
+    }
+
+    #[test]
     fn a_car_comes_back_from_its_line() {
         let mut rec = Record::default();
         (rec.model, rec.items, rec.fuel) = (0x1234_5678_9abc_def0, vec![1, 0xffff_0000], 0.5);
-        let k = Kept { id: 1, own: Some((0xc000_0003, [1, 2, 0xf32e_5052, 4])), at: [-2340.5, -5540.25, 1.5], turn: [-1.25, 0.5, 133.0], rec, car: Some([1, 2]), ours: true, held: true, missing: 3 };
+        let k = Kept { id: 1, own: Some((0xc000_0003, [1, 2, 0xf32e_5052, 4])), at: [-2340.5, -5540.25, 1.5], turn: [-0.02, 0.01, -1.45], rec, car: Some([1, 2]), ours: true, held: true, missing: 3 };
         restore(&["pete 0".into(), line(&k), "yard broken".into()]);
         let back = save_lines();
         assert_eq!(back, [line(&k)]);
@@ -827,5 +1015,21 @@ mod tests {
         assert!(parse(&line(&Kept { at: [0.0; 3], rec: k.rec.clone(), ..k })).is_none());
         restore(&[]);
         assert!(save_lines().is_empty());
+    }
+
+    #[test]
+    fn the_trailers_spot_is_a_place_to_park() {
+        assert!(at_home(LOT) && in_lot([LOT[0] + 2.0, LOT[1], LOT[2] + 0.6]) && !in_lot([LOT[0], LOT[1] - 5.0, LOT[2]]) && !in_garage(LOT));
+        // The one that was called may only move a little and still be kept.
+        assert_eq!([may_be_off(LOT, true, true), may_be_off(LOT, true, false), may_be_off(GARAGE, true, true), may_be_off(DRIVE, false, false)], [3.0, 30.0, 3.0, 5.0]);
+        assert!(YARDS.iter().all(|y| (y.has)(y.at)));
+    }
+
+    #[test]
+    fn the_drive_and_the_garage_are_two_places() {
+        assert!(in_drive(DRIVE) && !in_garage(DRIVE) && in_garage(GARAGE) && !in_drive(GARAGE));
+        assert!(at_home(DRIVE) && at_home(GARAGE) && !at_home([DRIVE[0], DRIVE[1] - 10.0, DRIVE[2]]));
+        // A car's middle is above the floor.
+        assert!(in_drive([DRIVE[0], DRIVE[1], DRIVE[2] + 0.9]));
     }
 }

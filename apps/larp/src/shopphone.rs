@@ -108,6 +108,13 @@ fn airfield_live(owned: bool, fleet: &[u32], catalog: &[menu::Entry]) -> menu::L
 }
 
 #[test]
+fn each_vehicle_is_on_the_page_it_belongs_on() {
+    for (page, names) in [(0, ["akane", "greta", "picador"]), (1, ["aphid", "ragno", "sanchez"]), (2, ["iota", "moocher", "bison"])] {
+        assert!(names.iter().all(|n| class_of(n) == page), "{page}");
+    }
+}
+
+#[test]
 fn aircraft_storage_matches_all_catalogue_rows() {
     // Spec IDs from the stock vehicle audit, independent of the UI labels.
     let aircraft = [
@@ -170,13 +177,18 @@ fn hangar_links_only_to_owned_aircraft_that_fit() {
 /// The class of a vehicle model (the catalogue's model names, vehicles.tsv).
 fn class_of(model: &str) -> usize {
     const BIKES: &[&str] = &[
-        "akane", "avarus", "blazer4", "bmx", "carbonrs", "cliffhanger", "cruiser", "double", "esskey", "fcr", "manchez", "sanchez",
+        "avarus", "blazer4", "bmx", "carbonrs", "cliffhanger", "cruiser", "double", "esskey", "fcr", "manchez", "sanchez",
         "scorcher", "tribike", "verus", "zombieb",
+        "alvinov1", "crusher", "eboost", "enduro", "erode", "lectro", "lombike", "mobilityscooter", "nightblade2", "nimbe", "pulsebike", "sfb1000", "sovereign107",
+        // (By their pictures, 2026-12-31: the names said nothing.)
+        "aphid", "ragno",
     ];
     const SERVICE: &[&str] = &[
         "airbus", "airtug", "ambulance", "apc", "benson", "biff", "boxville", "bulldozer", "burrito", "caddy", "coach", "dump", "firetruk",
         "forklift", "hauler", "journey", "mule", "packer", "rhino", "ridgway", "riot", "ripley", "rubble", "rumpo", "speedo", "stockade", "tiptruck",
         "towtruck", "youga2",
+        "bison", "bobcatxl", "contender", "crawler", "iota", "kamacho", "marshall", "moocher", "rancher",
+        "rebel", "shifter", "slamvan", "spritz", "swamp", "trotter", "wastelander", "yosemite",
     ];
     if BIKES.contains(&model) {
         1
@@ -323,8 +335,7 @@ pub(crate) fn install() {
                 _ => "Your operations, their stock, your load and the money owed to you.".to_owned(),
             };
             (9, about, "buildings")
-        } else if let Some((home, _, about)) = crate::shopstash::detail(e.key).or_else(|| crate::shoplease::detail(e.key)) {
-            // A home's "Make it your main home" button (the stash's place).
+        } else if let Some((home, _, about)) = crate::shoplease::detail(e.key).or_else(|| crate::shoprooms::resale::detail(e.key)) {
             parent = Some(home);
             (7, about, "buildings")
         } else if let Some((page, _, about)) = crate::shoppacks::detail(e.key) {
@@ -385,7 +396,7 @@ pub(crate) fn install() {
                 "buildings",
             )
         } else if e.key == crate::shopentry::BELVILLE {
-            (7, "A furnished home with a pool and a fenced yard. Hold Y at the front door to enter. Customize it or make it your main home. No garage spaces included.".to_owned(), "buildings")
+            (7, "A furnished home with a pool and a fenced yard. Hold Y at the front door to enter. No garage spaces included.".to_owned(), "buildings")
         } else if e.key == crate::shopentry::EAST_GRACE {
             (7, "A house on Grace Ave in Belville. Hold Y at the front door to enter. No garage spaces included.".to_owned(), "buildings")
         } else if e.key == crate::shopentry::MOTOR_LODGE {
@@ -400,6 +411,10 @@ pub(crate) fn install() {
             (7, "The top of Pegassi Residences. Take the building's own elevator up from the lobby.".to_owned(), "buildings")
         } else if e.key == crate::shopentry::HOTEL {
             (7, "A comfortable bed, a wardrobe and a hot shower are waiting upstairs. No deposit, no lease, no questions. Stay one night or stay all year, and leave whenever you like. Hold Y in the lobby and head on up. Your room is ready.".to_owned(), "buildings")
+        } else if e.key == crate::shopentry::jasons::KEY {
+            (7, crate::shopentry::jasons::ABOUT.to_owned(), "buildings")
+        } else if e.key == crate::shopentry::WANING_SANDS {
+            (7, "A family house in Waning Sands. Its doors are unlocked for you: just walk in. Call one of your own cars there and it waits in the garage. Any car you leave on the driveway stays. Inside are a bed, a wardrobe and a computer with every VC Network app.".to_owned(), "buildings")
         } else if crate::shopentry::walk_in(e.key) {
             (7, "A home with its own map blip. Its door is unlocked for you once it is yours: just walk in.".to_owned(), "buildings")
         } else if homes.iter().any(|h| h.0 == e.key) {
@@ -441,7 +456,7 @@ pub(crate) fn install() {
         } else if crate::shopempire::is_ours(e.key) {
             let op = (e.key >> 4 & 0xfff) as usize;
             Some(if crate::shoprooms::trap::is_ours(e.key) { crate::shoprooms::trap::HOUSE.to_owned() } else if e.key & 0xfff0 == 0xfff0 { "Summary".to_owned() } else { crate::shopempire::OPS.get(op).map_or_else(String::new, |o| o.name.to_owned()) })
-        } else if let Some((_, name, _)) = crate::shoppacks::detail(e.key).or_else(|| crate::shopstash::detail(e.key)).or_else(|| crate::shoplease::detail(e.key)).or_else(|| crate::business::privacy_detail(e.key)).or_else(|| crate::shoprooms::yacht::detail(e.key)) {
+        } else if let Some((_, name, _)) = crate::shoppacks::detail(e.key).or_else(|| crate::shoplease::detail(e.key)).or_else(|| crate::shoprooms::resale::detail(e.key)).or_else(|| crate::business::privacy_detail(e.key)).or_else(|| crate::shoprooms::yacht::detail(e.key)) {
             Some(name)
         } else {
             crate::business::BUSINESSES.iter().find(|b| b.key == e.key).map(|b| b.name.to_owned()).or_else(|| crate::shoprooms::lot::detail(e.key).map(|d| d.1)).or_else(|| crate::business::upgrades::detail(e.key).map(|d| d.1)).or_else(|| crate::shoprooms::bribes::detail(e.key).map(|d| d.0))
@@ -602,9 +617,9 @@ pub(crate) fn tick(image: usize, handler: usize) {
             }
             continue;
         }
-        // A home's "Make it your main home" row costs nothing and has no price
-        // (run 824: it showed the Sultan's lent $5,400).
-        if crate::shopstash::is_ours(e.key) || crate::shoplease::is_ours(e.key) || e.key == crate::shopentry::HOTEL {
+        // A home's own buttons have no price
+        // (run 824: one showed the Sultan's lent $5,400).
+        if crate::shoplease::is_ours(e.key) || crate::shoprooms::resale::is_ours(e.key) || e.key == crate::shopentry::HOTEL {
             continue;
         }
         // The homes: their own price (shop.rs HOME_PRICES).
@@ -992,7 +1007,7 @@ fn live_tick(image: usize, handler: usize, now: u64) {
             continue;
         }
         let l = if crate::shop::HOUSES.contains(&e.key) || crate::shopentry::is_deed(e.key) {
-            let what = if homes.contains(&e.key) { "home" } else { "garage" };
+            let what = if homes.contains(&e.key) || e.key == crate::shopentry::jasons::KEY { "home" } else { "garage" };
             let mut lines = vec![format!("This {what} is yours.")];
             // SAFETY: as above.
             if let Some((spots, parked)) = garage_cached(now, e.key, || {
@@ -1162,16 +1177,16 @@ fn live_tick(image: usize, handler: usize, now: u64) {
     let (manager, hidden) = crate::shop::garage_ui::live();
     live.extend(manager);
     menu::set_hidden_part("vehicle_manager", hidden);
-    // The stash's main-home buttons, likewise.
-    let (mains, hidden) = crate::shopstash::live();
-    live.extend(mains);
-    menu::set_hidden_part("stash", hidden);
     // Bayside to rent, buy and sell: its page is its own.
     let (lease, hidden) = crate::shoplease::live();
     live.retain(|l| !lease.iter().any(|x| x.0 == l.0));
     live.extend(lease);
     crate::shoplease::dress(&mut live);
     menu::set_hidden_part("lease", hidden);
+    // The houses of the map he owns: to sell.
+    let (resale, hidden) = crate::shoprooms::resale::live();
+    live.extend(resale);
+    menu::set_hidden_part("resale", hidden);
     // The acid lab, let by Brian.
     if let Some((buttons, hidden)) = crate::shopempire::rent_live() {
         live.extend(buttons);

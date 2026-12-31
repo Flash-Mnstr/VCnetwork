@@ -150,9 +150,31 @@ fn note_walk(sample: Option<(u64, WalkControls)>) {
     }
 }
 
+/// A pad with these buttons alone, and the sticks and triggers of `wheel`.
+fn only(buttons: u32, wheel: Option<&GamepadState>) -> GamepadState {
+    match wheel {
+        Some(w) => GamepadState { buttons, ..*w },
+        None => GamepadState { buttons, ..GamepadState::default() },
+    }
+}
+
+#[test]
+fn a_driver_keeps_the_wheel_and_the_pedals_but_no_buttons() {
+    let pad = GamepadState { buttons: A | RIGHT_SHOULDER, left_trigger: 0.2, right_trigger: 1.0, left_x: -0.7, left_y: 0.1, right_x: 0.3, right_y: 0.4 };
+    let s = only(0, Some(&pad));
+    assert_eq!((s.buttons, s.left_trigger, s.right_trigger, s.left_x, s.right_x), (0, 0.2, 1.0, -0.7, 0.3));
+    let s = only(UP, None);
+    assert_eq!((s.buttons, s.right_trigger, s.left_x), (UP, 0.0, 0.0));
+}
+
 /// Keep the same phone, editor and walking controls for GameInput and PengVIn.
 fn give(s: &mut GamepadState, stamp: u64, keys: u32) -> Share {
     READS.fetch_add(1, Ordering::Relaxed);
+    if crate::settings::shop::chord_read(s.left_trigger > 0.5, s.buttons & Y != 0, stamp) {
+        s.buttons &= !Y;
+        s.left_trigger = 0.0;
+        CHANGED.fetch_add(1, Ordering::Relaxed);
+    }
     let b = s.buttons;
     let mut held = keys;
     for (bit, action) in [
@@ -170,12 +192,17 @@ fn give(s: &mut GamepadState, stamp: u64, keys: u32) -> Share {
             held |= action;
         }
     }
-    let anything = keys != 0 || b != 0 || [s.left_x, s.left_y, s.right_x, s.right_y].iter().any(|v| v.abs() > 0.3) || s.left_trigger > 0.1 || s.right_trigger > 0.1;
-    let share = menu::input(held, anything, stamp, [s.left_x, s.left_y]);
+    // With the phone out in a vehicle the sticks and triggers are the
+    // vehicle's; the page has the buttons (the owner, 2026-12-31).
+    let driving = crate::settings::shop::driving();
+    let wheel = driving && menu::phone_out();
+    let kept = *s;
+    let anything = keys != 0 || b != 0 || !driving && ([s.left_x, s.left_y, s.right_x, s.right_y].iter().any(|v| v.abs() > 0.3) || s.left_trigger > 0.1 || s.right_trigger > 0.1);
+    let share = menu::input(held, anything, stamp, if wheel { [0.0; 2] } else { [s.left_x, s.left_y] });
     match share {
         Share::All => {}
         Share::Nothing => {
-            *s = GamepadState { buttons: 0, left_trigger: 0.0, right_trigger: 0.0, left_x: 0.0, left_y: 0.0, right_x: 0.0, right_y: 0.0 };
+            *s = only(0, wheel.then_some(&kept));
         }
         Share::NoY => s.buttons &= !Y,
         Share::WithY => s.buttons |= Y,
@@ -188,7 +215,7 @@ fn give(s: &mut GamepadState, stamp: u64, keys: u32) -> Share {
                 menu::CONFIRM => A,
                 _ => 0,
             };
-            *s = GamepadState { buttons, left_trigger: 0.0, right_trigger: 0.0, left_x: 0.0, left_y: 0.0, right_x: 0.0, right_y: 0.0 };
+            *s = only(buttons, wheel.then_some(&kept));
         }
     }
     if !menu::phone_owns_keys() && let Some(dir) = menu::navigation() {
@@ -202,7 +229,7 @@ fn give(s: &mut GamepadState, stamp: u64, keys: u32) -> Share {
             menu::BACK => B,
             _ => 0,
         };
-        *s = GamepadState { buttons, left_trigger: 0.0, right_trigger: 0.0, left_x: 0.0, left_y: 0.0, right_x: 0.0, right_y: 0.0 };
+        *s = only(buttons, wheel.then_some(&kept));
         CHANGED.fetch_add(1, Ordering::Relaxed);
         note_walk(Some((stamp, WalkControls::default())));
         return Share::Nothing;
@@ -211,6 +238,9 @@ fn give(s: &mut GamepadState, stamp: u64, keys: u32) -> Share {
     // trigger a valet action, or cancel a household interaction.
     if let Some(clock) = TEST_CALL_CLOCK.get() {
         s.buttons = test_call_input(s.buttons, clock(), stamp);
+    }
+    if driving {
+        s.left_x = crate::settings::shop::steer(s.left_x);
     }
     if share != Share::All {
         CHANGED.fetch_add(1, Ordering::Relaxed);

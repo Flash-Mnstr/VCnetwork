@@ -56,6 +56,7 @@ pub const fn full_bet(room: usize) -> i64 {
 }
 
 /// The jackpots of each room to those of the main floor.
+#[cfg(test)]
 pub const TIMES: [i64; 2] = [1, full_bet(1) / full_bet(0)];
 
 /// What three, four and five from the left pay, in tenths of the whole bet.

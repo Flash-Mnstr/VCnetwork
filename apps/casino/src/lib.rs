@@ -21,3 +21,5 @@ mod text;
 
 pub use app::{Money, NAME};
 pub use host::{Phone, Seen, start};
+#[cfg(windows)]
+pub use sound::speaker::alarm;

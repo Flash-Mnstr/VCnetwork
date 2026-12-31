@@ -100,7 +100,14 @@ fn many_rounds_never_make_or_lose_a_chip_but_by_the_rules() {
     let (mut app, mut till, mut now) = start(10_000_000);
     app.page = Page::Blackjack;
     let mut keys = Rng::from_seed(9);
+    let mut sides_won = 0;
     for _ in 0..4000 {
+        // Any of the side bets, or none.
+        for act in [UP, DOWN] {
+            for _ in 0..keys.below(4) {
+                app.press(act, &mut till, now);
+            }
+        }
         let before = till.m.chips;
         app.press(A, &mut till, now);
         while !app.table.over {
@@ -116,12 +123,15 @@ fn many_rounds_never_make_or_lose_a_chip_but_by_the_rules() {
             app.press(A, &mut till, now);
         }
         let staked: i64 = app.table.hands.iter().map(|h| h.bet).sum();
-        assert_eq!(till.m.chips - before, app.table.back - staked);
+        let sides: i64 = (0..2).map(|i| app.table.side_back(i) - app.table.side[i]).sum();
+        sides_won += u32::from(sides > 0);
+        assert_eq!(till.m.chips - before, app.table.back - staked + sides);
         assert_eq!((app.hidden, app.owed, app.money.chips), (0, 0, till.m.chips));
         // The page shows the very cards of the table.
         assert_eq!(app.hands.iter().map(|h| (h.cards.clone(), h.bet)).collect::<Vec<_>>(), app.table.hands.iter().map(|h| (h.cards.clone(), h.bet)).collect::<Vec<_>>());
         assert_eq!(app.dealer, app.table.dealer.iter().map(|&c| Some(c)).collect::<Vec<_>>());
     }
+    assert!(sides_won > 200, "{sides_won}");
 }
 
 #[test]
@@ -550,34 +560,47 @@ fn every_page_draws() {
     app.end_games();
     app.bet = 2;
     app.page = Page::Blackjack;
+    (till.m.chips, app.money.chips) = (12_500, 12_500);
+    app.bet = 3;
     save(&app, "6-bet", now);
-    app.clear_table();
-    app.settled = false;
-    app.table.over = false;
-    app.table.hands = vec![];
-    app.table.deal(100, &mut Rng::from_seed(2));
-    let cards = |all: &[Card]| Shown { cards: all.to_vec(), bet: 100 };
-    app.hands = vec![cards(&[7, 20])];
-    app.dealer = vec![Some(35), None];
-    app.table.hands[0].cards = vec![7, 20];
-    app.table.over = false;
-    app.choice = 1;
-    save(&app, "7-playing", now);
-    app.hands = vec![cards(&[7, 9]), cards(&[20, 2, 30]), cards(&[33, 11])];
-    app.playing = 1;
-    save(&app, "8-split", now);
-    app.table = Table::new();
-    app.clear_table();
-    for _ in 0..12 {
+    app.press(UP, &mut till, now);
+    app.press(DOWN, &mut till, now);
+    app.press(DOWN, &mut till, now);
+    save(&app, "6-bet-sides", now);
+    // Eight, three against a king; doubled with a ten, he draws to 17.
+    let mut hand = |name: &str, cards: &[Card], acts: &[Act], at: &[u64]| {
+        app.table = Table::stacked(cards);
         app.press(A, &mut till, now);
-        while !app.table.over {
+        for (k, act) in acts.iter().enumerate() {
+            run(&mut app, &mut till, &mut now, 3_000);
+            assert!(!app.table.over);
+            app.choice = app.acts().iter().position(|a| a == act).unwrap();
+            if k + 1 == acts.len() {
+                save(&app, &format!("7-{name}-turn"), now);
+            }
             app.press(A, &mut till, now);
         }
-        while !app.queue.is_empty() {
-            app.show_next();
+        let mut gone = 0;
+        for ms in at {
+            run(&mut app, &mut till, &mut now, ms - gone);
+            gone = *ms;
+            save(&app, &format!("7-{name}-{ms}"), now);
         }
-    }
-    save(&app, "9-over", now);
+        run(&mut app, &mut till, &mut now, 9_000);
+        save(&app, &format!("7-{name}-over"), now);
+        assert!(app.table.over && app.queue.is_empty() && app.hidden == 0);
+        assert_eq!(app.money.chips, till.m.chips);
+    };
+    hand("double", &[7, 25, 41, 6, 48], &[Act::Double], &[120, 440, 1_200]);
+    hand("blackjack", &[0, 35, 25, 20], &[], &[160, 480, 1_000, 2_800]);
+    hand("sides", &[20, 7, 46, 9, 3], &[Act::Stand], &[]);
+    hand("suited", &[17, 18, 19, 9, 1, 2, 27], &[Act::Hit, Act::Hit, Act::Hit, Act::Stand], &[]);
+    hand("bust", &[9, 8, 22, 9, 12], &[Act::Hit], &[]);
+    hand("push", &[9, 10, 22, 23], &[Act::Stand], &[]);
+    hand("dealer", &[9, 8, 6, 23], &[Act::Stand], &[]);
+    hand("split", &[7, 25, 20, 5, 9, 2, 9, 30], &[Act::Split, Act::Stand, Act::Double], &[200]);
+    hand("ace", &[0, 25, 18, 5], &[Act::Stand], &[]);
+    hand("four", &[7, 25, 20, 5, 33, 46, 1, 2, 3, 4], &[Act::Split, Act::Split, Act::Stand, Act::Split, Act::Hit, Act::Stand, Act::Stand], &[]);
     now += Duration::from_secs(1);
     app.step(now);
     app.said = None;
@@ -606,11 +629,13 @@ fn every_page_draws() {
     save(&app, "c-slots-vip", now);
     app.table = Table::new();
     app.clear_table();
-    app.table.deal(50_000, &mut Rng::from_seed(2));
+    app.table.deal(50_000, [0; 2], &mut Rng::from_seed(2));
     app.queue.append(&mut app.table.events);
+    app.settled = false;
     while !app.queue.is_empty() {
-        app.show_next();
+        app.show_next(now);
     }
+    now += Duration::from_secs(1);
     app.page = Page::Blackjack;
     save(&app, "d-blackjack-vip", now);
     app.enter(0);

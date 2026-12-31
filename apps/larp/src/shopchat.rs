@@ -352,6 +352,8 @@ struct Chats {
 /// Tyrone's place in the list as it was last shown.
 static TYRONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 /// And the Accountant's, after him.
+/// The weather alerts' place in the list, after them all.
+static ALERTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 static BOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
 
 static CHATS: Mutex<Option<Chats>> = Mutex::new(None);
@@ -493,6 +495,8 @@ pub(super) fn tick(s: &mut State) {
     TYRONE.store(if tyrone.is_some() { FRIENDS + 2 + usize::from(lucia.is_some()) } else { usize::MAX }, std::sync::atomic::Ordering::Relaxed);
     let books = super::super::books::contact(shown == Some(BOOKS.load(std::sync::atomic::Ordering::Relaxed)));
     BOOKS.store(if books.is_some() { FRIENDS + 2 + usize::from(lucia.is_some()) + usize::from(tyrone.is_some()) } else { usize::MAX }, std::sync::atomic::Ordering::Relaxed);
+    let alerts = crate::shopweather::contact(shown == Some(ALERTS.load(std::sync::atomic::Ordering::Relaxed)));
+    ALERTS.store(if alerts.is_some() { FRIENDS + 2 + [lucia.is_some(), tyrone.is_some(), books.is_some()].into_iter().map(usize::from).sum::<usize>() } else { usize::MAX }, std::sync::atomic::Ordering::Relaxed);
     let shown = shown.and_then(|i| i.checked_sub(1));
     with(|c| {
         if let Some((to, reply)) = sent.filter(|x| x.0 < FRIENDS) {
@@ -581,6 +585,7 @@ pub(super) fn tick(s: &mut State) {
         all.extend(lucia);
         all.extend(tyrone);
         all.extend(books);
+        all.extend(alerts);
         chat::publish(all);
     });
 }

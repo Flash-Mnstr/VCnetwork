@@ -4,7 +4,7 @@
 //! title's script threads (`apps/larp/src/shop.rs`); this is only the
 //! meeting place.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// A vehicle that can be bought: its item's key in the title's item
@@ -66,6 +66,102 @@ fn unpack_walk(value: u64, now: u32) -> WalkControls {
 
 pub(crate) fn note_walk(sample: WalkControls) {
     WALK.store(pack_walk(sample, walk_ms()), Ordering::Relaxed);
+}
+
+// When the script side last saw him in a vehicle (`walk_ms`, never 0).
+static DRIVING: AtomicU32 = AtomicU32::new(0);
+
+/// Whether he sits in a vehicle: told again and again, or it lapses.
+pub fn set_driving(on: bool) {
+    DRIVING.store(if on { walk_ms().max(1) } else { 0 }, Ordering::Relaxed);
+}
+
+/// He is in a vehicle: the phone's pages leave him the sticks and triggers.
+pub fn driving() -> bool {
+    let at = DRIVING.load(Ordering::Relaxed);
+    at != 0 && walk_ms().wrapping_sub(at) < 1500
+}
+
+/// The car he drives: when it was told, its speed (m/s) and how calm its
+/// steering is to be (0 to 1).
+static CAR: AtomicU32 = AtomicU32::new(0);
+static CAR_SPEED: AtomicU32 = AtomicU32::new(0);
+static CAR_CALM: AtomicU32 = AtomicU32::new(0);
+
+/// `car`: speed and calm; None in anything else. Lapses as `set_driving`.
+pub fn set_car(car: Option<(f32, f32)>) {
+    if let Some((speed, calm)) = car.filter(|c| c.0.is_finite()) {
+        CAR_SPEED.store(speed.to_bits(), Ordering::Relaxed);
+        CAR_CALM.store(calm.to_bits(), Ordering::Relaxed);
+        CAR.store(walk_ms().max(1), Ordering::Relaxed);
+    } else {
+        CAR.store(0, Ordering::Relaxed);
+    }
+}
+
+/// The stick's way across, as a car takes it (the owner, 2026-12-31: "car
+/// steering not so sensitive", "more realistic"; then "tone it down, its weird
+/// on turns": near all of the lock at any speed, and a quicker wheel).
+pub fn steer(x: f32) -> f32 {
+    static HAND: std::sync::Mutex<Option<(f32, std::time::Instant)>> = std::sync::Mutex::new(None);
+    let at = CAR.load(Ordering::Relaxed);
+    let calm = f32::from_bits(CAR_CALM.load(Ordering::Relaxed));
+    if at == 0 || calm <= 0.0 || walk_ms().wrapping_sub(at) >= 1500 {
+        return x;
+    }
+    let speed = f32::from_bits(CAR_SPEED.load(Ordering::Relaxed));
+    let now = std::time::Instant::now();
+    let mut hand = HAND.lock().unwrap_or_else(|e| e.into_inner());
+    // (Not driven for a moment: from where the stick is.)
+    let (was, dt) = hand.map_or((0.0, 1.0), |(v, t)| (v, now.duration_since(t).as_secs_f32()));
+    let new = if dt > 0.3 { wheel(x, speed, calm) } else { turned(was, wheel(x, speed, calm), dt, speed, calm) };
+    *hand = Some((new, now));
+    new
+}
+
+/// How fast counts as fast: 0 up to 45 km/h, 1 from 160 km/h.
+fn fast(speed: f32) -> f32 {
+    ((speed - 12.5) / 32.0).clamp(0.0, 1.0)
+}
+
+/// Where a held stick turns the wheel to: gentle round the middle, all of it at
+/// the end when slow, less when fast.
+fn wheel(x: f32, speed: f32, calm: f32) -> f32 {
+    // (What the title itself takes for a resting stick stays as it is.)
+    const REST: f32 = 0.15;
+    let push = x.abs().min(1.0);
+    if push <= REST {
+        return x;
+    }
+    let t = (push - REST) / (1.0 - REST);
+    let t = t + (t.powf(1.7) - t) * calm;
+    let most = 1.0 - 0.15 * calm * fast(speed);
+    (REST + (1.0 - REST) * t * most).copysign(x)
+}
+
+/// The wheel takes time to turn, more when fast; it comes back quicker.
+fn turned(was: f32, to: f32, dt: f32, speed: f32, calm: f32) -> f32 {
+    let out = to.abs() > was.abs() && to * was >= 0.0;
+    let lock = calm * if out { 0.15 + 0.2 * fast(speed) } else { 0.14 };
+    let step = dt / lock.max(0.001);
+    was + (to - was).clamp(-step, step)
+}
+
+#[test]
+fn a_car_is_steered_calmly_and_still_to_the_lock() {
+    assert_eq!((wheel(0.1, 40.0, 0.7), wheel(0.0, 0.0, 0.7)), (0.1, 0.0));
+    assert!((wheel(1.0, 0.0, 0.7) - 1.0).abs() < 1e-4 && (wheel(-1.0, 5.0, 0.7) + 1.0).abs() < 1e-4);
+    let half = wheel(0.5, 5.0, 0.7);
+    assert!(half > 0.2 && half < 0.4, "{half}");
+    assert!(wheel(1.0, 50.0, 0.7) > 0.7 && wheel(0.5, 50.0, 0.7) < half);
+    // Never jumps as the stick leaves its rest, and more stick is never less wheel.
+    let all: Vec<f32> = (0..=100).map(|i| wheel(i as f32 / 100.0, 30.0, 1.0)).collect();
+    assert!(all.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 0.03));
+    // From straight to the lock in 0.1 s at a walk; off the lock quicker.
+    let (mut v, mut n) = (0.0, 0);
+    while v < 1.0 { v = turned(v, 1.0, 0.01, 0.0, 0.7); n += 1; }
+    assert!((9..=12).contains(&n), "{n}");
+    assert!(turned(1.0, -1.0, 0.05, 40.0, 0.7) < 0.55);
 }
 
 /// Left stick, sprint, and whether aiming, firing or using the weapon wheel
@@ -420,6 +516,83 @@ pub fn b_down() -> bool {
 
 pub(super) fn note_b(down: bool) {
     B_DOWN.store(down, Ordering::Relaxed);
+}
+
+/// The left trigger and Y together, for the application (`shopurge.rs`):
+/// while wanted the title sees neither from the moment both are down until
+/// both are let go. It has to be wanted anew each second.
+struct Chord {
+    until: u64,
+    latest: u64,
+    held: bool,
+    pressed: bool,
+    /// The trigger is down.
+    trigger: bool,
+}
+
+impl Chord {
+    /// One reading of the pad; whether the title is to see neither.
+    fn read(&mut self, both: [bool; 2], stamp: u64, now: u64) -> bool {
+        if now >= self.until {
+            (self.held, self.trigger) = (false, false);
+            return false;
+        }
+        // (The title also asks for older readings: they begin and end nothing.)
+        if stamp.wrapping_sub(self.latest) >= 1 << 63 {
+            return self.held;
+        }
+        (self.latest, self.trigger) = (stamp, both[0]);
+        if self.held {
+            self.held = both[0] || both[1];
+            return true;
+        }
+        self.held = both[0] && both[1];
+        self.pressed |= self.held;
+        self.held
+    }
+}
+
+static CHORD: Mutex<Chord> = Mutex::new(Chord { until: 0, latest: 0, held: false, pressed: false, trigger: false });
+
+/// Whether it is wanted from now on, and whether it was pressed since the
+/// last call.
+pub fn chord(wanted: bool) -> bool {
+    let mut c = CHORD.lock().unwrap_or_else(|e| e.into_inner());
+    c.until = if wanted { chooser_ms() + 1000 } else { 0 };
+    std::mem::take(&mut c.pressed) && wanted
+}
+
+/// Whether the trigger is down, while the two are wanted.
+pub fn chord_trigger() -> bool {
+    CHORD.lock().unwrap_or_else(|e| e.into_inner()).trigger
+}
+
+/// Whether the left trigger is down at the last reading, wanted or not.
+static TRIGGER: AtomicBool = AtomicBool::new(false);
+
+pub fn trigger_down() -> bool {
+    TRIGGER.load(Ordering::Relaxed)
+}
+
+pub fn chord_read(trigger: bool, y: bool, stamp: u64) -> bool {
+    TRIGGER.store(trigger, Ordering::Relaxed);
+    CHORD.lock().unwrap_or_else(|e| e.into_inner()).read([trigger, y], stamp, chooser_ms())
+}
+
+#[test]
+fn trigger_and_y_are_one_press_and_the_title_sees_neither() {
+    let mut c = Chord { until: 100, latest: 0, held: false, pressed: false, trigger: false };
+    // Each alone is the title's.
+    assert!(!c.read([true, false], 1, 1) && !c.read([false, true], 2, 2) && !c.pressed);
+    assert!(c.read([true, true], 3, 3) && std::mem::take(&mut c.pressed));
+    // Held on, one let go, both let go: no second press.
+    assert!(c.read([true, true], 4, 4) && c.read([true, false], 5, 5) && c.read([true, true], 6, 6) && !c.pressed);
+    assert!(c.read([false, false], 7, 7) && !c.held);
+    // An older reading starts none; then the title has them again.
+    assert!(!c.read([true, true], 4, 8) && !c.pressed);
+    assert!(!c.read([true, false], 9, 9));
+    // Not wanted any more.
+    assert!(!c.read([true, true], 10, 100) && !c.pressed);
 }
 
 /// A choice the application holds (the bed's wake time): while on, the
@@ -812,6 +985,11 @@ pub mod alarm;
 
 #[path = "wait.rs"]
 pub mod wait;
+#[path = "tunelist.rs"]
+pub mod tunelist;
+
+#[path = "desk.rs"]
+pub mod desk;
 
 #[path = "quit.rs"]
 pub mod quit;

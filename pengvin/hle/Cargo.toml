@@ -16,3 +16,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 modsig = { path = "../../crates/modsig" }
+
+[[test]]
+name = "desk"
+path = "../../crates/phonemod-hle/tests/desk.rs"

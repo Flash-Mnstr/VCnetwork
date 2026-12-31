@@ -42,6 +42,8 @@ pub struct Op {
     pub left: Option<String>,
     /// Where it is sold.
     pub sells: &'static str,
+    /// To fill its supplies up; 0: nothing to buy.
+    pub fill: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -51,6 +53,8 @@ pub struct View {
     pub load: Option<String>,
     /// The row that pays in what is owed to him, and how much.
     pub owed: Option<(u32, i64)>,
+    /// The row that fills up every place's supplies.
+    pub fill_all: u32,
 }
 
 static VIEW: Mutex<Option<Arc<View>>> = Mutex::new(None);

@@ -17,15 +17,15 @@ fn parts(line: &str) -> (bool, bool, &str) {
     (false, false, line)
 }
 
-struct Paint {
-    w: i32,
-    h: i32,
+pub(super) struct Paint {
+    pub(super) w: i32,
+    pub(super) h: i32,
     /// Premultiplied: red, green, blue, alpha, 0-1.
-    px: Vec<[f32; 4]>,
+    pub(super) px: Vec<[f32; 4]>,
 }
 
 impl Paint {
-    fn over(&mut self, x: i32, y: i32, rgb: u32, a: f32) {
+    pub(super) fn over(&mut self, x: i32, y: i32, rgb: u32, a: f32) {
         if a <= 0.0 || x < 0 || y < 0 || x >= self.w || y >= self.h {
             return;
         }
@@ -38,7 +38,7 @@ impl Paint {
     }
 
     /// A rounded box; `line` wide edges only, if given.
-    fn boxed(&mut self, b: [f32; 4], r: f32, rgb: u32, a: f32, line: Option<f32>) {
+    pub(super) fn boxed(&mut self, b: [f32; 4], r: f32, rgb: u32, a: f32, line: Option<f32>) {
         let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
         let (hw, hh) = ((b[2] - b[0]) / 2.0 - r, (b[3] - b[1]) / 2.0 - r);
         for y in b[1].floor() as i32..=b[3].ceil() as i32 {
@@ -55,7 +55,7 @@ impl Paint {
     }
 
     /// Words with their middle at `y`, from `x` on.
-    fn words(&mut self, font: &Font, x: i32, y: i32, tall: i32, text: &str, rgb: u32, a: f32) {
+    pub(super) fn words(&mut self, font: &Font, x: i32, y: i32, tall: i32, text: &str, rgb: u32, a: f32) {
         let mut s = Surface::new(self.w, self.h);
         s.text(font, x, y - tall / 2, 0xffffff, text, [0, 0, self.w, self.h]);
         s.flush();
@@ -67,7 +67,7 @@ impl Paint {
 }
 
 /// Premultiplied bytes: alpha on top, then red, green, blue.
-fn packed(p: &Paint) -> Vec<u32> {
+pub(super) fn packed(p: &Paint) -> Vec<u32> {
     p.px.iter().map(|c| {
         let [r, g, b, a] = c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u32);
         a << 24 | r.min(a) << 16 | g.min(a) << 8 | b.min(a)
@@ -114,41 +114,46 @@ pub fn pill(line: &str, screen: i32) -> (i32, i32, Vec<u32>) {
     (w, h, packed(&p))
 }
 
-const ALARM: u32 = 0xe5302a;
-const SAND: u32 = 0xffd23f;
+/// The card of a phone's emergency alert: light, with dark words and a blue OK.
+const CARD: u32 = 0xf2f3f5;
+const DARK: u32 = 0x1b1d21;
+const BLUE: u32 = 0x2f62d9;
 
-/// An emergency alert at the top of the screen: a warning sign on red, a
-/// heading and a line. Size and pixels as [`pill`]'s.
+/// `text` in lines no wider than `most`.
+fn wrap(probe: &Surface, font: &Font, text: &str, most: i32) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match all.last_mut().map(|l| (format!("{l} {word}"), l)) {
+            Some((longer, l)) if probe.measure(font, &longer) <= most => *l = longer,
+            _ => all.push(word.to_owned()),
+        }
+    }
+    all
+}
+
+/// An emergency alert as a phone shows it: heading, words, and under them (after
+/// a line break in `line`) the time. Size and pixels as [`pill`]'s.
 pub fn alert(title: &str, line: &str, screen: i32) -> (i32, i32, Vec<u32>) {
     let k = (screen as f32 / 1080.0).clamp(0.6, 3.0);
     let n = |v: f32| (v * k).round() as i32;
-    let title = title.to_uppercase();
-    let (head, body) = (Font::new(n(32.0), 700, "Bahnschrift SemiCondensed"), Font::new(n(22.0), 600, "Bahnschrift SemiCondensed"));
+    let face = "Segoe UI";
+    let (head, body) = (Font::new(n(25.0), 600, face), Font::new(n(19.0), 400, face));
+    let ok = Font::new(n(19.0), 600, face);
     let probe = Surface::new(4, 4);
-    let wide = probe.measure(&head, &title).max(probe.measure(&body, line));
-    let (h, side) = (n(96.0), n(96.0));
-    let w = side + n(22.0) + wide + n(32.0);
+    let (w, side, step) = (n(370.0), n(24.0), n(26.0));
+    let (words, time) = line.split_once('\n').unwrap_or((line, ""));
+    let lines = wrap(&probe, &body, words, w - 2 * side);
+    let top = n(82.0);
+    let end = top + lines.len() as i32 * step;
+    let h = end + n(86.0);
     let mut p = Paint { w, h, px: vec![[0.0; 4]; (w * h) as usize] };
-    let r = 14.0 * k;
-    p.boxed([0.0, 0.0, w as f32, h as f32], r, INK, 0.82, None);
-    // The red end: a rounded box, squared off on the inside.
-    p.boxed([0.0, 0.0, side as f32, h as f32], r, ALARM, 1.0, None);
-    p.boxed([side as f32 / 2.0, 0.0, side as f32, h as f32], 0.0, ALARM, 1.0, None);
-    // The sign: a triangle with soft corners and a mark in it.
-    let (cx, top, tall, half) = (side as f32 / 2.0, 20.0 * k, 54.0 * k, 32.0 * k);
-    for y in 0..h {
-        for x in 0..side {
-            let (fx, fy) = ((x as f32 + 0.5 - cx).abs(), y as f32 + 0.5 - top);
-            let slope = half.hypot(tall);
-            let edge = ((fx * tall - fy * half) / slope).max(fy - tall) + 5.0 * k;
-            let d = if edge > 0.0 { edge - 5.0 * k } else { -5.0 * k };
-            p.over(x, y, SAND, (0.5 - d).clamp(0.0, 1.0));
-        }
+    p.boxed([0.0, 0.0, w as f32, h as f32], 22.0 * k, CARD, 0.96, None);
+    p.words(&head, side, n(40.0), n(25.0) * 6 / 5, title, DARK, 1.0);
+    for (i, l) in lines.iter().enumerate() {
+        p.words(&body, side, top + i as i32 * step, n(19.0) * 6 / 5, l, DARK, 1.0);
     }
-    p.boxed([cx - 3.4 * k, top + 19.0 * k, cx + 3.4 * k, top + 37.0 * k], 3.0 * k, INK, 1.0, None);
-    p.boxed([cx - 3.6 * k, top + 40.5 * k, cx + 3.6 * k, top + 47.7 * k], 3.6 * k, INK, 1.0, None);
-    p.words(&head, side + n(22.0), n(34.0), n(32.0) * 6 / 5, &title, WHITE, 1.0);
-    p.words(&body, side + n(22.0), n(67.0), n(22.0) * 6 / 5, line, 0xffd9d2, 1.0);
+    p.words(&body, side, end + n(8.0), n(19.0) * 6 / 5, time, DARK, 0.75);
+    p.words(&ok, (w - probe.measure(&ok, "OK")) / 2, h - n(32.0), n(19.0) * 6 / 5, "OK", BLUE, 1.0);
     (w, h, packed(&p))
 }
 
@@ -176,12 +181,18 @@ fn a_line_has_clear_corners_and_a_soft_ground() {
 }
 
 #[test]
-fn an_alert_is_red_and_has_its_words() {
+fn an_alert_is_a_card_with_all_its_words() {
+    let words = "Leonida Weather Service: A STORM SURGE WARNING is in effect for this area for the danger of life-threatening flooding. A hurricane is close. Urgently complete efforts to protect life and property. Follow evacuation orders if given for this area to avoid drowning or being cut off from emergency services.";
+    let (probe, font) = (Surface::new(4, 4), Font::new(19, 400, "Segoe UI"));
+    let lines = wrap(&probe, &font, words, 322);
+    assert_eq!(lines.join(" "), words);
+    assert!(lines.iter().all(|l| probe.measure(&font, l) <= 322));
     for screen in [1080, 2160] {
-        let (w, h, px) = alert("Hurricane warning", "Evacuation order for Vice City. Landfall in about 5 minutes.", screen);
+        let (w, h, px) = alert("Extreme alert", &format!("{words}\nAug 20, 5:04 PM"), screen);
         assert_eq!((px.len(), px[0]), ((w * h) as usize, 0));
-        assert!(px[(h / 2 * w + 4) as usize] == 0xff00_0000 | ALARM);
-        assert!(w < screen * 16 / 9 / 2);
+        assert!(px[(h / 2 * w + 4) as usize] >> 24 > 230);
+        // A phone's card at the side, no sign across the screen.
+        assert!(w < screen * 16 / 9 / 4 && h < screen / 2, "{w} {h}");
         if let Ok(dir) = std::env::var("PILL_PREVIEW") {
             let raw: Vec<u8> = px.iter().flat_map(|p| p.to_le_bytes()).collect();
             std::fs::write(format!("{dir}/alert-{w}x{h}.bgra"), raw).unwrap();

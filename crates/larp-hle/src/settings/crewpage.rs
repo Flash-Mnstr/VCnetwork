@@ -25,6 +25,12 @@ pub(super) fn open(a: &mut App) {
     a.crew = Browser { open: true, list, ..Browser::default() };
 }
 
+/// In this one's thread.
+pub(super) fn open_at(a: &mut App, i: usize) {
+    a.crew = Browser { open: true, at: At::Thread(i), list: i, ..Browser::default() };
+    chat::show(Some(i));
+}
+
 #[derive(Debug, PartialEq)]
 enum Does {
     Nothing,

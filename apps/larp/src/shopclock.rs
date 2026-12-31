@@ -196,18 +196,18 @@ unsafe fn follow(image: usize, now_ms: u64) {
         }
         let clock = i64::from(call(image + CLOCK_HOURS, &[])[0] as i32) * 3_600 + i64::from(call(image + CLOCK_MINUTES, &[])[0] as i32) * 60 + raw.rem_euclid(60);
         let d = behind(clock, computer());
-        if d <= STEP {
+        // (Seconds don't stay: 12 were added and 8 s later they were gone, over
+        // and over, which cost the mod's own time. So whole minutes only.)
+        let d = d - d % 60;
+        if d == 0 {
             p.off_since = None;
-            if d > 0 {
-                call(image + ADD_TO_CLOCK, &[0, 0, d as u64]);
-            }
             return;
         }
         // (He slept, or came out of the pause menu: a moment later. Switched on: now.)
         let since = *p.off_since.get_or_insert(at);
         if asked || at - since > std::time::Duration::from_secs(8) {
             p.off_since = None;
-            call(image + ADD_TO_CLOCK, &[(d / 3_600) as u64, (d / 60 % 60) as u64, (d % 60) as u64]);
+            call(image + ADD_TO_CLOCK, &[(d / 3_600) as u64, (d / 60 % 60) as u64, 0]);
             let after = raw_epoch(image);
             p.moved(after - raw);
             tracing::info!("clock: moved on {d} s to match the computer ({raw} -> {after}, lead {})", p.lead);

@@ -23,6 +23,13 @@ pub(super) fn open(a: &mut App) {
     a.hits = Browser { open: true, at, ..Browser::default() };
 }
 
+/// At this one's file.
+pub(super) fn open_at(a: &mut App, id: u32) {
+    open(a);
+    a.hits.at = hitlist::view().targets.iter().position(|t| t.id == id).unwrap_or(0);
+    a.hits.who = Some(id);
+}
+
 /// "Tier 3, 2 bodyguards".
 fn risk(t: &Target) -> String {
     let what = match (t.level, t.guards) {
@@ -31,6 +38,15 @@ fn risk(t: &Target) -> String {
         (_, n) => tr_args("{0} bodyguards", &[&n.to_string()]),
     };
     tr_args("{0}, {1}", &[&tr(LEVELS[t.level]), &what])
+}
+
+/// "2 guards", for a narrow place.
+fn guard(t: &Target) -> String {
+    match (t.level, t.guards) {
+        (0, _) => tr("Unarmed"),
+        (_, 0) => tr("Armed"),
+        (_, n) => tr_args("{0} guards", &[&n.to_string()]),
+    }
 }
 
 /// Under the title: what he works towards.
@@ -132,11 +148,14 @@ fn draw(b: &Browser, v: &View, notice: Option<String>) -> Hits {
         name: t.name.into(),
         place: tr(t.area),
         away: tr_args("{0} away", &[&t.away]),
+        far: t.away.clone(),
         pay: money(t.pay.into()),
         taken: t.taken,
         risk: risk(t),
+        tier: tr(LEVELS[t.level]),
+        guard: guard(t),
     };
-    let base = Hits { title: NAME.into(), hints: [if v.targets.len() > 1 { tr("Left / Right  Next") } else { String::new() }, tr("B  Back")], open: tr("Open file"), why: tr("Why"), notice, ..Hits::default() };
+    let base = Hits { title: NAME.into(), hints: [if v.targets.is_empty() { String::new() } else { tr("A  Open file") }, tr("B  Back")], open: tr("Open file"), why: tr("Why"), notice, ..Hits::default() };
     if let Some(t) = b.who.and_then(|id| v.targets.iter().find(|t| t.id == id)) {
         let who = line(t);
         return Hits {

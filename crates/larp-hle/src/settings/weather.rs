@@ -56,6 +56,8 @@ pub struct View {
     pub haarp: bool,
     pub price: i64,
     pub short: i64,
+    /// The part of our hurricane it is in.
+    pub storm: Option<&'static str>,
 }
 
 /// An emergency alert over the game: its heading, its line, and until when.

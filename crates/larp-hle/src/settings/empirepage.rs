@@ -103,7 +103,7 @@ mod tests {
     use super::*;
 
     fn op(key: u32, stand: Stand) -> Op {
-        Op { key, name: "Sunrise RV Park Trailer", product: "pills", gang: "The Kingfishers", stand, price: 150_000, stock: 11, cap: 40, supplies: 24, supply_cap: 40, worth: 2_750, most: 10_000, rate: 8., now: None, note: None, left: None, sells: "Sells in Key Lento" }
+        Op { key, name: "Sunrise RV Park Trailer", product: "pills", gang: "The Kingfishers", stand, price: 150_000, stock: 11, cap: 40, supplies: 24, supply_cap: 40, worth: 2_750, most: 10_000, rate: 8., now: None, note: None, left: None, sells: "Sells in Key Lento", fill: 0 }
     }
 
     /// `LARP_PHONE_PAGE_OUT=<folder>`: the acid lab to rent, and rented.

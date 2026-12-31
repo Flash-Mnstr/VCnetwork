@@ -78,7 +78,6 @@ const STYLE: u64 = 0x10_4087;
 const SCENARIO_EXIT: Addr = Addr(0x446_2480);
 const CLEAR_NOW: Addr = Addr(0x44b_d5c0);
 const COMBAT_HATED: Addr = Addr(0x44c_4930);
-const CLEAR_LOS: Addr = Addr(0x3c0_d2c0);
 const FACING: Addr = Addr(0x4bd_03e0);
 /// The game's guards: the role a script gives (3: guards, 0: none), whom they
 /// keep an eye on, and how full the bar over them is (0 to 1).
@@ -1189,7 +1188,7 @@ unsafe fn road(image: usize, c: Pos, him: Pos, turn: f32, near: f32, far: f32) -
 ///
 /// # Safety
 /// As `call`.
-unsafe fn node(image: usize, p: Pos) -> Option<[f32; 4]> {
+pub(crate) unsafe fn node(image: usize, p: Pos) -> Option<[f32; 4]> {
     #[repr(align(16))]
     struct Out<T>(T);
     let (q, mut node, mut heading) = (place(p), Out([0u64; 4]), Out([0f32; 4]));
@@ -1487,7 +1486,7 @@ unsafe fn step(image: usize, maker: super::Maker, me: Entity, him: Pos, o: &Offe
                     let mut all = spot.at.to_vec();
                     all.sort_by_key(|q| (q[0] - him[0]).hypot(q[1] - him[1]) < 35.0);
                     let strict = now < since + 9_000;
-                    all.into_iter().find_map(|q| Some([q[0], q[1], alley::good(image, q, spot.z, strict)?]))
+                    all.into_iter().find_map(|q| Some([q[0], q[1], alley::outside(image, q, spot.z, him[2] - 1.0, strict)?]))
                 };
                 let Some([x, y, z]) = found else { return None };
                 let q = [x, y];
@@ -2333,7 +2332,7 @@ unsafe fn notices(image: usize, me: Entity, r: &mut Run, far: f32, now: u64) -> 
         let games = all.iter().map(|&e| level(e)).fold(0.0, f32::max);
         r.bar.games |= games > 0.0;
         let gun = far < NOTICES && yes(IS_ARMED, &[me[0], me[1], 6]) && call(image + HELD_WEAPON, &me)[0] as u32 != 0;
-        let seen = gun && (far < FEELS || all.iter().any(|&[a, b]| yes(FACING, &[a, b, me[0], me[1], u64::from(100.0f32.to_bits())]) && yes(CLEAR_LOS, &[a, b, me[0], me[1], 1, 0])));
+        let seen = gun && (far < FEELS || all.iter().any(|&[a, b]| yes(FACING, &[a, b, me[0], me[1], u64::from(100.0f32.to_bits())]) && super::police::sees(image, [a, b], me)));
         r.bar.step(seen, far, dt);
         // (One line for every fifth of a bar, and one now and then beside them.)
         let was = ((r.bar.full * 5.0) as i32, (games * 5.0) as i32);
@@ -2656,7 +2655,7 @@ mod tests {
 
     #[test]
     fn everyone_has_what_they_need() {
-        let known = include_str!("vehiclenames.tsv");
+        let known = concat!(include_str!("vehiclenames.tsv"), include_str!("vehicleslater.tsv"));
         assert_eq!(PEOPLE[OFFICIALS].file, "judge");
         for p in &PEOPLE {
             assert_eq!(p.cars.is_empty(), p.ways == Walks, "{}", p.file);

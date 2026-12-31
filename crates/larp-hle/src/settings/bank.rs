@@ -19,6 +19,8 @@ pub struct View {
     pub busy: bool,
     /// The newest first.
     pub log: Vec<Line>,
+    /// What came in on each of the last seven days, the oldest first.
+    pub week: [i64; 7],
 }
 
 static VIEW: Mutex<Option<Arc<View>>> = Mutex::new(None);

@@ -498,6 +498,7 @@ pub(crate) fn page() -> empire::Op {
             _ => seller.words().2.into(),
         }).or_else(|| (!shopempire::for_sale()).then(cheapest)),
         sells: "Sells here, on Silk Alley and in Key Lento",
+        fill: 0,
         left: Some(if k.cash > 0 { format!("{}, {} cash", batches(supplies()).split(" (").next().unwrap_or_default(), money(k.cash.into())) } else { format!("Supplies for {}", batches(supplies())) }),
     }
 }

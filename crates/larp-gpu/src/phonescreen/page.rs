@@ -28,6 +28,9 @@ pub use hits::{File as HitFile, Hits, Line as HitLine, Step as HitStep};
 #[path = "help.rs"]
 mod help;
 pub use help::{Help, Lesson, Topic};
+#[path = "tunes.rs"]
+mod tunes;
+pub use tunes::{Kind, Tune, Tunes};
 pub use network::{ACROSS, AppIcon, Network};
 #[path = "bank.rs"]
 mod bank;
@@ -37,6 +40,10 @@ pub mod empire;
 mod chat;
 pub use chat::{Bubble, Chat, ChatRow, Side};
 pub use bank::Bank;
+#[path = "desk.rs"]
+mod desk;
+pub use desk::term::{Light, Term, TermAct, TermBody, TermBox, TermCard, TermRow, TermSide};
+pub use desk::{DOWN as DESK_DOWN, Desk, Moving, WIDE};
 #[path = "shillow.rs"]
 mod shillow;
 pub use shillow::{Holding, Listing, Shillow, Sketch, Tone, View as ShillowView};
@@ -114,6 +121,10 @@ impl Row {
 /// rows, an optional notice, and a line at the bottom.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {
+    /// Shown on a computer's screen, not the phone's (desk.rs).
+    pub desk: Option<Desk>,
+    /// The Master Terminal, over that whole screen (desk_term.rs).
+    pub term: Option<Term>,
     /// A whole picture given as it is (another mod's app).
     pub raw: Option<std::sync::Arc<Vec<[u8; 4]>>>,
     /// The other mod's tile on the home screen: its icon, its slot, and
@@ -136,6 +147,8 @@ pub struct Page {
     pub hits: Option<Hits>,
     /// The Help app (help.rs).
     pub help: Option<Help>,
+    /// The Settings app (tunes.rs).
+    pub tunes: Option<Tunes>,
     /// The Crew app's texts (chat.rs).
     pub chat: Option<Chat>,
     pub title: String,
@@ -485,6 +498,9 @@ pub fn draw(page: &Page, width: u32, height: u32) -> Vec<[u8; 4]> {
 /// As [`draw`], over `base` (RGBA rows of the same size) where the page
 /// leaves the picture as it is (the home-screen icon's surroundings).
 pub fn draw_on(page: &Page, width: u32, height: u32, base: Option<&[[u8; 4]]>) -> Vec<[u8; 4]> {
+    if let Some(desk) = &page.desk {
+        return desk::draw(page, desk, width, height);
+    }
     if let Some(raw) = page.raw.as_ref().filter(|r| r.len() == (width * height) as usize) {
         return raw.to_vec();
     }
@@ -623,22 +639,49 @@ impl Canvas {
         // Square corners: every pixel whole. (The smoothing below gives a
         // corner-less box only half its colour: run 1091, the green bars,
         // the background and the notice box all at half strength.)
-        if r < 1.0 {
-            for y in y0.max(0)..y1.min(self.h) {
-                for x in x0.max(0)..x1.min(self.w) {
-                    self.blend(x, y, rgb, 1.0);
-                }
+        self.laid([x0, y0, x1, y1], r, rgb, 1.0);
+    }
+
+    /// `rgb` over a box with corners of radius `r` (pixels; under 1 they are
+    /// square), seen through by `cover`: whole rows at once, pixel by pixel
+    /// only at the corners.
+    fn laid(&mut self, [x0, y0, x1, y1]: [i32; 4], r: f32, rgb: u32, cover: f32) {
+        let side = if r < 1.0 { 0 } else { r.ceil() as i32 + 1 };
+        for y in y0.max(self.clip.0).max(0)..y1.min(self.h).min(self.clip.1) {
+            let fy = y as f32 + 0.5;
+            let dy = fy - fy.clamp(y0 as f32 + r, y1 as f32 - r);
+            if r < 1.0 || dy == 0.0 && x1 - x0 > 2 {
+                self.span(y, x0, x1, rgb, cover);
+                continue;
             }
+            let (left, right) = ((x0 + side).min(x1), (x1 - side).max(x0 + side).min(x1));
+            for x in (x0..left).chain(right..x1) {
+                let fx = x as f32 + 0.5;
+                let d = (fx - fx.clamp(x0 as f32 + r, x1 as f32 - r)).hypot(dy);
+                self.blend(x, y, rgb, cover * (r - d + 0.5).clamp(0.0, 1.0));
+            }
+            self.span(y, left, right, rgb, cover * (r - dy.abs() + 0.5).clamp(0.0, 1.0));
+        }
+    }
+
+    /// `rgb` over row `y` from `x0` to before `x1`, by `cover`.
+    fn span(&mut self, y: i32, x0: i32, x1: i32, rgb: u32, cover: f32) {
+        let (x0, x1) = (x0.max(0), x1.min(self.w));
+        let c = (cover.clamp(0.0, 1.0) * 256.0).round() as u32;
+        if x0 >= x1 || c == 0 || y < self.clip.0.max(0) || y >= self.h.min(self.clip.1) {
             return;
         }
-        for y in y0.max(0)..y1.min(self.h) {
-            for x in x0.max(0)..x1.min(self.w) {
-                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-                let cx = fx.clamp(x0 as f32 + r, x1 as f32 - r);
-                let cy = fy.clamp(y0 as f32 + r, y1 as f32 - r);
-                let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
-                self.blend(x, y, rgb, r - d + 0.5);
-            }
+        let (from, to) = (((y * self.w + x0) * 4) as usize, ((y * self.w + x1) * 4) as usize);
+        let Some(row) = self.surface.bytes().get_mut(from..to) else { return };
+        let row = row.as_chunks_mut::<4>().0;
+        let of = [rgb & 0xff, rgb >> 8 & 0xff, rgb >> 16 & 0xff];
+        if c == 256 {
+            row.fill([of[0] as u8, of[1] as u8, of[2] as u8, 255]);
+            return;
+        }
+        let add = of.map(|v| v * c + 128);
+        for p in row {
+            *p = [((u32::from(p[0]) * (256 - c) + add[0]) >> 8) as u8, ((u32::from(p[1]) * (256 - c) + add[1]) >> 8) as u8, ((u32::from(p[2]) * (256 - c) + add[2]) >> 8) as u8, 255];
         }
     }
 
@@ -802,6 +845,9 @@ impl Canvas {
         }
         if let Some(view) = &page.help {
             return help::paint(self, view);
+        }
+        if let Some(view) = &page.tunes {
+            return tunes::paint(self, view);
         }
         if let Some(view) = &page.empire {
             return empire::paint(self, view);
@@ -1391,7 +1437,6 @@ mod tests {
             rows: vec![
                 Row { detail: Some("A quiet street. It stays quiet. A home with its own map blip. Hold Y at its door to go in. This home is yours.".into()), ..Row::of(RowKind::Note, None, "") },
                 Row { value: Some("Unavailable for comment".into()), ..Row::of(RowKind::State, None, "Previous owner") },
-                Row::of(RowKind::Button, None, "Make it your main home"),
                 Row { value: Some("2 of 3 installed".into()), ..Row::of(RowKind::Button, None, "Customize") },
             ],
             ..Page::default()
@@ -1907,4 +1952,84 @@ fn scaled_photo(path: PathBuf, w: u32, h: u32) -> Option<Photo> {
     let made = image.map(|img| std::sync::Arc::new(cover(&img, w, h)));
     CACHE.lock().unwrap_or_else(|e| e.into_inner()).put(key, made.clone());
     made
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod desk_tests {
+    use super::*;
+
+    fn desk(open: Option<usize>) -> Desk {
+        use AppIcon::*;
+        let apps = [(Shillow, "Shillow"), (Market, "Market"), (Garage, "Garage"), (Homes, "Homes & Storage"), (Business, "ZitBuySell"), (Underworld, "Underworld"), (Messages, "Messages"), (Weather, "Weather & Time"), (Bank, "Bank"), (Help, "Help"), (Casino, "Casino")];
+        Desk {
+            who: "Jason".into(), apps: apps.map(|a| (a.0, a.1.to_owned())).to_vec(), chosen: open.unwrap_or(0), open, badges: vec![(6, 2)],
+            bank: "$1,204,500".into(), time: "10:40 AM".into(), day: "Tuesday".into(),
+            wall: std::env::var_os("DESK_WALL").map(Into::into), credit: "A NAME|of somebody".into(), ..Desk::default()
+        }
+    }
+
+    /// The casino's picture on the computer: put into the kept screen it is
+    /// the same as all of it drawn again, and far faster.
+    #[test]
+    fn a_moving_picture_is_put_into_the_kept_screen() {
+        let raw = |k: usize| Some(std::sync::Arc::new((0..512 * 1024).map(|i| [(i * k) as u8, (i / 512) as u8, (i % 512 / 2) as u8, 255]).collect::<Vec<[u8; 4]>>()));
+        let page = |k, bank: &str| Page { raw: raw(k), desk: Some(Desk { bank: bank.into(), ..desk(Some(1)) }), ..Page::default() };
+        let mut m = super::Moving::default();
+        for (k, bank) in [(1, "$5"), (3, "$5"), (7, "$9")] {
+            let p = page(k, bank);
+            let begun = std::time::Instant::now();
+            let px = m.draw(&p, WIDE.0, WIDE.1);
+            println!("moving {k}: {} ms", begun.elapsed().as_millis());
+            assert!(px == draw(&p, WIDE.0, WIDE.1), "{k}");
+        }
+    }
+
+    /// With DESK_OUT=<folder> each page is written there as a PNG.
+    #[test]
+    fn every_kind_of_page_is_drawn_on_the_computer() {
+        let pic = |n: &str| std::env::var_os("DESK_PICS").map(|d| PathBuf::from(d).join(n)).filter(|p| p.exists());
+        let item = |n: &str, d: Option<&str>, v: &str, p: Option<PathBuf>| Row { detail: d.map(Into::into), value: Some(v.into()), thumb: p, ..Row::item(None, n) };
+        let list = |rows: Vec<Row>, at| Page { title: "Homes".into(), back_to: Some("Homes & Storage".into()), kicker: Some("2 of 9".into()), money: Some("$1,204,500".into()), footer: Some("A  Look     LB RB  Skip 8     B  Back".into()), rows, chosen: Some(at), ..Page::default() };
+        let homes = pic("home.png");
+        let mut rows = vec![Row { fill: 1.0, ..Row::of(RowKind::Chips, None, "By price\nBy name\nWhat I can afford") }];
+        rows.extend(["Star Point", "Belville pool house", "Bayside", "Private island", "Waning Sands", "Salton", "Kelly County", "Northwest trailer"].iter().map(|n| item(n, (*n == "Waning Sands").then_some("Yours"), "$165,000", homes.clone())));
+        let one = Page {
+            picture: homes.clone(), picture2: homes.clone(), title: "Star Point".into(), back_to: Some("Homes".into()), kicker: Some("Listing 1 of 9".into()), money: Some("$1,204,500".into()),
+            footer: Some("A  Choose     B  Back".into()), chosen: Some(4), notice: Some("Star Point: buy for $1,650,000...".into()),
+            rows: vec![
+                Row { detail: Some("A white house by the water with a roof deck, a dock and room for four cars. Quiet neighbours, loud parties.".into()), ..Row::of(RowKind::Note, None, "") },
+                Row { value: Some("Unavailable for comment".into()), ..Row::of(RowKind::State, None, "Previous owner") },
+                Row { value: Some("$445,500".into()), ..Row::of(RowKind::State, None, "You still need") },
+                Row { value: Some("3 of 4".into()), fill: 0.75, ..Row::of(RowKind::Bar, None, "Garage") },
+                Row { value: Some("$1,650,000".into()), ..Row::of(RowKind::Button, None, "Buy") },
+                Row { value: Some("$4,000 a day".into()), detail: Some("The first day is paid now.".into()), ..Row::of(RowKind::Button, None, "Rent") },
+            ],
+            ..Page::default()
+        };
+        let sh = |view, tab, chosen| Page { shillow: Some(Shillow { cash: "$1,204,500".into(), tab, view, chosen, hints: ["A  Look".into(), "LB RB  Tabs".into(), "B  Back".into()], notice: None }), ..Page::default() };
+        let listing = |n: &str| Listing { name: n.into(), line: "White house by the water".into(), price: "$1,650,000".into(), change: "+2.1% this week".into(), tone: Tone::Good, photo: homes.clone(), sketch: Sketch::House };
+        let hold = |n: &str| Holding { name: n.into(), state: "Rented, $900 a day".into(), paid: "$165k".into(), worth: "$181k".into(), gain: "+9%".into(), tone: Tone::Good };
+        let hub = Page { network: Some(Network::default()), ..Page::default() };
+        let pages = [
+            ("login", Desk { login: true, ..desk(None) }, hub.clone()),
+            ("desktop", desk(None), hub),
+            ("list", desk(Some(3)), list(rows, 5)),
+            ("thing", desk(Some(3)), one),
+            ("homes", desk(Some(0)), sh(ShillowView::Listings(vec![listing("Star Point"), listing("Belville pool house"), Listing { photo: None, sketch: Sketch::Trailer, ..listing("South Keys trailer") }, listing("Bayside")]), Some(1), 1)),
+            ("property", desk(Some(0)), sh(ShillowView::Property { photo: homes.clone(), sketch: Sketch::House, name: "Star Point".into(), value: "$1,650,000".into(), worth: vec![1.0, 1.4, 1.2, 1.9, 2.4], tone: Tone::Good, facts: vec![("Paid".into(), "$1,500,000".into(), Tone::Plain), ("Gain".into(), "+$150,000".into(), Tone::Good), ("Rent".into(), "$4,000 a day".into(), Tone::Plain)], buttons: vec!["Rent it out".into(), "Sell for $1,650,000".into(), "Show on map".into()] }, None, 1)),
+            ("statement", desk(Some(0)), sh(ShillowView::Statement { worth: "$1,981,000".into(), paid: "Paid $1,815,000".into(), gain: "+$166,000".into(), tone: Tone::Good, parts: [(0.5, "Rented 50%".into()), (0.3, "Empty 30%".into()), (0.2, "Land 20%".into())], rows: ["Star Point", "Waning Sands", "Salton"].map(hold).to_vec(), total: ["$1.8m".into(), "$1.98m".into(), "+9%".into()], rent: "$4,900 a day".into() }, Some(0), 1)),
+            ("bank", desk(Some(8)), Page { bank: Some(Bank::default()), ..Page::default() }),
+        ];
+        for (name, desk, page) in pages {
+            let begun = std::time::Instant::now();
+            let px = draw(&Page { desk: Some(desk), ..page }, WIDE.0, WIDE.1);
+            println!("{name}: {} ms", begun.elapsed().as_millis());
+            assert_eq!(px.len(), 1920 * 1080, "{name}");
+            // The bar of keys is always at its foot.
+            assert_eq!(px[1079 * 1920 + 4], [0x17, 0x22, 0x2d, 255], "{name}");
+            if let Some(dir) = std::env::var_os("DESK_OUT") {
+                std::fs::write(PathBuf::from(dir).join(format!("{name}.png")), super::super::png::encode(WIDE.0, WIDE.1, &px, true)).unwrap();
+            }
+        }
+    }
 }

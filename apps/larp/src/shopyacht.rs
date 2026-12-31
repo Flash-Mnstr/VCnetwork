@@ -15,7 +15,7 @@
 //! Which yacht is his: the one the mod took to a berth after a delivery, or a
 //! yacht of a model he owns whose driver's seat he is in.
 
-use super::{Rooms, call, mm3, place, read, token_of, u64_at, unplace, with_program, TASK_PIN, TASK_UNPIN};
+use super::{Rooms, call, mm3, place, read, token_of, u64_at, unplace, with_program};
 use crate::modaddr::Addr;
 use larp_hle::settings::shop as menu;
 use std::sync::Mutex;
@@ -1066,7 +1066,7 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
             let status = b.get(0x12).copied().unwrap_or(0);
             if status == 5 || status == 6 || status == 7 || now > m.since + 30_000 {
                 let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
                 let mut h = m.holder;
                 unpin(h.as_mut_ptr());
                 m.task = 0;
@@ -1150,7 +1150,7 @@ unsafe fn crew(image: usize, pos: [f32; 3], maker: super::Maker, w: &mut World, 
         let task = with_program(image, maker.native, || {
             let t = call(image + CREATE_PED, &cells)[0] as usize;
             if t != 0 {
-                let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                let pin = |h: *mut u64, t: u64| crate::shoprooms::pins::hold(image, h, t);
                 pin(holder.as_mut_ptr(), t as u64);
             }
             t

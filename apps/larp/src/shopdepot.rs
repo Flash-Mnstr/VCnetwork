@@ -7,7 +7,7 @@
 //! stuck: ViceHook's nav.lua and docs/DRIVING.md (MIT, Ethan Aldrich).
 
 use crate::shop::registration::Kept;
-use super::{call, lottest, mm3, place, ray, read, spawn_allowed, staff, u64_at, unplace, vehicles_near, IS_MODEL_IN_CDIMAGE, TASK_UNPIN};
+use super::{call, lottest, mm3, place, ray, read, spawn_allowed, staff, u64_at, unplace, vehicles_near, IS_MODEL_IN_CDIMAGE};
 use crate::modaddr::Addr;
 use crate::modsave;
 use crate::shopmap::Collection;
@@ -418,7 +418,7 @@ unsafe fn advance(image: usize, maker: super::Maker, me: Entity, him: Pos, now: 
                 let status = b.as_ref().and_then(|b| b.get(0x12).copied()).unwrap_or(0);
                 if !(5..=7).contains(&status) && now < *since + 12_000 { return Ok(false); }
                 let ped = b.map_or([0; 2], |b| [u64_at(&b, 0x28), u64_at(&b, 0x30)]);
-                let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
                 unpin(pin.as_mut_ptr());
                 let to = spot(image, him, CLOSE, NEAR, FAR);
                 let mut trip = None;

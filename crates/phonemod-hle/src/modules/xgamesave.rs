@@ -47,6 +47,12 @@ pub fn last_load() -> (u64, Option<SaveSeen>) {
     LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+static LOADED_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// How long ago the last load was.
+pub fn since_load() -> Option<std::time::Duration> {
+    LOADED_AT.lock().unwrap_or_else(|e| e.into_inner()).map(|t| t.elapsed())
+}
+
 /// `f` is called after every committed save from now on. Once.
 pub fn on_write(f: fn(&SaveSeen)) {
     let _ = ON_WRITE.set(f);
@@ -257,6 +263,7 @@ fn note_load(container: usize, size: usize) {
     tracing::info!("saves: {name} read whole ({size} bytes): a load");
     let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     loaded.0 += 1;
+    *LOADED_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
     loaded.1 = Some(seen(&name, version));
 }
 

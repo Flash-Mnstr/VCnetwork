@@ -431,6 +431,7 @@ impl Watch {
             let g = car.item.guid;
             if car.property == 0 {
                 crate::shopvalet::observed(generation, inv, car.item.id, h, model);
+                crate::shoprooms::mine::seen(generation, inv, car.item.id, g, h, model);
             }
             let seen = self.live.iter().position(|v| v.0 == h && v.1 == g && v.2 == car.property);
             let i = seen.unwrap_or_else(|| {

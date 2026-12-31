@@ -1831,7 +1831,7 @@ fn from_bank(ask: Ask, who: &str) -> Option<&'static str> {
         return (who == "a refund").then_some("Refund");
     }
     Some(match who {
-        "the bank" | "casino chips" | "a save after sleeping" => return None,
+        "the bank" | "casino chips" | "a save after sleeping" | "a police fine" => return None,
         w if w.starts_with("the stash") || w.starts_with("a test") => return None,
         "a shop purchase" => "Market",
         "a business" => "Business bought",

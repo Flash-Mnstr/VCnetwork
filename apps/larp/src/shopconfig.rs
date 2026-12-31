@@ -18,7 +18,9 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// The file's name, beside larp.exe.
 pub(crate) const FILE_NAME: &str = "pandamart.ini";
@@ -72,6 +74,8 @@ pub(crate) const SECTIONS: &[(&str, &str)] = &[
          luxury = Pegassi Penthouse, Vice Seven Sky Loft.\n\
          0 makes it free.",
     ),
+    ("driving", "Driving. The steering is only for cars under a controller: nothing in it touches boats, planes, bikes or the keyboard."),
+    ("police", "Harder police. Nothing here works in a mission, in the hurricane or while the police look away."),
     ("staff", "House staff. The fee is taken once; there is no wage. 0 makes it free."),
     ("home_life", "Sleeping, eating, the shower and working out."),
     ("businesses", "Businesses: the price, the takings each in-game day before upgrades, and how long takings wait."),
@@ -91,10 +95,27 @@ tunables! {
     BIG_DELIVERY: "vehicles" "big_vehicle_delivery_fee" 750 [0, MONEY] 0 "dollars" "What VC Network's own driver takes each time for the APC and the Ridgway, which no garage holds. More than Scooter Bros asks.";
     UNSOLD_VEHICLE: "vehicles" "unsold_vehicle" 5_400 [0, MONEY] 0 "dollars" "A vehicle the game never sells (helicopters, planes, service vehicles). Built in: the Sultan's price. Only with real_life_prices = 0.";
 
+    CALM_STEERING: "driving" "calm_steering" 30 [0, 100] 0 "0 to 100" "How calm car steering is: softer round the middle of the stick, slower to turn at speed, full lock when slow. 0 is the game's own steering.";
+    SPEEDOMETER: "driving" "speedometer" 1 [0, 1] 0 "1 on, 0 off" "A small speedometer at the bottom of the screen while you drive: speed, engine speed and fuel. Red numbers mean fast enough for a star.";
+
+    POLICE_HIDE_PERCENT: "police" "hide_time_percent" 150 [100, 500] 0 "percent" "How long you must stay hidden before your stars go, against the game's own time. Each star after the first adds 25. 100 is the game's own time.";
+    POLICE_FINE_PERCENT: "police" "busted_fine_percent" 100 [0, 1000] 0 "percent" "The fine when you are busted, or die while wanted: $1,000 for one star up to $20,000 for five. 200 doubles it, 0 is no fine. It comes out of your cash, never the Bank of Hialeah.";
+    POLICE_CASH_PERCENT: "police" "busted_cash_percent" 10 [0, 50] 0 "percent" "The share of your cash taken on top of the fine, $25,000 at most. Fine and share together never take more than half of your cash.";
+    POLICE_TAKE_DRUGS: "police" "busted_take_drugs" 1 [0, 1] 0 "1 on, 0 off" "Busted, or dead while wanted, you also lose the drugs on you that the empire doesn't make. Its own are always lost.";
+    POLICE_CHASE_POWER: "police" "chase_extra_power_percent" 25 [0, 100] 0 "percent" "Police cars that fall behind in a chase get this much more power till they are close again. 0 is off.";
+    POLICE_TRAFFIC_STAR: "police" "traffic_star" 1 [0, 1] 0 "1 on, 0 off" "Speeding, driving on the wrong side of the road or running a red light where a cop sees it gives you one star.";
+    POLICE_SPEEDING_OVER: "police" "speeding_over_mph" 15 [0, 60] 0 "mph" "How far over the road's own speed limit you can go before a cop minds.";
+    POLICE_CHASE_STAR_SECONDS: "police" "chase_star_seconds" 90 [0, 600] 0 "seconds" "Running from the police in their sight this long at one star brings the second, half as much longer the third. Never more than 3 stars this way. 0 is off.";
+    LHP_PATROL_MINUTES: "police" "highway_patrol_minutes" 2 [0, 60] 0 "minutes of fast driving" "About how often a Leonida Highway Patrol car turns up while you drive fast. In a chase on a fast road one joins in sooner. 0 is off.";
+    LHP_SPEED_TRAPS: "police" "highway_patrol_speed_traps" 1 [0, 1] 0 "1 on, 0 off" "On highways those patrol cars stand by the road ahead of you as speed traps. Off, they drive along.";
+    LHP_BACKUP: "police" "highway_patrol_backup" 3 [0, 5] 0 "patrol cars" "The most Highway Patrol cars that join in once one of them is after you; often it is one fewer. 0 is off.";
+    LHP_CALLED_SECONDS: "police" "highway_patrol_called_seconds" 45 [0, 600] 0 "seconds" "After speeding this long a Leonida Highway Patrol car waits by the road ahead of you. 0 is off.";
+
     HOME_LEONIDA_KEYS_TRAILER: "homes" "leonida_keys_trailer" 45_000 [0, MONEY] 0 "dollars" "Leonida Keys Trailer.";
     HOME_PORT_GELLHORN_MOTEL_ROOM: "homes" "port_gellhorn_motel_room" 60_000 [0, MONEY] 0 "dollars" "Port Gellhorn Motel Room.";
     HOME_PORT_GELLHORN_MOTEL_SUITE: "homes" "port_gellhorn_motel_suite" 60_000 [0, MONEY] 0 "dollars" "Port Gellhorn Motel Suite.";
-    HOME_BAYSIDE_APARTMENT: "homes" "bayside_apartment" 465_000 [0, MONEY] 0 "dollars" "Bayside Apartment.";
+    HOME_BAYSIDE_APARTMENT: "homes" "bayside_apartment" 180_000 [0, MONEY] 0 "dollars" "Bayside Apartment.";
+    HOME_JASONS_HOUSE: "homes" "jasons_house" 250_000 [0, MONEY] 0 "dollars" "Keys Beach House, Jason's old place in Key Lento. Only for sale in a new game of The World Is Yours.";
     HOME_KEY_LENTO_HOUSE: "homes" "key_lento_house" 350_000 [0, MONEY] 0 "dollars" "Key Lento House.";
     HOME_WATSON_BAY_HOUSE: "homes" "watson_bay_house" 400_000 [0, MONEY] 0 "dollars" "Watson Bay House.";
     HOME_BELVILLE_POOL_HOUSE: "homes" "belville_pool_house" 475_000 [0, MONEY] 0 "dollars" "RASPUTIN's vacation home.";
@@ -102,6 +123,15 @@ tunables! {
     HOME_MOTOR_LODGE: "homes" "motor_lodge" 35_000 [0, MONEY] 0 "dollars" "Gellhorn Motor Lodge.";
     HOME_STAR_POINT: "homes" "star_point_house" 1_650_000 [0, MONEY] 0 "dollars" "Star Point House.";
     HOME_CUBA_UPSTAIRS: "homes" "little_cuba_upstairs" 65_000 [0, MONEY] 0 "dollars" "Little Cuba Upstairs.";
+    HOME_RAULS_HOUSEBOAT: "homes" "rauls_houseboat" 220_000 [0, MONEY] 0 "dollars" "Raul's Houseboat.";
+    HOME_WANING_SANDS_HOUSE: "homes" "waning_sands_house" 140_000 [0, MONEY] 0 "dollars" "Waning Sands House.";
+    HOME_SALTON_HOUSE: "homes" "salton_house" 165_000 [0, MONEY] 0 "dollars" "Salton House.";
+    HOME_SOUTHSIDE_HOUSE: "homes" "southside_house" 185_000 [0, MONEY] 0 "dollars" "Southside House.";
+    HOME_KELLY_COUNTY_HOUSE: "homes" "kelly_county_house" 150_000 [0, MONEY] 0 "dollars" "Kelly County House.";
+    HOME_LUMMOX_COUNTY_HOUSE: "homes" "lummox_county_house" 240_000 [0, MONEY] 0 "dollars" "Lummox County House.";
+    HOME_SOUTH_KEYS_TRAILER: "homes" "south_keys_trailer" 42_000 [0, MONEY] 0 "dollars" "South Keys Trailer.";
+    HOME_LUMMOX_COUNTY_TRAILER: "homes" "lummox_county_trailer" 30_000 [0, MONEY] 0 "dollars" "Lummox County Trailer.";
+    HOME_NORTHWEST_TRAILER: "homes" "northwest_trailer" 28_000 [0, MONEY] 0 "dollars" "Northwest Trailer.";
     PRIVATE_ISLAND: "homes" "private_island" 8_500_000 [0, MONEY] 0 "dollars" "Panda Key Private Island.";
     ISLAND_MANSION: "homes" "island_mansion" 3_500_000 [0, MONEY] 0 "dollars" "Panda Key mansion.";
     ISLAND_HELIPAD: "homes" "island_helipad" 350_000 [0, MONEY] 0 "dollars" "Panda Key helipad.";
@@ -112,6 +142,7 @@ tunables! {
     HOME_KEY_LENTO_BEACH_HOUSE: "homes" "key_lento_beach_house" 650_000 [0, MONEY] 0 "dollars" "Key Lento Beach House.";
     HOME_VICE_SEVEN_CONDO: "homes" "vice_seven_condo" 850_000 [0, MONEY] 0 "dollars" "Vice Seven Condo.";
     HOME_PEGASSI_PENTHOUSE: "homes" "pegassi_penthouse" 25_000_000 [0, MONEY] 0 "dollars" "Pegassi Penthouse.";
+    PEGASSI_FREE_RENT: "homes" "pegassi_free_rent" 0 [0, 1] 0 "1 on, 0 off" "Rent the Pegassi Penthouse for nothing: no deposit, no rent. For testing. Buying it keeps its price.";
     RENT_Y_HOTEL: "homes" "y_hotel_rent" 3_000 [0, MONEY] 0 "dollars an in-game day" "Y Hotel suite, rent for one in-game day. No deposit. It is not for sale.";
 
     SWITCH_KEY_LENTO_HOUSE: "home_switches" "key_lento_house_on" 0 [0, 1] 0 "1 on, 0 off" "Key Lento House.";
@@ -130,6 +161,15 @@ tunables! {
     SWITCH_SKY_LOFT: "home_switches" "sky_loft_on" 0 [0, 1] 0 "1 on, 0 off" "Vice Seven Sky Loft.";
     SWITCH_PEGASSI_PENTHOUSE: "home_switches" "pegassi_penthouse_on" 1 [0, 1] 0 "1 on, 0 off" "Pegassi Penthouse.";
     SWITCH_Y_HOTEL: "home_switches" "y_hotel_on" 1 [0, 1] 0 "1 on, 0 off" "Y Hotel suite, for rent from Chapter 5 on.";
+    SWITCH_RAULS_HOUSEBOAT: "home_switches" "rauls_houseboat_on" 0 [0, 1] 0 "1 on, 0 off" "Raul's Houseboat.";
+    SWITCH_WANING_SANDS_HOUSE: "home_switches" "waning_sands_house_on" 1 [0, 1] 0 "1 on, 0 off" "Waning Sands House.";
+    SWITCH_SALTON_HOUSE: "home_switches" "salton_house_on" 0 [0, 1] 0 "1 on, 0 off" "Salton House.";
+    SWITCH_SOUTHSIDE_HOUSE: "home_switches" "southside_house_on" 0 [0, 1] 0 "1 on, 0 off" "Southside House.";
+    SWITCH_KELLY_COUNTY_HOUSE: "home_switches" "kelly_county_house_on" 0 [0, 1] 0 "1 on, 0 off" "Kelly County House.";
+    SWITCH_LUMMOX_COUNTY_HOUSE: "home_switches" "lummox_county_house_on" 0 [0, 1] 0 "1 on, 0 off" "Lummox County House.";
+    SWITCH_SOUTH_KEYS_TRAILER: "home_switches" "south_keys_trailer_on" 0 [0, 1] 0 "1 on, 0 off" "South Keys Trailer.";
+    SWITCH_LUMMOX_COUNTY_TRAILER: "home_switches" "lummox_county_trailer_on" 0 [0, 1] 0 "1 on, 0 off" "Lummox County Trailer.";
+    SWITCH_NORTHWEST_TRAILER: "home_switches" "northwest_trailer_on" 0 [0, 1] 0 "1 on, 0 off" "Northwest Trailer.";
     SWITCH_PRIVATE_ISLAND: "home_switches" "private_island_on" 0 [0, 1] 0 "1 on, 0 off" "Panda Key Private Island, with its mansion and other upgrades.";
     DOOR_PROMPTS: "home_switches" "door_prompts" 0 [0, 1] 0 "1 on, 0 off" "Hold Y to enter and leave homes that have a door of their own to walk through.";
 
@@ -167,7 +207,11 @@ tunables! {
     PETE_GANG: "yachts" "pete_rivals_percent" 100 [0, 100] 0 "percent" "How often a Kingfisher airboat comes after you on a run for Brian, after one of the bales, any of them. How many come differs. 0 is never.";
     PETE_BIG_PAY: "yachts" "pete_cocaine_run_pays" 75_000 [0, 10_000_000] 0 "dollars" "About what a cocaine run for Brian pays, from a quarter less to a third more each time: 6 bales. He offers it after 5 runs.";
     PETE_BIG_GANG: "yachts" "pete_cocaine_rivals_percent" 100 [0, 100] 0 "percent" "The same on a cocaine run (more of them). 0 is never.";
-    FLOOD: "yachts" "hurricane_flood_feet" 8 [0, 40] 0 "feet" "How high the sea rises in a hurricane. The game has water only where it was drawn, so a high flood ends in a straight edge on some shores: lower it if you see that.";
+    FLOOD: "yachts" "hurricane_flood_feet" 8 [0, 40] 0 "feet" "How high the sea rises in a hurricane, at least: it goes up to 20 feet to reach low streets round you. 0 is no flood.";
+    DRUNK_FALLS: "yachts" "drunk_falls_percent" 100 [0, 300] 0 "percent" "How often Jason falls over when he is drunk. 100 is as made, 200 is twice as often, 0 is never, as in the plain game.";
+    DRUNK_TALKS: "yachts" "drunk_talks_percent" 100 [0, 300] 0 "percent" "How often Jason says something when he is drunk. 100 is as made, 200 is twice as often, 0 is never.";
+    DRUNK_URGES: "yachts" "drunk_piss_and_puke" 1 [0, 1] 0 "1 or 0" "1: when Jason is drunk he can take a piss (left trigger and Y together, any time), and throws up now and then when he is very drunk. 0: neither.";
+    DRUNK_REAL: "yachts" "drunk_real_time" 1 [0, 1] 0 "1 or 0" "1: Jason sobers up as slowly as a real person, up to 13 in-game hours, unless he eats or sleeps. 0: it wears off as in the plain game.";
     DOCK_FEE: "yachts" "dock_tease_fee" 150 [0, MONEY] 0 "dollars" "The handling fee each time a boat of yours is put in the water.";
     YACHT_DECKHAND: "yachts" "yacht_deckhand" 40_000 [0, MONEY] 0 "dollars" "A deckhand for a yacht.";
     YACHT_BARTENDER: "yachts" "yacht_bartender" 60_000 [0, MONEY] 0 "dollars" "A bartender for a yacht.";
@@ -608,7 +652,7 @@ pub(crate) fn parse(text: &str) -> Read {
         }
         // (Every settings file holds every number: one that was only the
         // mod's own then goes along with it now.)
-        if WAS.iter().any(|w| w.0 == t.key && f64::from(w.1) == v) {
+        if WAS.iter().any(|w| w.0 == t.key && f64::from(w.1) == v) && !line.contains(CHOSEN) {
             v = t.default;
         }
         if let Some(m) = seen[i] {
@@ -722,10 +766,125 @@ pub(crate) fn init() {
     let _ = VALUES.get_or_init(load);
 }
 
+/// The numbers as they are now: the file's, and what the Settings app changed
+/// since (shopsettings.rs), as the bits of an f64.
+static LIVE: OnceLock<Vec<AtomicU64>> = OnceLock::new();
+
+fn live() -> &'static [AtomicU64] {
+    LIVE.get_or_init(|| VALUES.get_or_init(load).values.iter().map(|v| AtomicU64::new(v.to_bits())).collect())
+}
+
 /// The value of `k`.
 pub(crate) fn get(k: K) -> f64 {
     debug_assert_eq!(TABLE[k as usize].id, k);
-    VALUES.get_or_init(load).values.get(k as usize).copied().unwrap_or(TABLE[k as usize].default)
+    live().get(k as usize).map_or(TABLE[k as usize].default, |v| f64::from_bits(v.load(Ordering::Relaxed)))
+}
+
+/// The Settings app's change of the number in row `i`: `now` for one that is
+/// read each time it is needed, else only the file gets it.
+pub(crate) fn change(i: usize, v: f64, now: bool) {
+    let Some(t) = TABLE.get(i) else { return };
+    let v = v.clamp(t.min, t.max);
+    if now {
+        live()[i].store(v.to_bits(), Ordering::Relaxed);
+    }
+    let mut p = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    p.changes.insert(i, v);
+    p.at = Some(Instant::now());
+    if !std::mem::replace(&mut p.runs, true) && std::thread::Builder::new().name("phonemod settings".into()).spawn(save_later).is_err() {
+        p.runs = false;
+    }
+}
+
+struct Pending {
+    changes: BTreeMap<usize, f64>,
+    at: Option<Instant>,
+    runs: bool,
+}
+static PENDING: Mutex<Pending> = Mutex::new(Pending { changes: BTreeMap::new(), at: None, runs: false });
+
+/// Off the game's threads, once he has left them alone for a moment.
+fn save_later() {
+    loop {
+        std::thread::sleep(Duration::from_millis(200));
+        let changes = {
+            let mut p = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+            if p.at.is_some_and(|at| at.elapsed() < Duration::from_millis(600)) {
+                continue;
+            }
+            if p.changes.is_empty() {
+                p.runs = false;
+                return;
+            }
+            std::mem::take(&mut p.changes)
+        };
+        let told: Vec<String> = changes.iter().map(|(&i, &v)| format!("{} = {}", TABLE[i].key, shown(&TABLE[i], v))).collect();
+        match save(&changes) {
+            Ok(()) => tracing::info!("config: changed in the Settings app and saved: {}", told.join("; ")),
+            Err(e) => {
+                tracing::warn!("config: {} not saved: {e}", told.join("; "));
+                larp_hle::settings::shop::status("The settings file couldn't be saved. Your changes last until you close the game.");
+            }
+        }
+    }
+}
+
+fn save(changes: &BTreeMap<usize, f64>) -> std::io::Result<()> {
+    let path = path().ok_or_else(|| std::io::Error::other("no folder for it"))?;
+    let text = match std::fs::read(&path) {
+        // (One that `load` didn't take isn't written over.)
+        Ok(b) if b.len() > 1 << 20 => return Err(std::io::Error::other("it is too big")),
+        Ok(b) => String::from_utf8(b).map_err(std::io::Error::other)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => default_file(),
+        Err(e) => return Err(e),
+    };
+    // Whole or not at all.
+    let new = path.with_extension("ini.new");
+    std::fs::write(&new, with_changes(&text, changes))?;
+    std::fs::rename(&new, &path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&new);
+    })
+}
+
+/// Said behind a number that `WAS` would take for an old one of the mod's own.
+const CHOSEN: &str = "# picked in Settings";
+
+/// The file's text with these numbers in it, all else as it was: comments,
+/// line ends, keys nobody knows.
+fn with_changes(text: &str, changes: &BTreeMap<usize, f64>) -> String {
+    let line_of = |i: usize| {
+        let (t, v) = (&TABLE[i], changes[&i]);
+        let old = WAS.iter().any(|w| w.0 == t.key && f64::from(w.1) == v);
+        format!("{} = {}{}", t.key, shown(t, v), if old { format!(" {CHOSEN}") } else { String::new() })
+    };
+    let mut left: Vec<usize> = changes.keys().copied().collect();
+    let mut out = String::with_capacity(text.len() + 64);
+    for raw in text.split_inclusive('\n') {
+        let line = raw.trim_end_matches(['\r', '\n']);
+        let body = line.trim_start_matches('\u{feff}').split('#').next().unwrap_or("");
+        let key = body.split_once('=').map(|b| b.0.trim().to_ascii_lowercase());
+        let Some(i) = key.and_then(|k| changes.keys().copied().find(|&i| TABLE[i].key == k)) else {
+            out.push_str(raw);
+            continue;
+        };
+        left.retain(|&l| l != i);
+        out.push_str(&line_of(i));
+        // (His own remark behind it stays.)
+        if let Some((_, said)) = line.split_once('#').filter(|_| !line.contains(CHOSEN)) {
+            out.push_str(&format!(" #{said}"));
+        }
+        out.push_str(&raw[line.len()..]);
+    }
+    if !left.is_empty() {
+        let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push_str(end);
+        }
+        for i in left {
+            out.push_str(&format!("{end}[{}]{end}{}{end}", TABLE[i].section, line_of(i)));
+        }
+    }
+    out
 }
 
 /// A whole number (money, counts, minutes).
@@ -776,6 +935,25 @@ pub(crate) fn clock(minutes: i64) -> [u64; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_in_the_app_touches_only_its_line() {
+        let at = |key: &str| TABLE.iter().position(|t| t.key == key).unwrap();
+        let (hide, pay, stars) = (at("hide_time_percent"), at("pete_run_pays"), at("chase_star_seconds"));
+        let text = "\u{feff}# mine\r\n[police]\r\nHide_Time_Percent = 200 # hard\r\nold_key = 4\r\nsultan = 12\r\n\r\npete_run_pays = 30000";
+        let new = with_changes(text, &BTreeMap::from([(hide, 350.0), (pay, 60_000.0), (stars, 0.0)]));
+        assert_eq!(new, "\u{feff}# mine\r\n[police]\r\nhide_time_percent = 350 # hard\r\nold_key = 4\r\nsultan = 12\r\n\r\npete_run_pays = 60000 # picked in Settings\r\n\r\n[police]\r\nchase_star_seconds = 0\r\n");
+        let read = parse(&new);
+        assert_eq!([hide, pay, stars].map(|i| read.values[i]), [350.0, 60_000.0, 0.0]);
+        // Changed once more: no second remark, and the old file's 60,000 is still the new 30,000.
+        let again = with_changes(&new, &BTreeMap::from([(pay, 45_000.0)]));
+        assert!(again.contains("pete_run_pays = 45000\r\n") && !again.contains(CHOSEN));
+        // The whole file goes round.
+        let all: BTreeMap<usize, f64> = TABLE.iter().enumerate().map(|(i, t)| (i, t.min)).collect();
+        let r = parse(&with_changes(&default_file(), &all));
+        assert!(r.faults.is_empty() && r.values.iter().zip(TABLE).all(|(v, t)| *v == t.min), "{:?}", r.faults);
+        assert_eq!(with_changes(&default_file(), &all).lines().count(), default_file().lines().count());
+    }
 
     #[test]
     fn old_pay_of_brians_runs_goes_along_with_the_new() {

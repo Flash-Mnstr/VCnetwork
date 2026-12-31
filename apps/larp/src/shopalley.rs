@@ -10,13 +10,16 @@
 //! `alley`); the rooms' maker thread makes the one who waits.
 //!
 //! Where they stand: the points of `SPOTS` were taken from the map of "Open
-//! GTA 6 Map" by fbritoferreira (CC BY 4.0), about 4 dots a metre: open
-//! ground 2.5 to 9 m off a road and 3 m clear of walls, water and tracks,
-//! near places whose height is known from the game. Each is looked at again
-//! in the game before anyone is made there (`good`).
+//! GTA 6 Map" by fbritoferreira (CC BY 4.0), about 4 dots a metre, with the
+//! places' names by gtadb.org (CC BY 4.0): the pavement before a shop, a diner,
+//! a bar, a hotel or at a bus stop, a few steps off the road. (Looked through
+//! one by one on 2026-12-30, when the owner found buyers in a garage and by the
+//! prison: twenty of them were garages, mission starts, yards and a prison
+//! gate.) Each is looked at again in the game before anyone is made there
+//! (`outside`).
 
 use crate::shopempire::whole;
-use super::{call, hands as things, mm3, place, ray, read, spawn_allowed, staff, u64_at, unplace, Prop, GET_INTERIOR_AT_COORDS, IS_MODEL_IN_CDIMAGE, TASK_UNPIN};
+use super::{call, hands as things, mm3, place, ray, read, spawn_allowed, staff, u64_at, unplace, Prop, GET_INTERIOR_AT_COORDS, IS_MODEL_IN_CDIMAGE};
 use crate::modaddr::Addr;
 use crate::modsave::{self, field};
 use crate::shopmap::{Marker, Status, Want};
@@ -316,42 +319,42 @@ pub(super) struct Spot {
 }
 
 pub(super) static SPOTS: [Spot; 36] = [
-    Spot { area: "Belville", z: 11.16, at: &[[-1387.6, 2854.6], [-1373.8, 2860.1], [-1367.3, 2867.6], [-1365.6, 2877.8], [-1402.3, 2860.1], [-1363.6, 2857.3], [-1365.8, 2886.8]] }, // Peewees - Belville
-    Spot { area: "Salton", z: 3.29, at: &[[-1274.1, -403.6], [-1289.6, -369.0], [-1287.1, -422.3], [-1270.3, -411.8], [-1281.3, -365.0], [-1292.8, -360.6], [-1310.8, -368.6]] }, // Liquor Store
+    Spot { area: "Belville", z: 11.16, at: &[[-1302.9, 2921.9], [-1309.9, 2922.2], [-1295.9, 2921.9], [-1316.9, 2922.2]] }, // an electronics shop
+    Spot { area: "Salton", z: 3.29, at: &[[-1274.1, -403.6], [-1289.6, -369.0], [-1287.1, -422.3], [-1270.3, -411.8], [-1292.8, -360.6]] }, // Liquor Store
     Spot { area: "Bayside", z: 3.0, at: &[[-364.3, 1569.9], [-378.3, 1544.7], [-342.8, 1564.9], [-352.3, 1549.2], [-382.8, 1536.7], [-338.0, 1573.2], [-360.0, 1577.9]] }, // Electric Boulevard
-    Spot { area: "Downtown", z: 3.43, at: &[[-777.7, 501.8], [-768.7, 501.8], [-788.2, 511.1], [-809.0, 484.6], [-778.2, 512.8], [-787.5, 501.6], [-797.0, 513.6]] }, // The Vault
-    Spot { area: "Little Cuba", z: 3.35, at: &[[-1606.6, 418.7], [-1587.6, 418.0], [-1589.6, 427.0], [-1662.8, 397.2], [-1642.1, 403.0], [-1636.8, 390.7], [-1653.8, 399.2]] }, // Vice Auto Customs
-    Spot { area: "Key Lento", z: 3.64, at: &[[-2234.0, -5268.9], [-2250.7, -5293.2], [-2232.5, -5259.9], [-2232.7, -5296.9], [-2246.5, -5302.2], [-2220.0, -5279.2], [-2224.0, -5294.4]] }, // The Rusty Anchor
-    Spot { area: "Port Gellhorn", z: 7.72, at: &[[-6395.5, 3564.5], [-6363.2, 3552.5], [-6356.0, 3582.5], [-6358.0, 3599.0], [-6390.0, 3598.8], [-6397.5, 3574.2], [-6371.8, 3544.2]] }, // Delights Cabaret
-    Spot { area: "Hamlet", z: 9.65, at: &[[-2364.5, -3417.4], [-2363.5, -3426.4], [-2353.2, -3453.6], [-2362.2, -3453.8], [-2332.7, -3454.1], [-2329.2, -3444.6], [-2371.2, -3453.8]] }, // McClane Garage
+    Spot { area: "Downtown", z: 3.43, at: &[[-774.3, 453.2], [-767.3, 453.0], [-781.3, 453.0], [-760.3, 453.0], [-788.3, 453.2], [-795.3, 453.2]] }, // The Vault, its front
+    Spot { area: "Little Cuba", z: 3.35, at: &[[-1606.6, 418.7], [-1589.6, 427.0], [-1662.8, 397.2], [-1642.1, 403.0], [-1653.8, 399.2]] }, // Vice Auto Customs
+    Spot { area: "Key Lento", z: 3.64, at: &[[-2234.0, -5268.9], [-2250.7, -5293.2], [-2232.5, -5259.9], [-2232.7, -5296.9], [-2220.0, -5279.2], [-2224.0, -5294.4]] }, // The Rusty Anchor
+    Spot { area: "Port Gellhorn", z: 7.72, at: &[[-6363.2, 3552.5], [-6356.0, 3582.5], [-6358.0, 3599.0], [-6390.0, 3598.8]] }, // Delights Cabaret
+    Spot { area: "Hamlet", z: 9.65, at: &[[-2774.1, -3368.7], [-2737.6, -3371.7], [-2773.3, -3361.4], [-2736.6, -3364.2], [-2774.6, -3375.7], [-2737.3, -3378.7]] }, // a supermarket
     Spot { area: "Vice Beach", z: 4.0, at: &[[1822.7, 1037.0], [1822.7, 1046.0], [1821.7, 977.5], [1841.7, 1000.5], [1820.2, 968.5], [1850.9, 998.5], [1822.7, 1058.3]] }, // Atlantic Court Garage
     Spot { area: "Washington Beach", z: 5.94, at: &[[1513.0, 2030.0], [1534.0, 2050.0], [1510.3, 2077.2], [1542.8, 2052.5], [1496.3, 2068.0], [1518.6, 2082.7], [1484.3, 2060.0]] }, // Bonita Court Garage
     Spot { area: "Ocean Beach", z: 3.57, at: &[[1650.4, 491.8], [1697.1, 453.5], [1641.1, 495.5], [1695.9, 436.8], [1631.9, 493.0], [1658.1, 423.8], [1694.9, 427.8]] }, // Thompson Court Garage
-    Spot { area: "Watson Bay", z: 5.15, at: &[[-3974.8, -3008.9], [-4000.1, -3023.6], [-3976.6, -3024.1], [-3964.8, -3021.6], [-3999.8, -3032.9], [-4019.6, -3007.9], [-3953.1, -3003.1]] }, // Paradise Garage
-    Spot { area: "Key Lento", z: 4.37, at: &[[-2317.2, -5691.4], [-2336.5, -5691.9], [-2314.2, -5709.4], [-2341.7, -5708.7], [-2325.5, -5684.9], [-2310.0, -5696.9], [-2338.2, -5717.2]] }, // Scuttlebutt Drive Garage
-    Spot { area: "Capri", z: 9.45, at: &[[-6816.0, 15.8], [-6809.3, 9.8], [-6832.0, 30.3], [-6828.8, 4.8], [-6800.3, 9.8], [-6818.0, 36.3], [-6791.3, 10.3]] }, // Vela Rota Drive Garage
-    Spot { area: "Tequesta", z: 5.33, at: &[[8.1, -1012.0], [-20.6, -998.8], [12.4, -1020.5], [22.4, -1000.8], [25.4, -1009.2], [23.6, -988.0], [17.6, -1028.8]] }, // Pegassi Residences Garage
-    Spot { area: "Ambrosia", z: 24.3, at: &[[-2918.8, 4230.1], [-2905.8, 4208.4], [-2902.1, 4223.6], [-2906.6, 4232.4], [-2923.1, 4238.4], [-2895.6, 4217.4], [-2897.1, 4205.6]] }, // Store n' Bolt
+    Spot { area: "Watson Bay", z: 2.9, at: &[[-5226.9, -3431.2], [-5230.1, -3424.9], [-5224.1, -3437.9], [-5231.4, -3417.9], [-5222.1, -3444.7], [-5234.6, -3411.7]] }, // a restaurant
+    Spot { area: "Key Lento", z: 3.77, at: &[[-2966.4, -6404.9], [-2971.7, -6400.1], [-2961.9, -6410.4], [-2959.2, -6416.9], [-2976.7, -6395.1]] }, // by the Wonder Whale
+    Spot { area: "Capri", z: 9.45, at: &[[-6943.6, 188.2], [-6953.6, 184.2], [-6959.4, 180.2], [-6936.6, 187.9], [-6972.9, 164.2], [-6965.9, 177.4]] }, // a hair salon at Beacon Circle
+    Spot { area: "Tequesta", z: 4.17, at: &[[-648.5, -831.2], [-654.8, -835.0], [-661.5, -837.7], [-628.8, -821.2]] }, // bus stop
+    Spot { area: "Ambrosia", z: 24.3, at: &[[-2673.9, 4188.6], [-2680.2, 4185.4], [-2667.2, 4190.6], [-2687.2, 4165.4]] }, // Xero gas station
     Spot { area: "Kelly County", z: 68.48, at: &[[-5463.0, 3599.6], [-5447.0, 3612.8], [-5461.5, 3608.6], [-5464.5, 3625.1], [-5449.8, 3634.1], [-5432.8, 3630.8], [-5441.5, 3621.1]] }, // Mitchel Auto Center
-    Spot { area: "Crosstown", z: 5.05, at: &[[-970.8, 1394.4], [-964.3, 1384.6], [-981.8, 1396.1], [-955.3, 1384.4], [-978.8, 1412.6], [-946.3, 1384.1], [-976.8, 1421.6]] }, // Del Rio Boulevard Garage
-    Spot { area: "The airport", z: 5.0, at: &[[-1449.1, -1360.4], [-1452.8, -1348.1], [-1445.4, -1369.1], [-1438.8, -1305.4], [-1423.8, -1383.4], [-1417.1, -1368.6], [-1390.8, -1362.4]] }, // Car Service
-    Spot { area: "Watson Bay", z: 2.9, at: &[[-4834.8, -3421.4], [-4866.6, -3396.2], [-4843.4, -3429.6], [-4844.4, -3386.6], [-4855.6, -3404.4], [-4805.4, -3400.6], [-4868.8, -3387.4]] }, // Twin Flames
-    Spot { area: "Tequesta", z: 4.17, at: &[[-1059.2, -895.0], [-1058.7, -904.4], [-1045.4, -868.2], [-1077.7, -863.2], [-1031.2, -899.2], [-1040.2, -853.4], [-1037.7, -916.0]] }, // AudaCity Stunts 2
-    Spot { area: "Key Lento", z: 4.8, at: &[[-2683.2, -6163.0], [-2674.0, -6149.0], [-2701.2, -6157.0], [-2680.2, -6171.6], [-2666.4, -6144.0], [-2708.2, -6151.3], [-2671.0, -6172.3]] }, // Buck Me
-    Spot { area: "The airport", z: 2.8, at: &[[-1919.6, -564.2], [-1883.6, -546.6], [-1927.6, -557.2], [-1885.6, -580.6], [-1930.6, -565.6], [-1910.0, -526.2], [-1899.0, -534.6]] }, // Too Much Baggage
-    Spot { area: "Waxman Island", z: 3.04, at: &[[422.6, 209.4], [426.4, 193.2], [417.8, 201.0], [427.8, 221.0], [428.8, 184.4], [416.8, 192.0], [435.6, 226.7]] }, // First Impressions
-    Spot { area: "Capri", z: 4.0, at: &[[-6022.4, -173.8], [-6009.0, -172.0], [-6038.4, -194.2], [-6029.2, -220.8], [-6047.7, -186.2], [-6045.4, -204.2], [-6026.7, -229.8]] }, // Pick Up the Kit Car
-    Spot { area: "Vice City", z: 5.8, at: &[[-68.0, -1704.6], [-71.2, -1695.4], [-62.7, -1715.6], [-77.2, -1679.9], [-36.2, -1707.4], [-76.7, -1707.4], [-62.4, -1660.6]] }, // VC Oceanarium
-    Spot { area: "Key Lento", z: 3.77, at: &[[-3187.4, -6673.2], [-3185.4, -6654.9], [-3181.4, -6681.6], [-3193.2, -6665.4], [-3179.4, -6646.4], [-3175.2, -6689.2], [-3150.4, -6671.2]] }, // Keepsake
+    Spot { area: "La Perle", z: 5.05, at: &[[-933.5, 1536.8], [-927.0, 1530.2], [-932.2, 1525.5], [-939.2, 1531.5], [-920.0, 1537.0], [-937.5, 1520.8]] }, // Jeudy's Food Depot
+    Spot { area: "The airport", z: 5.0, at: &[[-1449.1, -1360.4], [-1452.8, -1348.1], [-1445.4, -1369.1], [-1423.8, -1383.4], [-1417.1, -1368.6]] }, // Car Service
+    Spot { area: "Watson Bay", z: 2.9, at: &[[-4828.6, -3370.6], [-4828.8, -3377.6], [-4839.1, -3385.6], [-4835.8, -3379.3]] }, // the gun shop
+    Spot { area: "Tequesta", z: 4.17, at: &[[-1059.2, -895.0], [-1058.7, -904.4], [-1045.4, -868.2], [-1031.2, -899.2], [-1040.2, -853.4], [-1037.7, -916.0]] }, // AudaCity Stunts 2
+    Spot { area: "Key Lento", z: 4.8, at: &[[-2683.2, -6163.0], [-2701.2, -6157.0], [-2680.2, -6171.6], [-2708.2, -6151.3], [-2671.0, -6172.3]] }, // Buck Me
+    Spot { area: "Key Lento", z: 3.64, at: &[[-1978.3, -5326.2], [-1993.0, -5327.9], [-2005.0, -5328.7], [-1995.8, -5321.4]] }, // 24/7 Supermarket
+    Spot { area: "Downtown", z: 5.33, at: &[[-262.8, -468.4], [-272.8, -466.7], [-279.3, -463.9], [-255.8, -467.9], [-249.3, -470.9], [-242.3, -470.9]] }, // Clarissa Hotel
+    Spot { area: "Port Gellhorn", z: 7.72, at: &[[-6488.0, 3137.5], [-6485.2, 3144.0], [-6485.5, 3151.0], [-6490.0, 3130.8], [-6484.0, 3158.0]] }, // Red Raccoon Diner
+    Spot { area: "Tequesta", z: 4.17, at: &[[-830.4, -1270.1], [-823.4, -1272.3], [-837.4, -1267.3], [-816.4, -1274.6], [-809.6, -1277.3], [-851.4, -1262.3]] }, // One Stracathro Tower
+    Spot { area: "Key Lento", z: 3.77, at: &[[-3180.3, -6666.8], [-3170.3, -6678.8], [-3183.6, -6660.5], [-3182.6, -6675.2], [-3187.3, -6670.0], [-3179.1, -6681.5]] }, // a clothes shop
     Spot { area: "Little Cuba", z: 1.96, at: &[[-1167.4, 5.2], [-1184.6, -0.6], [-1158.4, 4.2], [-1177.4, -19.1], [-1183.6, 29.9], [-1160.6, -19.1], [-1185.6, 42.6]] }, // Bumper to Bumper
     Spot { area: "Vice Beach", z: 4.18, at: &[[1832.6, -80.4], [1832.6, -108.0], [1832.6, -71.4], [1832.6, -117.0], [1848.8, -99.7], [1779.8, -75.2], [1838.0, -142.7]] }, // Mall Rats
-    Spot { area: "Hamlet", z: 12.45, at: &[[-2697.2, -2938.8], [-2711.6, -2952.0], [-2712.2, -2943.0], [-2697.2, -2929.8], [-2680.6, -2972.0], [-2712.2, -2967.5], [-2672.2, -2967.0]] }, // Coming Home
-    Spot { area: "Southwind", z: 3.49, at: &[[-6347.4, -6664.0], [-6358.4, -6686.3], [-6343.1, -6655.8], [-6370.4, -6666.6], [-6366.1, -6658.0], [-6374.6, -6675.0], [-6338.1, -6647.0]] }, // Clear Skies
-    Spot { area: "Peacock Bay", z: 4.26, at: &[[-1209.9, -1802.5], [-1257.6, -1822.5], [-1197.4, -1785.8], [-1244.6, -1818.2], [-1256.4, -1843.0], [-1193.4, -1800.0], [-1270.2, -1803.0]] }, // Mami Knows Best
+    Spot { area: "Waning Sands", z: 11.16, at: &[[-248.4, 3919.3], [-257.1, 3919.6], [-265.1, 3919.8], [-242.6, 3915.3]] }, // the shops
+    Spot { area: "Southwind", z: 3.49, at: &[[-6399.1, -6373.4], [-6402.4, -6366.4], [-6396.4, -6379.9], [-6409.1, -6393.1], [-6405.9, -6400.1]] }, // a shop
+    Spot { area: "Peacock Bay", z: 4.26, at: &[[-1207.2, -1749.3], [-1210.7, -1739.3], [-1203.9, -1755.6], [-1212.7, -1732.6], [-1215.2, -1725.8]] }, // Au Courant hair salon
     Spot { area: "Vice Beach", z: 4.54, at: &[[1953.4, 1558.1], [1962.4, 1558.1], [1943.9, 1555.4], [1971.4, 1558.1], [1935.4, 1552.1], [1980.4, 1558.1], [1926.4, 1552.4]] }, // Company Cars
-    Spot { area: "Watson Bay", z: 3.5, at: &[[-5272.0, -2974.6], [-5263.2, -2972.3], [-5288.8, -2980.3], [-5253.8, -2970.3], [-5297.2, -2983.8], [-5244.0, -2968.8], [-5241.0, -2927.3]] }, // The Missing Link
-    Spot { area: "Balsero", z: 3.9, at: &[[-2640.6, 809.6], [-2657.4, 833.4], [-2663.1, 841.2], [-2632.6, 798.2], [-2665.6, 804.4], [-2665.6, 849.9], [-2642.1, 864.9]] }, // Delivery Day
-    Spot { area: "Hamlet", z: 3.34, at: &[[-2607.2, -3876.4], [-2607.2, -3893.4], [-2607.5, -3867.4], [-2608.5, -3902.4], [-2619.0, -3884.2], [-2619.0, -3874.0], [-2617.5, -3901.0]] }, // Company Property
+    Spot { area: "Watson Bay", z: 3.5, at: &[[-5272.0, -2974.6], [-5263.2, -2972.3], [-5288.8, -2980.3], [-5253.8, -2970.3], [-5297.2, -2983.8], [-5244.0, -2968.8]] }, // The Missing Link
+    Spot { area: "Rockridge", z: 3.35, at: &[[-1382.5, 778.1], [-1397.2, 799.1], [-1397.5, 792.1], [-1408.0, 795.4], [-1406.2, 802.4]] }, // Bump & Grind
+    Spot { area: "Hamlet", z: 9.65, at: &[[-2566.9, -3593.9], [-2573.7, -3591.9], [-2544.9, -3594.2], [-2551.9, -3593.4]] }, // LTD gas station
 ];
 
 /// Never more in the stash of one kind.
@@ -381,7 +384,13 @@ const STAYS: i64 = 240;
 const NEAREST: f32 = 180.0;
 const FARTHEST: f32 = 2_600.0;
 const STARS: i32 = 3;
-const TALK: f32 = 1.7;
+/// So near the deal is offered: the trigger works from some steps off, and the
+/// buyer comes the rest.
+const TALK: f32 = 3.2;
+/// Thrown off his feet he is up again so long after he last lay or slid.
+const UP_AGAIN_MS: u64 = 1_500;
+/// Farther than this between two looks he was knocked, not standing.
+const KNOCKED: f32 = 0.6;
 const MAKE_AT: f32 = 85.0;
 const LEAVE_AT: f32 = 170.0;
 const BLIP: u32 = 0x5341_4c01;
@@ -571,6 +580,8 @@ struct Actor {
     goes: Option<Pos>,
     /// The nearest to it he has been, and when that was.
     best: (f32, u64),
+    /// When he was last seen off his feet (a car hit him).
+    fell: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -736,7 +747,7 @@ impl Juan {
 }
 
 /// The chat's lines are of the program's life: each different one once.
-pub(super) fn kept(s: String) -> &'static str {
+pub(crate) fn kept(s: String) -> &'static str {
     static ALL: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
     let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(t) = all.iter().find(|t| **t == s) {
@@ -1043,10 +1054,15 @@ pub(super) fn away(metres: f32) -> String {
 }
 
 /// Where the buyer beside him stands, for the line's place (shophud.rs).
-static BESIDE: Mutex<Option<Pos>> = Mutex::new(None);
+static BESIDE: Mutex<Option<(Pos, Entity)>> = Mutex::new(None);
 
 pub(crate) fn beside() -> Option<Pos> {
-    *BESIDE.lock().unwrap_or_else(|e| e.into_inner())
+    BESIDE.lock().unwrap_or_else(|e| e.into_inner()).map(|b| b.0)
+}
+
+/// The buyer himself, for the title's prompt on him.
+pub(crate) fn buyer() -> Option<Entity> {
+    BESIDE.lock().unwrap_or_else(|e| e.into_inner()).map(|b| b.1)
 }
 
 impl State {
@@ -1264,8 +1280,8 @@ impl State {
                 ways: match i {
                     CRACK if self.house => self.ways(),
                     METH if whole::meth_lab() => self.meth_ways(),
-                    // (With no airfield there is just the one way: a switch.)
-                    0..CRACK if super::hangar::owned() => self.cartel_ways(i),
+                    // (Also with no airfield: it says there what he needs.)
+                    0..CRACK => self.cartel_ways(i),
                     _ => Vec::new(),
                 },
             }).collect(),
@@ -1559,6 +1575,7 @@ unsafe fn deal(image: usize, me: Entity, s: &mut State, pos: Pos, now: u64) {
     let pressed = shopprompt::pressed(Source::Alley);
     match s.actor.as_ref().map(|a| (a.phase, a.order)) {
         Some((Phase::Hands { .. }, _)) => {
+            *BESIDE.lock().unwrap_or_else(|e| e.into_inner()) = None;
             shopprompt::offer(Source::Alley, None);
             return;
         }
@@ -1572,10 +1589,10 @@ unsafe fn deal(image: usize, me: Entity, s: &mut State, pos: Pos, now: u64) {
     if s.said.as_ref().is_some_and(|x| now >= x.1) {
         s.said = None;
     }
-    let near = s.actor.as_ref().filter(|a| a.phase.open() && a.entity != [0; 2]).map(|a| (a.order, (a.at[0] - pos[0]).hypot(a.at[1] - pos[1]), (a.at[2] - pos[2]).abs())).filter(|x| x.1 < TALK && x.2 < 2.5);
+    let near = s.actor.as_ref().filter(|a| a.phase.open() && a.fell.is_none() && a.entity != [0; 2]).map(|a| (a.order, (a.at[0] - pos[0]).hypot(a.at[1] - pos[1]), (a.at[2] - pos[2]).abs())).filter(|x| x.1 < TALK && x.2 < 2.5);
     // SAFETY: by contract, throughout.
     let (wanted, riding) = unsafe { (call(image + GET_WANTED, &me)[0] as i32, call(image + IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0])[0] & 0xff != 0) };
-    *BESIDE.lock().unwrap_or_else(|e| e.into_inner()) = near.and_then(|_| s.actor.as_ref()).map(|a| [a.at[0], a.at[1], a.at[2]]);
+    *BESIDE.lock().unwrap_or_else(|e| e.into_inner()) = near.and_then(|_| s.actor.as_ref()).map(|a| ([a.at[0], a.at[1], a.at[2]], a.entity));
     let Some((o, d, _)) = near.filter(|x| !riding && s.kept.going().is_some_and(|k| k.id == x.0.id)) else {
         // (Far off: any other line goes first.)
         shopprompt::offer(Source::Alley, s.said.as_ref().map(|x| (40.0, x.0.clone())));
@@ -1623,6 +1640,7 @@ unsafe fn settle(image: usize, me: Entity, s: &mut State, o: Order, now: u64) {
             // SAFETY: by contract; the ped's two cells and the level.
             let level = unsafe {
                 if wanted < STARS {
+                    // (He stands before a cop: they know him.)
                     call(image + SET_WANTED, &[me[0], me[1], STARS as u64]);
                 }
                 call(image + GET_WANTED, &me)[0] as i32
@@ -1700,6 +1718,56 @@ pub(super) unsafe fn good(image: usize, p: [f32; 2], z: f32, road: bool) -> Opti
     }
 }
 
+/// Ground like that under the open sky: nothing over it, no car park's roof
+/// and no tower's drive (the owner, 2026-12-30: "why did the buyer spawn in a
+/// garage"). `z` is about its height, `mine` that of the player near it.
+///
+/// # Safety
+/// As `call`; rays against the map only.
+pub(super) unsafe fn outside(image: usize, p: [f32; 2], z: f32, mine: f32, road: bool) -> Option<f32> {
+    // SAFETY: by contract, throughout.
+    unsafe {
+        let (low, high) = (z.min(mine), z.max(mine));
+        let top = ray(image, [p[0], p[1], high + 80.0], [p[0], p[1], low - 14.0], 1)?.1[2];
+        if !level(top, z, mine) {
+            return None;
+        }
+        good(image, p, top, road).filter(|g| (g - top).abs() < 0.3)
+    }
+}
+
+/// Whether what is seen from above can be the ground there, not a roof.
+fn level(top: f32, z: f32, mine: f32) -> bool {
+    (top - z).abs() < 4.0 || (top - mine).abs() < 6.0
+}
+
+/// The title's own pavement about `far` metres from `c`, seen `turn`: open
+/// ground there too.
+///
+/// # Safety
+/// As `outside`.
+unsafe fn pavement(image: usize, c: [f32; 2], z: f32, mine: f32, far: f32, turn: f32) -> Option<([f32; 2], f32)> {
+    #[repr(align(16))]
+    struct Out([u64; 4]);
+    if image + SAFE_COORD < 0x1_0000 {
+        return None;
+    }
+    let mut out = Out([0; 4]);
+    let ask = place([c[0] + turn.cos() * far, c[1] + turn.sin() * far, mine]);
+    // SAFETY: by contract; the out block is ours.
+    let at = unsafe {
+        if call(image + SAFE_COORD, &[ask[0], ask[1], 1, out.0.as_mut_ptr() as u64, 0])[0] & 0xff == 0 {
+            return None;
+        }
+        unplace(&out.0[..2])
+    };
+    if !at.iter().all(|v| v.is_finite()) || (at[0] - c[0]).hypot(at[1] - c[1]) > 60.0 {
+        return None;
+    }
+    // SAFETY: by contract.
+    unsafe { outside(image, [at[0], at[1]], z, mine, true) }.map(|g| ([at[0], at[1]], g))
+}
+
 /// # Safety
 /// On the rooms' maker thread.
 pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, props: &mut Vec<Prop>, now: u64) {
@@ -1748,7 +1816,14 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, p
             let strict = now < since + 9_000;
             // The promised point alone at first: its ground may still load.
             let tried = if now < since + 5_000 { 1 } else { all.len() };
-            let found = all[..tried].iter().copied().find_map(|p| Some((p, good(image, p, spot.z, strict)?)));
+            let mut found = all[..tried].iter().copied().find_map(|p| Some((p, outside(image, p, spot.z, pos[2] - 1.0, strict)?)));
+            if found.is_none() && !strict {
+                let look = ((now - since) / 600) as f32;
+                found = (0..4).find_map(|k| pavement(image, all[0], spot.z, pos[2] - 1.0, 6.0 + look, look + k as f32 * std::f32::consts::FRAC_PI_2));
+                if let Some(f) = found {
+                    tracing::info!("alley: none of the points of place {} is open: the pavement at {:?}", o.spot, f.0);
+                }
+            }
             let Some((p, z)) = found else {
                 if now > since + 16_000 {
                     // Nobody is put in a wall: the deal is off.
@@ -1819,7 +1894,7 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, p
             at = [p[0], p[1], p[2], way];
         }
         if let Some((task, holder)) = staff::ask(image, maker, model, at) {
-            s.actor = Some(Actor { order: o, task: Some((task, holder, now)), entity: [0; 2], at, phase: Phase::Waits, bag_till: u64::MAX, goes: from.map(|_| door), best: (f32::MAX, now) });
+            s.actor = Some(Actor { order: o, task: Some((task, holder, now)), entity: [0; 2], at, phase: Phase::Waits, bag_till: u64::MAX, goes: from.map(|_| door), best: (f32::MAX, now), fell: None });
         }
     }
 }
@@ -1961,7 +2036,7 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
                 return;
             }
             let e = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-            let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+            let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
             let mut h = holder;
             unpin(h.as_mut_ptr());
             a.task = None;
@@ -2001,7 +2076,9 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
             back(s, now);
             return;
         }
-        let far = { let q = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1])); (q[0] - pos[0]).hypot(q[1] - pos[1]) };
+        let him = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1]));
+        let far = (him[0] - pos[0]).hypot(him[1] - pos[1]);
+        let mut cut = false;
         let mine = order.is_some_and(|o| o.id == a.order.id);
         match a.phase {
             // (Made before he is asked for them: that takes a moment.)
@@ -2019,7 +2096,24 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
                 a.phase = Phase::WalkOff;
                 false
             }
-            Phase::Waits => far > LEAVE_AT,
+            // (Hit by a car he flew 12 m, while his prompt stayed where he had
+            // stood and the deal there came to nothing: the owner, 2026-12-30.)
+            Phase::Waits => {
+                let slid = (him[0] - a.at[0]).hypot(him[1] - a.at[1]);
+                if slid > KNOCKED || call(image + IS_RAGDOLL, &[e[0], e[1]])[0] & 0xff != 0 {
+                    if a.fell.is_none() {
+                        tracing::info!("alley: the buyer {} is off his feet at {him:.2?}, {slid:.1} m from his place", a.order.id);
+                    }
+                    a.fell = Some(now);
+                    (a.at[0], a.at[1], a.at[2]) = (him[0], him[1], him[2]);
+                } else if a.fell.is_some_and(|t| now >= t + UP_AGAIN_MS) {
+                    tracing::info!("alley: the buyer {} waits at {him:.2?} now", a.order.id);
+                    call(image + CLEAR_TASKS, &[e[0], e[1], 0, 0]);
+                    waits(image, e);
+                    a.fell = None;
+                }
+                far > LEAVE_AT
+            }
             Phase::Walks { since, from, sent } => {
                 a.phase = walks(image, a, since, from, sent, far, now);
                 far > LEAVE_AT
@@ -2035,8 +2129,8 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
                 things::away(props, true, true, now);
                 // (He may have stepped up to him: he waits where he is now.)
                 call(image + CLEAR_TASKS, &[e[0], e[1], 0, 0]);
-                let q = unplace(&call(image + GET_COORDS, &[e[0], e[1], 1]));
-                (a.at[0], a.at[1], a.at[2]) = (q[0], q[1], q[2]);
+                (a.at[0], a.at[1], a.at[2]) = (him[0], him[1], him[2]);
+                (a.fell, cut) = (Some(now), true);
                 false
             }
             Phase::Hands { at, step } => {
@@ -2121,6 +2215,9 @@ unsafe fn actor(image: usize, me: Entity, s: &mut State, order: Option<Order>, p
             call(image + DELETE_PED, &[h.as_mut_ptr() as u64]);
             tracing::info!("alley: the buyer {} is taken away", a.order.id);
             s.actor = None;
+        }
+        if cut {
+            s.tell(now, "The deal was cut short. Walk back up to the buyer.");
         }
     }
 }
@@ -2409,6 +2506,16 @@ mod tests {
         }
         // Not on top of the garage in Key Lento.
         assert!(SPOTS.iter().flat_map(|s| s.at).all(|p| (p[0] + 2327.05).hypot(p[1] + 5701.24) > 12.0));
+    }
+
+    /// (The owner, 2026-12-30: "why did the buyer spawn in a garage and some
+    /// buyers spawn in the prison parking lot".)
+    #[test]
+    fn nobody_waits_at_the_prison_or_under_a_tower() {
+        for (x, y, clear) in [(-2835.0, -2838.0, 420.0), (0.0, -1000.0, 150.0), (-5056.0, 1830.0, 500.0)] {
+            assert!(SPOTS.iter().flat_map(|s| s.at).all(|p| (p[0] - x).hypot(p[1] - y) > clear), "{x} {y}");
+        }
+        assert!(level(5.0, 5.3, 40.0) && level(24.0, 11.0, 21.0) && !level(14.0, 5.0, 6.0) && !level(f32::NAN, 5.0, 5.0));
     }
 
     #[test]

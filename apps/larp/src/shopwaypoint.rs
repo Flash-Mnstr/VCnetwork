@@ -28,6 +28,8 @@ fn destination(key: u32) -> Option<[f32; 3]> {
         hangar::PICKUP
     } else if key == shopentry::HOTEL {
         crate::shopestate::hotel::LOBBY
+    } else if key == shopentry::jasons::KEY {
+        shopentry::jasons::FRONT
     } else if key == lot::LOT {
         lot::ORIGIN
     } else if key == shopempire::BUYER_ROW {

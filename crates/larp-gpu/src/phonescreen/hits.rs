@@ -39,11 +39,15 @@ pub struct Line {
     pub place: String,
     /// "1.4 mi away".
     pub away: String,
+    /// "1.4 mi".
+    pub far: String,
     pub pay: String,
     /// The one he took.
     pub taken: bool,
-    /// "Tier 3, 2 bodyguards".
+    /// "Tier 3, 2 bodyguards", and the two by themselves.
     pub risk: String,
+    pub tier: String,
+    pub guard: String,
 }
 
 /// One of them, up close.
@@ -64,7 +68,7 @@ pub struct Hits {
     pub chosen: usize,
     pub file: Option<File>,
     pub acts: Vec<String>,
-    /// On the list's button; over the reason on the page.
+    /// On the computer: the list's button; over the reason on the page.
     pub open: String,
     pub why: String,
     /// Said where nobody is on the list.
@@ -73,16 +77,18 @@ pub struct Hits {
     pub notice: Option<String>,
 }
 
-const NIGHT: u32 = 0x0d0c0a;
-const PANEL: u32 = 0x2a251a;
-const DARK: u32 = 0x161411;
-const GOLD: u32 = 0xd8b56a;
+/// Look: "Intel board" (the owner's pick of three, 2026-12-31): slate, one cold
+/// blue, black and white photos.
+const NIGHT: u32 = 0x141a1f;
+const CARD: u32 = 0x1c242b;
+const COLD: u32 = 0x8fb8c9;
+const BEHIND: u32 = 0x5f7f8d;
 const WHITE: u32 = 0xffffff;
-const PALE: u32 = 0xe8e2d3;
-const SOFT: u32 = 0xb9b2a2;
-const DIM: u32 = 0x8d8677;
-const LINE: u32 = 0x3a3528;
-const OFF: u32 = 0x4a4436;
+const PALE: u32 = 0xd3dbe0;
+const DIM: u32 = 0x8a98a3;
+const LINE: u32 = 0x2c363e;
+const OFF: u32 = 0x465560;
+const SHUT: u32 = 0x5d6a74;
 
 /// A face made to fit a box of `side` pixels, kept for the next drawing.
 fn face(at: usize, side: u32) -> Option<Arc<super::super::png::Image>> {
@@ -103,23 +109,42 @@ fn face(at: usize, side: u32) -> Option<Arc<super::super::png::Image>> {
     Some(new)
 }
 
-fn portrait(c: &mut Canvas, l: &Line, x: f32, y: f32, side: f32, round: f32) {
+/// Black and white, a little harder than the picture.
+pub(super) fn portrait(c: &mut Canvas, l: &Line, x: f32, y: f32, side: f32) {
     let (x0, y0, n) = (c.px(x), c.px(y), c.px(side).max(1));
-    let r = round * c.u;
-    if l.photo.as_ref().is_some_and(|p| c.picture(p, x0, y0, x0 + n, y0 + n, r)) {
-        return;
+    if !l.photo.as_ref().is_some_and(|p| c.picture(p, x0, y0, x0 + n, y0 + n, 0.)) {
+        match face(l.face, n as u32) {
+            Some(img) => c.paint_photo(&img, x0, y0, x0 + n, y0 + n, 0.),
+            None => return c.block(x, y, side, side, 0., CARD),
+        }
     }
-    match face(l.face, n as u32) {
-        Some(img) => c.paint_photo(&img, x0, y0, x0 + n, y0 + n, r),
-        None => c.block(x, y, side, side, round, PANEL),
+    for py in y0..y0 + n {
+        for px in x0..x0 + n {
+            if let Some(p) = c.at(px, py) {
+                let v = 0.114 * f32::from(p[2]) + 0.587 * f32::from(p[1]) + 0.299 * f32::from(p[0]);
+                let v = ((v - 128.) * 1.1 + 124.).clamp(0., 255.) as u8;
+                (p[0], p[1], p[2]) = (v, v, v);
+            }
+        }
+    }
+}
+
+/// Darker and darker down to `rgb`.
+fn fade(c: &mut Canvas, [x, y, w, h]: [f32; 4], rgb: u32) {
+    let (y0, y1) = (c.px(y), c.px(y + h));
+    for py in y0..y1 {
+        let a = (py - y0) as f32 / (y1 - y0).max(1) as f32;
+        for px in c.px(x)..c.px(x + w) {
+            c.blend(px, py, rgb, a * a * (3. - 2. * a));
+        }
     }
 }
 
 /// The edge of a box, `wide` across, over the page's own colour.
 #[allow(clippy::too_many_arguments)]
-fn edge(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, round: f32, wide: f32, rgb: u32) {
-    c.block(x, y, w, h, round, rgb);
-    c.block(x + wide, y + wide, w - 2. * wide, h - 2. * wide, (round - wide).max(0.), NIGHT);
+fn edge(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, wide: f32, rgb: u32, fill: u32) {
+    c.block(x, y, w, h, 2., rgb);
+    c.block(x + wide, y + wide, w - 2. * wide, h - 2. * wide, 1., fill);
 }
 
 pub(super) fn paint(c: &mut Canvas, h: &Hits) {
@@ -128,106 +153,106 @@ pub(super) fn paint(c: &mut Canvas, h: &Hits) {
         Some(f) => file(c, h, f),
         None => list(c, h),
     }
-    c.print(18., 608., 190., 13., 600, DIM, &h.hints[0], 0);
-    c.print(302., 608., 90., 13., 600, DIM, &h.hints[1], 2);
+    c.print(16., 608., 190., 13., 600, DIM, &h.hints[0], 0);
+    c.print(304., 608., 90., 13., 600, DIM, &h.hints[1], 2);
     if let Some(line) = &h.notice {
         c.toast(line);
     }
 }
 
-fn tiers(c: &mut Canvas, h: &Hits) {
-    for (i, (name, step)) in h.tiers.iter().enumerate() {
-        let (x, y) = (16. + i as f32 * 73.4, 66.);
-        let (back, ink) = match step {
-            Step::Done(_) => (PANEL, GOLD),
-            Step::On(_) | Step::Last(_) => (GOLD, NIGHT),
-            Step::Locked => (DARK, 0x6b6455),
-        };
-        c.block(x, y, 68., 44., 6., back);
-        c.print(x + 34., y + 5., 62., 13., 700, ink, name, 1);
-        match step {
-            Step::Done(t) | Step::Last(t) => c.print(x + 34., y + 23., 62., 12., 600, ink, t, 1),
-            Step::On(n) => (0..3).for_each(|k| {
-                let x = x + 14. + k as f32 * 15.;
-                c.block(x, y + 27., 10., 10., 5., ink);
-                if k >= *n {
-                    c.block(x + 1.5, y + 28.5, 7., 7., 3.5, back);
-                }
-            }),
-            Step::Locked => {
-                c.block(x + 29.5, y + 23., 9., 12., 4.5, ink);
-                c.block(x + 31.5, y + 25., 5., 10., 2.5, back);
-                c.block(x + 27., y + 29.5, 14., 10., 2., ink);
-            }
-        }
+/// What stands under a tier's name.
+pub(super) fn word(step: &Step) -> String {
+    match step {
+        Step::Done(t) | Step::Last(t) => t.clone(),
+        Step::On(n) => larp_i18n::tr_args("{0} of {1}", &[&n.to_string(), "3"]),
+        Step::Locked => larp_i18n::tr("Locked"),
     }
 }
 
-/// One target at a time (the owner's pick of four designs, 2026-12-26): the
-/// photo big, the ones before and after it at the edges.
+fn tiers(c: &mut Canvas, h: &Hits) {
+    for (i, (name, step)) in h.tiers.iter().enumerate() {
+        let x = 16. + i as f32 * 73.4;
+        let (bar, ink, under) = match step {
+            Step::Done(_) => (BEHIND, WHITE, DIM),
+            Step::On(_) | Step::Last(_) => (COLD, WHITE, COLD),
+            Step::Locked => (LINE, SHUT, SHUT),
+        };
+        c.block(x, 68., 68., 3., 0., bar);
+        c.print(x, 76., 68., 13., 600, ink, name, 0);
+        c.print(x, 93., 68., 12., 500, under, &word(step), 0);
+    }
+}
+
+/// The chosen one large, the others in rows under it.
 fn list(c: &mut Canvas, h: &Hits) {
-    c.print(160., 19., 300., 15., 700, GOLD, &h.title, 1);
-    c.print(160., 40., 300., 13., 600, DIM, &h.note, 1);
-    tiers(c, h);
     let n = h.lines.len();
-    let Some(l) = h.lines.get(h.chosen.min(n.saturating_sub(1))) else {
+    let at = h.chosen.min(n.saturating_sub(1));
+    let Some(l) = h.lines.get(at) else {
+        head(c, h);
         c.print(160., 290., 280., 18., 700, WHITE, &h.empty[0], 1);
-        c.print(160., 318., 290., 14., 600, SOFT, &h.empty[1], 1);
+        c.print(160., 318., 290., 14., 500, DIM, &h.empty[1], 1);
         return;
     };
-    if n > 1 {
-        let at = h.chosen.min(n - 1);
-        for (k, x) in [((at + n - 1) % n, -166.), ((at + 1) % n, 286.)] {
-            portrait(c, &h.lines[k], x, 142., 200., 10.);
-            for y in c.px(142.)..c.px(342.) {
-                for x in c.px(x.max(0.))..c.px((x + 200.).min(320.)) {
-                    c.blend(x, y, NIGHT, 0.65);
-                }
-            }
-        }
+    // The photo first, larger than its place; the rest goes over its ends.
+    portrait(c, l, 18., 84., 284.);
+    c.block(0., 0., 320., 122., 0., NIGHT);
+    c.block(16., 120., 288., 2., 0., COLD);
+    fade(c, [18., 232., 284., 74.], CARD);
+    c.block(16., 306., 288., 62., 0., COLD);
+    c.block(18., 306., 284., 60., 0., CARD);
+    c.block(16., 120., 2., 248., 0., COLD);
+    c.block(302., 120., 2., 248., 0., COLD);
+    c.block(16., 368., 288., 6., 0., NIGHT);
+    head(c, h);
+    c.print(28., 278., 172., 20., 700, WHITE, &l.name, 0);
+    c.print(292., 278., 96., 20., 700, WHITE, &l.pay, 2);
+    for (x, w, name, words) in [(28., 118., "Where", &l.place), (154., 62., "Distance", &l.far), (222., 74., "Protection", &l.guard)] {
+        c.print(x, 316., w, 12., 500, DIM, &larp_i18n::tr(name), 0);
+        c.print(x, 333., w, 14.5, 600, WHITE, words, 0);
     }
-    edge(c, 42., 122., 236., 236., 12., 2., GOLD);
-    portrait(c, l, 46., 126., 228., 9.);
-    c.print(160., 364., 300., 25., 700, WHITE, &l.name, 1);
-    c.print(160., 395., 300., 30., 700, GOLD, &l.pay, 1);
-    c.print(160., 437., 300., 15., 600, SOFT, &larp_i18n::tr_args("{0}, {1}", &[&l.place, &l.away]), 1);
-    // (The one he is on: gold.)
-    c.block(60., 466., 200., 28., 14., if l.taken { GOLD } else { PANEL });
-    c.print(160., 471., 184., 14., 700, if l.taken { NIGHT } else { GOLD }, &l.risk, 1);
-    let first = 160. - (n as f32 * 13. - 5.) / 2.;
-    for i in 0..n {
-        c.block(first + i as f32 * 13., 514., 8., 8., 4., if i == h.chosen { GOLD } else { OFF });
+    for (k, l) in (1..n).map(|k| &h.lines[(at + k) % n]).take(3).enumerate() {
+        let y = 378. + k as f32 * 72.;
+        portrait(c, l, 16., y + 7., 56.);
+        c.print(84., y + 16., 138., 15.5, 600, WHITE, &l.name, 0);
+        c.print(84., y + 38., 138., 13., 500, DIM, &larp_i18n::tr_args("{0}, {1}", &[&l.tier, &l.away]), 0);
+        c.print(304., y + 25., 78., 16.5, 600, if l.taken { COLD } else { WHITE }, &l.pay, 2);
+        c.block(16., y + 70., 288., 1., 0., LINE);
     }
-    c.block(16., 543., 288., 46., 8., GOLD);
-    c.print(160., 555., 270., 17., 700, NIGHT, &h.open, 1);
+}
+
+fn head(c: &mut Canvas, h: &Hits) {
+    c.print(16., 16., 288., 19., 700, WHITE, &h.title, 0);
+    c.print(16., 41., 288., 13., 500, DIM, &h.note, 0);
+    tiers(c, h);
 }
 
 fn file(c: &mut Canvas, h: &Hits, f: &File) {
-    edge(c, 16., 18., 96., 96., 12., 2., GOLD);
-    portrait(c, &f.who, 18., 20., 92., 10.);
-    c.print(126., 22., 176., 21., 700, WHITE, &f.who.name, 0);
-    c.print(126., 50., 176., 25., 700, GOLD, &f.who.pay, 0);
-    c.print(126., 88., 176., 14., 600, SOFT, &f.who.risk, 0);
-    c.block(18., 132., 284., 1., 0., LINE);
-    c.print(18., 143., 284., 13., 700, GOLD, &h.why, 0);
-    for (k, l) in c.wrap_px(&f.about, c.px(278.), SANS, 15.).iter().take(3).enumerate() {
-        c.print(18., 162. + k as f32 * 20., 290., 15., 500, PALE, l, 0);
+    portrait(c, &f.who, 16., 18., 288.);
+    c.block(0., 0., 320., 52., 0., NIGHT);
+    fade(c, [16., 160., 288., 78.], NIGHT);
+    c.block(0., 238., 320., 72., 0., NIGHT);
+    c.print(16., 18., 190., 17., 700, WHITE, &h.title, 0);
+    c.print(304., 20., 90., 14., 600, COLD, &f.who.tier, 2);
+    c.print(24., 208., 172., 21., 700, WHITE, &f.who.name, 0);
+    c.print(296., 208., 98., 21., 700, WHITE, &f.who.pay, 2);
+    for (k, l) in c.wrap_px(&f.about, c.px(284.), SANS, 15.).iter().take(3).enumerate() {
+        c.print(16., 248. + k as f32 * 21., 290., 15., 500, PALE, l, 0);
     }
     for (i, (n, v)) in f.facts.iter().enumerate() {
-        let y = 234. + i as f32 * 62.;
-        c.block(18., y, 284., 1., 0., LINE);
-        c.print(18., y + 9., 284., 13., 700, GOLD, n, 0);
-        c.print(18., y + 28., 284., 18., 700, WHITE, v, 0);
+        let y = 324. + i as f32 * 39.;
+        c.block(16., y, 288., 1., 0., LINE);
+        c.print(16., y + 11., 92., 14., 500, DIM, n, 0);
+        c.print(112., y + 10., 192., 15., 600, WHITE, v, 0);
     }
     for (i, t) in h.acts.iter().enumerate() {
         let y = 494. + i as f32 * 53.;
         let on = i == h.chosen;
         if on {
-            c.block(16., y, 288., 46., 8., GOLD);
+            c.block(16., y, 288., 46., 2., COLD);
         } else {
-            edge(c, 16., y, 288., 46., 8., 2., OFF);
+            edge(c, 16., y, 288., 46., 1.5, OFF, NIGHT);
         }
-        c.print(160., y + 12., 270., 17., 700, if on { NIGHT } else { WHITE }, t, 1);
+        c.print(160., y + 13., 270., 16., 600, if on { NIGHT } else { WHITE }, t, 1);
     }
 }
 
@@ -238,4 +263,29 @@ fn every_target_has_a_face() {
         assert_eq!((img.width, img.height, img.pixels.len()), (100, 100, 10_000));
     }
     assert!(face(FACES.len(), 100).is_none());
+}
+
+/// With HITS_OUT=<folder> the phone's pages are written there as PNGs.
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn the_list_and_a_file_are_drawn_on_the_phone() {
+    let who = |face, name: &str, place: &str, away: &str, pay: &str, tier: &str, guard: &str| Line { face, photo: None, name: name.into(), place: place.into(), away: away.into(), far: away.trim_end_matches(" away").into(), pay: pay.into(), taken: false, risk: format!("{tier}, {guard}"), tier: tier.into(), guard: guard.into() };
+    let lines = vec![
+        who(12, "Judge Renfield", "Vice City Courthouse", "12.4 mi away", "$36,250", "Tier 3", "2 guards"),
+        who(16, "Warden Teague", "Little Cuba", "0.8 mi away", "$14,000", "Tier 2", "Armed"),
+        who(18, "Cmdr. Hugh Tasker", "Mile Zero Air Base", "350 ft away", "$50,000", "Tier 4", "3 guards"),
+        who(0, "Chip Vandermeer", "Vice Beach", "1.4 mi away", "$8,250", "Tier 1", "Unarmed"),
+    ];
+    let steps = vec![("Tier 1".into(), Step::Done("Done".into())), ("Tier 2".into(), Step::Done("Done".into())), ("Tier 3".into(), Step::On(1)), ("Tier 4".into(), Step::Locked)];
+    let base = Hits { title: "Assassination Market".into(), note: "2 more Tier 3 jobs unlock Tier 4".into(), tiers: steps, lines: lines.clone(), hints: ["A  Open file".into(), "B  Back".into()], empty: ["No targets right now.".into(), "New ones come in soon.".into()], ..Hits::default() };
+    let facts = [("Client", "A man he jailed"), ("Where", "Vice City Courthouse"), ("Distance", "12.4 mi away"), ("Risk", "Tier 3, 2 bodyguards")].map(|f| (f.0.to_owned(), f.1.to_owned())).to_vec();
+    let file = Hits { file: Some(File { who: lines[0].clone(), about: "Took a bribe to give him ten years. He served all of them.".into(), facts }), acts: vec!["Take the job".into(), "Back to the list".into()], ..base.clone() };
+    let pages = [("list", base.clone()), ("list3", Hits { chosen: 2, ..base.clone() }), ("empty", Hits { lines: vec![], ..base.clone() }), ("file", file)];
+    for (name, hits) in pages {
+        let px = super::draw(&super::Page { hits: Some(hits), ..super::Page::default() }, 512, 1024);
+        assert_eq!(px.len(), 512 * 1024, "{name}");
+        if let Some(dir) = std::env::var_os("HITS_OUT") {
+            std::fs::write(PathBuf::from(dir).join(format!("{name}.png")), super::super::png::encode(512, 1024, &px, true)).unwrap();
+        }
+    }
 }

@@ -11,7 +11,7 @@
 //! Skeeter.
 
 use crate::shopbrian::{Lab, Says};
-use super::{call, lottest, mm3, place, ray, read, spawn_allowed, staff, u64_at, unplace, vehicles_near, Extra, IS_MODEL_IN_CDIMAGE, TASK_UNPIN};
+use super::{call, lottest, mm3, place, ray, read, spawn_allowed, staff, u64_at, unplace, vehicles_near, Extra, IS_MODEL_IN_CDIMAGE};
 use crate::modaddr::Addr;
 use crate::modsave;
 use crate::shopconfig::{self, K};
@@ -35,7 +35,6 @@ const KEEP_TASK: Addr = Addr(0x4bd_95e0);
 const FLEE_ATTRIBUTES: Addr = Addr(0x4bd_8d60);
 const DELETE_PED: Addr = Addr(0x4bc_9280);
 const GET_WANTED: Addr = Addr(0x3e8_85a0);
-const SET_WANTED: Addr = Addr(0x3e9_1db0);
 /// What a run that is talked about brings, at the bale that gives it away; a
 /// big one.
 const STARS: i32 = 3;
@@ -1045,7 +1044,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
             s.talk = None;
             let stars = if s.kept.big { BIG_STARS } else { STARS };
             if matches!(s.kept.run, Run::Fetch { .. } | Run::Deliver { .. }) && wanted < stars {
-                call(image + SET_WANTED, &[me[0], me[1], stars as u64]);
+                crate::shoprooms::police::wanted_unseen(image, me, stars as i32);
                 tracing::info!("pete: somebody talked: wanted level {wanted} -> {}", call(image + GET_WANTED, &me)[0] as i32);
                 menu::status("Somebody talked. Lose the cops before you see Skeeter.");
             }
@@ -1857,7 +1856,7 @@ static SKIP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::ne
 unsafe fn unpin(image: usize, mut holder: [u64; 4]) {
     // SAFETY: by contract.
     unsafe {
-        let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+        let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
         unpin(holder.as_mut_ptr());
     }
 }

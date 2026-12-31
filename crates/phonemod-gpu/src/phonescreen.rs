@@ -16,8 +16,11 @@ pub use png::icon_rgba;
 #[path = "phonescreen/pill.rs"]
 mod pill;
 pub use pill::{alert, pill};
+#[path = "phonescreen/speedo.rs"]
+mod speedo;
+pub use speedo::{Dash, speedo};
 pub use page::empire;
-pub use page::{HitFile, HitLine, HitStep, Hits, Quit, Alley, AlleyLine, AlleyOrder, Help, Lesson, Topic, Bubble, Chat, ChatRow, Side, ACROSS, Alarm, AppIcon, Bank, Holding, Listing, Network, Shillow, ShillowView, Sketch, Tone, GuestIcon, Page, Row, RowKind, panda_icon_png};
+pub use page::{Light, Term, TermAct, TermBody, TermBox, TermCard, TermRow, TermSide, DESK_DOWN, Desk, WIDE, HitFile, HitLine, HitStep, Hits, Quit, Alley, AlleyLine, AlleyOrder, Help, Lesson, Topic, Kind, Tune, Tunes, Bubble, Chat, ChatRow, Side, ACROSS, Alarm, AppIcon, Bank, Holding, Listing, Network, Shillow, ShillowView, Sketch, Tone, GuestIcon, Page, Row, RowKind, panda_icon_png};
 
 
 use std::sync::{Arc, Mutex, OnceLock};
@@ -29,6 +32,8 @@ pub struct Frame {
     pub rgba: Vec<[u8; 4]>,
     pub regions: Vec<[u32; 4]>,
     pub icon: bool,
+    /// A computer's screen, 1920 x 1080: never on the phone.
+    pub wide: bool,
 }
 static PAGE: Mutex<Option<Page>> = Mutex::new(None);
 const TEXTURE_TIMEOUT: Duration = Duration::from_millis(600);
@@ -61,6 +66,9 @@ impl Display {
 
     fn window(&self, forced: bool, now: Instant) -> Option<Arc<Frame>> {
         let frame = self.frame.as_ref()?;
+        if frame.wide {
+            return Some(Arc::clone(frame));
+        }
         if frame.icon || (!forced && self.last_texture.is_some_and(|t| now.saturating_duration_since(t) < TEXTURE_TIMEOUT)) {
             return None;
         }
@@ -74,6 +82,9 @@ static WATCH: AtomicBool = AtomicBool::new(false);
 /// Whether there is a picture to put on the phone: asked at each of the
 /// title's barriers, tens of thousands a second, so without the lock.
 static SHOWS: AtomicBool = AtomicBool::new(false);
+/// The computer shows another app's moving pictures (the casino's): the next
+/// comes while one is drawn, so one that is a little late is shown too.
+static MOVING: AtomicBool = AtomicBool::new(false);
 static PAINTER: OnceLock<std::thread::Thread> = OnceLock::new();
 
 pub fn watch(on: bool) { WATCH.store(on, Ordering::Release); }
@@ -95,6 +106,7 @@ pub fn current() -> Option<Arc<Frame>> {
 pub fn has_frame() -> bool { SHOWS.load(Ordering::Acquire) }
 
 pub fn hide() {
+    MOVING.store(false, Ordering::Release);
     let mut slot = PAGE.lock().unwrap_or_else(|e| e.into_inner());
     if slot.take().is_some() {
         NUMBER.fetch_add(1, Ordering::Release);
@@ -109,8 +121,9 @@ pub fn show(page: Page) {
     if slot.as_ref() == Some(&page) { return; }
     // Invalidate the previous paint before clearing its frame. The painter
     // checks this number under DISPLAY and reads the new page under PAGE.
+    MOVING.store(page.desk.is_some() && page.raw.is_some(), Ordering::Release);
     NUMBER.fetch_add(1, Ordering::Release);
-    if slot.as_ref().is_some_and(|old| old.home_icon != page.home_icon) {
+    if slot.as_ref().is_some_and(|old| old.home_icon != page.home_icon || old.desk.is_some() != page.desk.is_some()) {
         let mut out = DISPLAY.lock().unwrap_or_else(|e| e.into_inner());
         *out = Display::default();
         SHOWS.store(false, Ordering::Release);
@@ -121,6 +134,7 @@ pub fn show(page: Page) {
 }
 
 fn paint() {
+    let mut moving = page::Moving::default();
     loop {
         std::thread::park();
         let (n, page) = {
@@ -128,19 +142,35 @@ fn paint() {
             (number(), request.clone())
         };
         let Some(page) = page else { continue };
-        let rgba = page::draw(&page, 512, 1024);
+        let wide = page.desk.is_some();
+        let (w, h) = if wide { WIDE } else { (512, 1024) };
+        let begun = Instant::now();
+        let late = wide && page.raw.is_some();
+        let rgba = if wide { moving.draw(&page, w, h) } else { page::draw(&page, w, h) };
+        if wide {
+            note_ms(begun);
+        }
         let mut regions = page::region(&page, 512, 1024);
         if page.home_icon {
             regions = bare(&regions, &rgba);
         }
-        let frame = Frame { number: n, icon: page.home_icon, regions, rgba };
+        let frame = Frame { number: n, icon: page.home_icon, wide, regions, rgba };
         let mut out = DISPLAY.lock().unwrap_or_else(|e| e.into_inner());
-        if number() == n {
+        if number() == n || late && MOVING.load(Ordering::Acquire) {
             out.publish(frame, Instant::now());
-            SHOWS.store(true, Ordering::Release);
+            SHOWS.store(!wide, Ordering::Release);
         }
     }
 }
+
+/// The longest a computer's page took to draw, in ms (for the log).
+static SLOWEST: AtomicU64 = AtomicU64::new(0);
+
+fn note_ms(begun: Instant) {
+    SLOWEST.fetch_max(begun.elapsed().as_millis() as u64, Ordering::Relaxed);
+}
+
+pub fn slowest() -> u64 { SLOWEST.swap(0, Ordering::Relaxed) }
 
 /// The parts of the home screen the icon and its name really cover, a row
 /// each: around them (page.rs `STRIP`) the phone's wallpaper stays. There is
@@ -170,7 +200,7 @@ mod tests {
     use super::*;
 
     fn frame(number: u64, icon: bool) -> Frame {
-        Frame { number, icon, rgba: vec![], regions: vec![] }
+        Frame { number, icon, wide: false, rgba: vec![], regions: vec![] }
     }
 
     #[test]

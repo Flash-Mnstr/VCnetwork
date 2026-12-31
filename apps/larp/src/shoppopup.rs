@@ -35,8 +35,8 @@ const FIND_LABEL: Addr = Addr(0x375_80d0);
 /// The UI's table of registered objects, and the script heap's young and old
 /// parts with the table of marks (a store into the old part marks its card).
 const BINDINGS: Addr = Addr(0x9e2_4948);
-const YOUNG: Addr = Addr(0xabc_e178);
-const OLD: Addr = Addr(0xabc_e1e8);
+pub(crate) const YOUNG: Addr = Addr(0xabc_e178);
+pub(crate) const OLD: Addr = Addr(0xabc_e1e8);
 const CARDS: Addr = Addr(0xabc_e1f8);
 const THIS_THREAD: Addr = Addr(0x446_8ff0);
 
@@ -95,6 +95,9 @@ struct Bubble {
     header: u32,
     /// Since when it shows.
     shown: Option<u64>,
+    /// How long; and whether it comes with the sound of a text.
+    stays: u64,
+    chimes: bool,
 }
 
 static BUBBLES: Mutex<VecDeque<Bubble>> = Mutex::new(VecDeque::new());
@@ -114,6 +117,25 @@ fn off(why: &str) {
 /// `name` texted `words`: a bubble for it, soon. False when there is none
 /// (he has the phone out, or the bubbles are off).
 pub(crate) fn text(name: &'static str, portrait: u64, words: &str) -> bool {
+    ask(name, portrait, words, STAYS, true)
+}
+
+/// An alert that brings its own sound, shown for `stays` ms.
+pub(crate) fn alert(name: &'static str, portrait: u64, words: &str, stays: u64) -> bool {
+    ask(name, portrait, words, stays, false)
+}
+
+/// The bubbles of `name` go at once.
+pub(crate) fn end(name: &str) {
+    let mut all = BUBBLES.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|b| b.name != name || b.shown.is_some());
+    for b in all.iter_mut().filter(|b| b.name == name) {
+        b.stays = 0;
+        NEXT.store(0, Ordering::Release);
+    }
+}
+
+fn ask(name: &'static str, portrait: u64, words: &str, stays: u64, chimes: bool) -> bool {
     if STATE.load(Ordering::Acquire) != 1 || menu::screen() != Screen::Away {
         return false;
     }
@@ -127,7 +149,7 @@ pub(crate) fn text(name: &'static str, portrait: u64, words: &str) -> bool {
         return false;
     }
     let uid = UID.fetch_add(1, Ordering::Relaxed);
-    all.push_back(Bubble { name, words, portrait, asked: now_ms(), uid, header: 0, shown: None });
+    all.push_back(Bubble { name, words, portrait, asked: now_ms(), uid, header: 0, shown: None, stays, chimes });
     NEXT.store(0, Ordering::Release);
     true
 }
@@ -208,6 +230,15 @@ extern "win64" fn find_label(table: *mut u64, hash: u32, exact: u8, found_in: *m
         let f: extern "win64" fn(*mut u64, u32, u8, *mut u64) -> usize = std::mem::transmute(FIND_ORIGINAL.load(Ordering::Acquire));
         f(table, hash, exact, found_in)
     }
+}
+
+/// A label of ours that says `text`; none while the labels are not in.
+///
+/// # Safety
+/// On a script thread, inside a native call.
+pub(crate) unsafe fn own_label(image: usize, text: &str) -> Option<u32> {
+    // SAFETY: by contract; on only after the build was checked (`start`).
+    if STATE.load(Ordering::Acquire) == 1 { unsafe { label(image, text) } } else { None }
 }
 
 /// The label that says `text`: each text gets one, for good (the UI may
@@ -682,14 +713,17 @@ unsafe fn work(image: usize, now: u64, away: bool) {
     all.retain_mut(|b| match b.shown {
         Some(_) if matches!(found, Found::Gone) => false,
         Some(at) => {
-            let over = !away || now >= at + STAYS;
+            let over = !away || now >= at + b.stays;
             // SAFETY: by contract, on the provider's thread.
             if over && matches!(found, Found::Here) && unsafe { heap.hide(b) }.is_some() {
                 showing -= 1;
                 return false;
             }
-            // (One that cannot be reached for long is not looked for forever.)
-            now < at + STAYS + WAITS
+            // (Kept until it is off or the world goes: with the game's scripts
+            // standing for longer than that, as when he leaves its window, one
+            // was forgotten and stayed on the screen, 2026-12-30. Only one that
+            // its own script can't take off is given up.)
+            !matches!(found, Found::Here) || now < at + b.stays + WAITS
         }
         // (He took the phone out: Messages has it.)
         None if !away => false,
@@ -703,7 +737,9 @@ unsafe fn work(image: usize, now: u64, away: bool) {
                 showing += 1;
                 b.shown = Some(now);
                 FAILED.store(0, Ordering::Relaxed);
-                crate::shopsound::chime();
+                if b.chimes {
+                    crate::shopsound::chime();
+                }
                 tracing::info!("text bubbles: {} texted", b.name);
                 return true;
             }
@@ -734,6 +770,9 @@ unsafe fn work(image: usize, now: u64, away: bool) {
 
 fn miss(b: &Bubble) {
     tracing::warn!("text bubbles: no bubble for {}", b.name);
+    if !b.chimes {
+        return menu::status(b.words.as_str());
+    }
     let app = if b.name == crate::shoprooms::alley::BUYER { "Silk Alley" } else { "Messages" };
     menu::status(format!("{} texted you. Open {app} in VC Network.", b.name));
 }
@@ -743,7 +782,7 @@ fn due(all: &VecDeque<Bubble>) -> u64 {
     let showing = all.iter().filter(|b| b.shown.is_some()).count();
     all.iter()
         .filter_map(|b| match b.shown {
-            Some(at) => Some(at + STAYS),
+            Some(at) => Some(at + b.stays),
             None => (showing < AT_ONCE).then_some(0),
         })
         .min()
@@ -769,7 +808,7 @@ mod tests {
     }
 
     fn bubble(shown: Option<u64>) -> Bubble {
-        Bubble { name: "Cal", words: "yo".into(), portrait: 0, asked: 0, uid: 1, header: 2, shown }
+        Bubble { name: "Cal", words: "yo".into(), portrait: 0, asked: 0, uid: 1, header: 2, shown, stays: STAYS, chimes: true }
     }
 
     #[test]

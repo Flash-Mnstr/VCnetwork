@@ -515,7 +515,7 @@ impl Apps {
         }
         let screen = self.screen(observed);
         let id = self.mart.id;
-        let active = (sample.is_some() || self.control.enabled) && menu::phone_page_open();
+        let active = (sample.is_some() || self.control.enabled) && menu::phone_page_open() && !menu::desk::is_open();
         self.control.sync(api, sample, screen, id, launch, active)
     }
 

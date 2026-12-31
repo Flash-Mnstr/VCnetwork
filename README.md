@@ -6,13 +6,24 @@ A phone network for GTA VI story mode on PC, for the unofficial ports VODKA and 
 
 > **This is a modified version of [PandaMart v7](https://github.com/Leering/PandaMart) by Leering.** It is not the original. Please don't report its problems to the original authors.
 
-**Status:** in development. The code here is version 1.8.0, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Status:** in development. The code here is version 1.9.0, and some of it hasn't been fully tested in the game yet. Back up your saves. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 **One download for both ports.** Made on VODKA. On LarpMoreBetter it is tested by players (0.9.1), so please report any problems. See [Install](#install).
 
 ## Chapter 1 Forever
 
 This source also holds **Chapter 1 Forever** 1.2 (`apps/chapter1forever`), a separate mod that opens later features on a Chapter 1 save. It needs [ViceHook](https://github.com/0x000NULL/vicehook) 0.31.0 or newer.
+
+## New in 1.9.0
+
+- **Harder police** and the Leonida Highway Patrol, with speed traps and backup.
+- **Hurricanes, rebuilt:** flooded streets, a power cut, panic and an alert on the phone.
+- **Getting drunk**, with falls, drunk lines and a slow way back to sober.
+- **VC Network on Jason's computer**, with the Master Terminal for your whole empire.
+- A **Settings** app, so you can change the mod in the game.
+- Waning Sands House, a better Leonida Keys Trailer, and homes you can sell.
+- Blackjack with real card looks and side bets.
+- 71 more vehicles, a speedometer, calmer steering, and driving with the app open.
 
 ## New in 1.8.0
 
@@ -137,7 +148,7 @@ Delete `casino.dll` from `mods` (the casino is inside `phonemod-v7.dll` now), th
 
 ### Settings
 
-Prices and switches are in `mods/pandamart.ini`. Close the game before you edit it.
+Most settings are in the Settings app. All prices and switches are in `mods/pandamart.ini`. Close the game before you edit it.
 
 ### Uninstall
 

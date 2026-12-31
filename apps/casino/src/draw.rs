@@ -14,7 +14,6 @@ pub const PANEL: u32 = 0x12281f;
 pub const GOLD: u32 = 0xe8b84a;
 pub const WHITE: u32 = 0xf4f1e6;
 pub const SOFT: u32 = 0xa9b8ae;
-pub const RED: u32 = 0xc8352e;
 pub const INK: u32 = 0x17191c;
 
 /// A small square picture with soft edges (RGBA, not multiplied).
@@ -183,19 +182,6 @@ fn stem(u: f32, v: f32) -> bool {
     poly(u.abs(), v, &[(-0.01, 0.1), (0.07, 0.35), (0.3, 0.85), (-0.01, 0.85)])
 }
 
-/// Spade, heart, club, diamond.
-pub fn suit(kind: u8) -> Sprite {
-    Sprite::new(64, move |u, v| {
-        let on = match kind {
-            0 => heart(u, -v - 0.1) || stem(u, v),
-            1 => heart(u, v),
-            2 => ell(u, v, 0.0, -0.42, 0.38, 0.38, 0.0) || ell(u.abs(), v, 0.42, 0.18, 0.38, 0.38, 0.0) || ell(u, v, 0.0, 0.05, 0.2, 0.25, 0.0) || stem(u, v),
-            _ => u.abs() / 0.62 + v.abs() / 0.86 <= 1.0,
-        };
-        on.then_some(if kind % 2 == 1 { RED } else { INK })
-    })
-}
-
 /// The pictures of slots::PAYS, in its order: 112 x 112 RGBA each.
 pub fn symbols() -> Vec<(crate::slots::Symbol, Sprite)> {
     const SIDE: usize = 112;
@@ -262,6 +248,148 @@ pub fn vm_coin() -> Vec<Sprite> {
 
 fn squares(all: &[u8], side: usize) -> Vec<Sprite> {
     all.as_chunks::<4>().0.chunks_exact(side * side).map(|px| Sprite { side, px: px.to_vec() }).collect()
+}
+
+/// Blackjack's table on the main floor and in the high roller room, as Vice
+/// Millions' screens.
+pub const BJ_BACK: [&[u8]; 2] = [include_bytes!("art/bj_back0.bin"), include_bytes!("art/bj_back1.bin")];
+/// The deck, 152 x 220 each, 256 colours a card, the back last. Drawn after
+/// svg-cards (LGPL-2.1, LICENSE-svg-cards.txt).
+const BJ_CARDS: &[u8] = include_bytes!("art/bj_cards.bin");
+const CARD: [usize; 2] = [152, 220];
+const BJ_CHIPS: &[u8] = include_bytes!("art/bj_chips.bin");
+/// What the chips there are worth.
+const CHIPS: [i64; 10] = [1, 5, 10, 50, 100, 500, 1_000, 5_000, 10_000, 50_000];
+/// How wide the words YOU WIN, YOU LOST and YOUR BET IS BACK are.
+const BJ_WORDS: [f32; 3] = [126.0, 138.0, 270.0];
+
+/// The chips of an amount, the largest first (at the bottom), ten at most.
+fn stack(mut n: i64) -> Vec<usize> {
+    let mut all = Vec::new();
+    for (i, worth) in CHIPS.into_iter().enumerate().rev() {
+        while n >= worth && all.len() < 10 {
+            n -= worth;
+            all.push(i);
+        }
+    }
+    all
+}
+
+/// Blackjack's pictures, in pixels too.
+impl Canvas {
+    /// Picture `i` of those `w` x `h` in `all` (256 colours with their alpha
+    /// each), its corner at (x, y), `k` times as large.
+    #[allow(clippy::too_many_arguments)]
+    fn soft(&mut self, all: &[u8], [w, h]: [usize; 2], i: usize, x: f32, y: f32, k: f32, cover: f32) {
+        let one = &all[i * (1024 + w * h)..][..1024 + w * h];
+        self.sampled([x, y, x + w as f32 * k, y + h as f32 * k], cover, |px, py| {
+            let (u, v) = ((px - x) / k, (py - y) / k);
+            if u < 0.0 || v < 0.0 || u >= w as f32 || v >= h as f32 {
+                return [0.0; 4];
+            }
+            let p = usize::from(one[1024 + v as usize * w + u as usize]) * 4;
+            [one[p], one[p + 1], one[p + 2], one[p + 3]].map(f32::from)
+        });
+    }
+
+    /// Each pixel of the box as the mean of four points of `at` (red, green,
+    /// blue, alpha).
+    fn sampled(&mut self, [x0, y0, x1, y1]: [f32; 4], cover: f32, at: impl Fn(f32, f32) -> [f32; 4]) {
+        let clip = self.clip;
+        let bytes = self.surface.bytes();
+        for py in (y0.floor() as i32).max(clip.0)..(y1.ceil() as i32).min(clip.1) {
+            for px in (x0.floor() as i32).max(0)..(x1.ceil() as i32).min(WIDTH as i32) {
+                let mut c = [0.0f32; 4];
+                for (a, b) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
+                    let p = at(px as f32 + a, py as f32 + b);
+                    for i in 0..3 {
+                        c[i] += p[i] * p[3];
+                    }
+                    c[3] += p[3];
+                }
+                if c[3] > 0.0 {
+                    let of = |i: usize| (c[i] / c[3]) as u32;
+                    Self::blend(bytes, (py * WIDTH as i32 + px) as usize, of(0) << 16 | of(1) << 8 | of(2), c[3] / 1020.0 * cover);
+                }
+            }
+        }
+    }
+
+    /// Card `which` (52 its back), its middle at `at`, `w` wide, turned by
+    /// `tilt` degrees; `flip` how much of its width is seen while it is
+    /// turned over.
+    pub fn playing_card(&mut self, which: usize, [x, y]: [f32; 2], w: f32, tilt: f32, flip: f32) {
+        let one = &BJ_CARDS[which.min(52) * (768 + CARD[0] * CARD[1])..][..768 + CARD[0] * CARD[1]];
+        let k = w / CARD[0] as f32;
+        let half = [CARD[0] as f32 / 2.0, CARD[1] as f32 / 2.0];
+        let (s, c) = tilt.to_radians().sin_cos();
+        let reach = half[0].hypot(half[1]) * k + 1.0;
+        let texel = |u: i32, v: i32| {
+            let (u, v) = (u.clamp(0, CARD[0] as i32 - 1) as usize, v.clamp(0, CARD[1] as i32 - 1) as usize);
+            let p = usize::from(one[768 + v * CARD[0] + u]) * 3;
+            [one[p], one[p + 1], one[p + 2]].map(f32::from)
+        };
+        self.sampled([x - reach, y - reach, x + reach, y + reach], 1.0, |px, py| {
+            let (dx, dy) = (px - x, py - y);
+            let (u, v) = ((dx * c + dy * s) / k / flip, (dy * c - dx * s) / k);
+            // Its round corners.
+            let (cx, cy) = ((u.abs() - half[0] + 9.0).max(0.0), (v.abs() - half[1] + 9.0).max(0.0));
+            if cx.hypot(cy) > 9.0 {
+                return [0.0; 4];
+            }
+            let (u, v) = (u + half[0] - 0.5, v + half[1] - 0.5);
+            let (iu, iv, ku, kv) = (u.floor() as i32, v.floor() as i32, u - u.floor(), v - v.floor());
+            let (a, b, d, e) = (texel(iu, iv), texel(iu + 1, iv), texel(iu, iv + 1), texel(iu + 1, iv + 1));
+            let mix = |i: usize| (a[i] * (1.0 - ku) + b[i] * ku) * (1.0 - kv) + (d[i] * (1.0 - ku) + e[i] * ku) * kv;
+            [mix(0), mix(1), mix(2), 255.0]
+        });
+    }
+
+    /// Light (or shade) round a card `w` wide, `far` pixels out.
+    pub fn glow(&mut self, [x, y]: [f32; 2], w: f32, tilt: f32, rgb: u32, far: f32, strong: f32) {
+        let half = [w / 2.0, w / 2.0 * CARD[1] as f32 / CARD[0] as f32];
+        let (s, c) = tilt.to_radians().sin_cos();
+        let reach = half[0].hypot(half[1]) + far;
+        self.shade([x - reach, y - reach, x + reach, y + reach], rgb, |px, py| {
+            let (dx, dy) = (px - x, py - y);
+            let d = ((dx * c + dy * s).abs() - half[0] + 6.0).max(0.0).hypot(((dy * c - dx * s).abs() - half[1] + 6.0).max(0.0)) - 6.0;
+            (1.0 - d.max(0.0) / far).max(0.0).powi(2) * strong
+        });
+    }
+
+    /// The chips of an amount in a pile, the lowest one's middle at (x, y).
+    pub fn chips(&mut self, x: f32, y: f32, k: f32, amount: i64) {
+        self.shade([x - 44.0 * k, y - 22.0 * k, x + 48.0 * k, y + 44.0 * k], 0x000000, |px, py| {
+            let d = ((px - x - 3.0 * k) / (42.0 * k)).hypot((py - y - 10.0 * k) / (29.0 * k));
+            (1.0 - d).clamp(0.0, 0.4)
+        });
+        for (i, chip) in stack(amount).into_iter().enumerate() {
+            self.soft(BJ_CHIPS, [80, 64], chip, x - 40.0 * k, y - (27.0 + i as f32 * 7.2) * k, k, 1.0);
+        }
+    }
+
+    /// How a round ended: BLACKJACK!, YOU WIN!, PUSH, BUST, DEALER WINS.
+    pub fn banner(&mut self, x: f32, y: f32, which: usize, k: f32) {
+        self.soft(include_bytes!("art/bj_banners.bin"), [448, 112], which, x - 224.0 * k, y - 56.0 * k, k, 1.0);
+    }
+
+    /// HIT, STAND, DOUBLE, SPLIT.
+    pub fn table_key(&mut self, x: f32, y: f32, which: usize, on: bool, cover: f32) {
+        self.soft(include_bytes!("art/bj_keys.bin"), [130, 100], which * 2 + usize::from(on), x, y, 1.0, cover);
+    }
+
+    /// DEAL, and the box of the bet.
+    pub fn wide_key(&mut self, x: f32, y: f32, which: usize) {
+        self.soft(include_bytes!("art/bj_wide.bin"), [256, 100], which, x, y, 1.0, 1.0);
+    }
+
+    /// YOU WIN, YOU LOST or YOUR BET IS BACK and the amount, round `x`.
+    pub fn result(&mut self, x: f32, y: f32, which: usize, amount: &str, k: f32) {
+        let digits: f32 = amount.chars().filter_map(|ch| VM_GLYPHS.iter().find(|g| g.0 == ch)).map(|g| g.1 * 38.0 / 60.0).sum();
+        let left = x - (BJ_WORDS[which] + if amount.is_empty() { 0.0 } else { digits + 12.0 }) * k / 2.0;
+        self.soft(include_bytes!("art/bj_words.bin"), [300, 56], which, left, y, k, 1.0);
+        self.figures(left + (BJ_WORDS[which] + 12.0) * k, y + 42.0 * k, 38.0 * k, which == 0, amount, 400.0, 0);
+    }
 }
 
 /// Everything here is in pixels of the picture, as Vice Millions was drawn.

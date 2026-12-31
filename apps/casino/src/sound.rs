@@ -246,6 +246,31 @@ fn make(s: Sound) -> Vec<f32> {
     w.0
 }
 
+/// A phone's emergency alert: two tones together, long, short, short, again
+/// and again, for `seconds`. (A little lower than the real ones, which must
+/// not go out on a broadcast: he may stream.)
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn alert(seconds: f32) -> Vec<f32> {
+    let mut w = vec![0.0; (seconds * RATE as f32) as usize];
+    let (all, tau) = (w.len(), std::f64::consts::TAU);
+    let mut at = 0.0f32;
+    for long in [2.0f32, 1.0, 1.0].into_iter().cycle() {
+        let from = (at * RATE as f32) as usize;
+        if from >= all {
+            break;
+        }
+        let n = ((long * RATE as f32) as usize).min(all - from);
+        for i in 0..n {
+            let t = i as f64 / f64::from(RATE);
+            // (Soft edges, or it clicks.)
+            let edge = (i.min(n - 1 - i) as f32 / (0.004 * RATE as f32)).min(1.0);
+            w[from + i] = 0.21 * edge * ((tau * 840.0 * t).sin() + (tau * 945.0 * t).sin()) as f32;
+        }
+        at += long + 0.5;
+    }
+    w
+}
+
 const VOICES: usize = 14;
 
 pub struct Mixer {
@@ -392,6 +417,17 @@ pub mod speaker {
         }
     }
 
+    /// The emergency alert for `seconds`, as long as `going` says so.
+    pub fn alarm(seconds: f32, going: impl Fn() -> bool + Send + 'static) {
+        let _ = std::thread::Builder::new().name("alert sound".into()).spawn(move || {
+            let mut mixer = Mixer { made: vec![super::alert(seconds)], playing: vec![(0, 0)] };
+            let Some(mut out) = Out::open() else { return };
+            while going() && (out.feed(&mut mixer) || !mixer.quiet()) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+    }
+
     pub fn start() -> Sender<Sound> {
         let (to, from) = channel();
         let _ = std::thread::Builder::new().name("casino sound".into()).spawn(move || run(&from));
@@ -421,6 +457,16 @@ mod tests {
             m.fill(&mut out);
             assert!(out.iter().all(|v| *v == 0));
         }
+    }
+
+    #[test]
+    fn the_alert_sounds_for_as_long_as_asked() {
+        let w = alert(30.0);
+        assert_eq!(w.len(), 30 * RATE as usize);
+        assert!(w.iter().all(|v| v.abs() < 0.43) && w[0].abs() < 0.01 && w[w.len() - 1].abs() < 0.01);
+        let loud = |s: f32| { let i = (s * RATE as f32) as usize; w[i..i + 2_000].iter().any(|v| v.abs() > 0.3) };
+        assert_eq!([1.0, 2.2, 3.0, 3.7, 4.5, 5.2, 6.0, 28.5].map(loud), [true, false, true, false, true, false, true, true]);
+        assert!(w.windows(2).all(|p| (p[1] - p[0]).abs() < 0.08));
     }
 
     #[test]

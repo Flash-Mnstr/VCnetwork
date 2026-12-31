@@ -33,6 +33,8 @@ struct Entry {
 struct State {
     balance: i64,
     log: VecDeque<Entry>,
+    /// What was earned on each of the last days there was something: day, sum.
+    made: VecDeque<(i64, i64)>,
     /// Payments in that are not fetched yet.
     waiting: Vec<(u64, u32, &'static str)>,
     tickets: u64,
@@ -43,7 +45,7 @@ struct State {
     given: i64,
 }
 
-const NONE: State = State { balance: 0, log: VecDeque::new(), waiting: Vec::new(), tickets: 0, asked: None, job: None, look: None, given: 0 };
+const NONE: State = State { balance: 0, log: VecDeque::new(), made: VecDeque::new(), waiting: Vec::new(), tickets: 0, asked: None, job: None, look: None, given: 0 };
 static STATE: Mutex<State> = Mutex::new(NONE);
 /// The title's day at the last tick.
 static TODAY: AtomicI64 = AtomicI64::new(0);
@@ -58,6 +60,23 @@ impl State {
         let more = want - std::mem::replace(&mut self.given, want);
         self.book(more, "Test money");
         more != 0
+    }
+
+    /// Counts it for its day, for the Master Terminal's graph.
+    fn earn(&mut self, amount: i64, what: &str) {
+        if !earned(what) {
+            return;
+        }
+        let day = TODAY.load(Ordering::Relaxed);
+        match self.made.iter_mut().find(|m| m.0 == day) {
+            Some(m) => m.1 += amount,
+            None => {
+                self.made.push_back((day, amount));
+                if self.made.len() > 7 {
+                    self.made.pop_front();
+                }
+            }
+        }
     }
 
     fn book(&mut self, amount: i64, what: &str) {
@@ -78,10 +97,22 @@ impl State {
     }
 }
 
+/// Whether money in under this name is earned: not his own coming back.
+fn earned(what: &str) -> bool {
+    !(what.ends_with("refund") || matches!(what, "Deposit back" | "Cash stash" | "Test money"))
+}
+
+/// The seven days up to `today`, the oldest first.
+fn week(made: &VecDeque<(i64, i64)>, today: i64) -> [i64; 7] {
+    std::array::from_fn(|i| made.iter().filter(|m| m.0 == today - 6 + i as i64).map(|m| m.1).sum())
+}
+
 /// Money in, at once.
 pub(crate) fn put(amount: i64, what: &str) {
     if amount > 0 {
-        state().book(amount, what);
+        let mut s = state();
+        s.book(amount, what);
+        s.earn(amount, what);
     }
 }
 
@@ -118,6 +149,7 @@ pub(crate) fn take(ticket: u64) -> Option<Outcome> {
     let (_, amount, what) = s.waiting.remove(i);
     let before = s.balance;
     s.book(amount.into(), what);
+    s.earn(amount.into(), what);
     Some(Outcome { ask: Ask::Income(amount), state: Some(5), code: 0, before, after: before + i64::from(amount) })
 }
 
@@ -131,6 +163,7 @@ pub(crate) fn save_lines() -> Vec<String> {
         lines.push(format!("bank has {}", s.balance));
         // (The oldest first; the name last, its spaces kept by a mark.)
         lines.extend(s.log.iter().rev().map(|e| format!("bank log {} {} {}", e.day, e.amount, e.what.replace(' ', "_"))));
+        lines.extend(s.made.iter().map(|m| format!("bank made {} {}", m.0, m.1)));
     }
     lines
 }
@@ -141,6 +174,12 @@ pub(crate) fn restore(lines: &[String]) {
         match w[..] {
             ["has", n] => s.balance = n.parse::<i64>().unwrap_or(0).clamp(0, MOST),
             ["given", n] => s.given = n.parse::<i64>().unwrap_or(0).clamp(0, MOST),
+            ["made", day, sum] => if let (Ok(day), Ok(sum)) = (day.parse(), sum.parse()) {
+                s.made.push_back((day, sum));
+                if s.made.len() > 7 {
+                    s.made.pop_front();
+                }
+            },
             ["log", day, amount, what] => if let (Ok(day), Ok(amount)) = (day.parse(), amount.parse()) {
                 s.log.push_front(Entry { day, amount, what: what.replace('_', " ") });
                 s.log.truncate(KEPT);
@@ -234,6 +273,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
         bank::publish(View {
             balance: s.balance,
             busy: s.job.is_some() || s.asked.is_some(),
+            week: week(&s.made, today),
             log: s.log.iter().map(|e| Line { what: e.what.clone(), ago: today - e.day, amount: e.amount }).collect(),
         });
     }
@@ -244,6 +284,20 @@ mod tests {
     use super::*;
 
     static ONE: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_week_of_earnings_is_kept_with_the_save() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        restore(&[]);
+        for (day, sum, what) in [(100, 5, "Rent"), (101, 7, "Drug sale"), (101, 3, "Rent"), (101, 900, "Cash stash"), (104, 20, "Drug sale"), (104, 50, "House refund")] {
+            TODAY.store(day, Ordering::Relaxed);
+            put(sum, what);
+        }
+        restore(&save_lines());
+        assert_eq!(week(&state().made, 104), [0, 0, 5, 10, 0, 0, 20]);
+        assert_eq!(week(&state().made, 107), [10, 0, 0, 20, 0, 0, 0]);
+        restore(&[]);
+    }
 
     #[test]
     fn each_save_has_its_own_money() {
@@ -302,7 +356,7 @@ mod tests {
         assert!(take(ticket).is_none());
         state().book(-1_500, "Moved to BuckMe");
         let lines = save_lines();
-        assert_eq!(lines, ["bank has 4500", "bank log 18143 1000 Rent", "bank log 18143 5000 Drug_sale", "bank log 18143 -1500 Moved_to_BuckMe"]);
+        assert_eq!(lines, ["bank has 4500", "bank log 18143 1000 Rent", "bank log 18143 5000 Drug_sale", "bank log 18143 -1500 Moved_to_BuckMe", "bank made 18143 6000"]);
         restore(&lines);
         assert_eq!(save_lines(), lines);
         assert_eq!(state().log[1].what, "Drug sale");

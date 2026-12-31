@@ -101,6 +101,10 @@ use std::time::Instant;
 
 use crate::shop::call;
 
+#[path = "shoppins.rs"]
+pub(crate) mod pins;
+#[path = "shopspawn.rs"]
+pub(crate) mod spawn;
 #[path = "shopdoors.rs"]
 pub(crate) mod doors;
 
@@ -168,6 +172,16 @@ pub(crate) mod casita;
 #[path = "shopchair.rs"]
 pub(crate) mod chair;
 
+/// The computer at the Waning Sands house (shopdesk.rs).
+#[path = "shopdesk.rs"]
+pub(crate) mod desk;
+#[path = "shopcouch.rs"]
+pub(crate) mod couch;
+#[path = "shoptv.rs"]
+pub(crate) mod tv;
+#[path = "shopresale.rs"]
+pub(crate) mod resale;
+
 /// La Casita as a business, and Tyrone who sells for him (shoptrap.rs).
 #[path = "shoptrap.rs"]
 pub(crate) mod trap;
@@ -179,6 +193,19 @@ pub(crate) mod flight;
 /// The men who come with a robber of Silk Alley (shopgang.rs).
 #[path = "shopgang.rs"]
 mod gang;
+
+/// The speedometer (shopspeedo.rs).
+#[path = "shopspeedo.rs"]
+mod speedo;
+/// Harder police (shoppolice.rs).
+#[path = "shoppolice.rs"]
+pub(crate) mod police;
+/// His own car's icon on the map, and what is left of one he sold (shopmine.rs).
+#[path = "shopmine.rs"]
+pub(crate) mod mine;
+/// People go wild while a storm has the lights out (shopchaos.rs).
+#[path = "shopchaos.rs"]
+mod chaos;
 
 /// The cash and the bag a buyer and the player pass each other (shophands.rs).
 #[path = "shophands.rs"]
@@ -1717,6 +1744,22 @@ pub(crate) fn objects_near_axes(image: usize, at: [f32; 3], radius: f32, keys: &
         }
     }
     out
+}
+
+/// Every object of the pool about `at`: (pool entry, model, place, its forward
+/// axis). For one look at a spot, not for every tick.
+pub(crate) fn objects_about(image: usize, at: [f32; 3], radius: f32) -> Vec<(usize, u64, [f32; 3], [f32; 2])> {
+    let Some(p) = read_u64(image + OBJECT_POOL).and_then(|o| pool_from(OBJECT_POOL.0, o as usize)) else { return Vec::new() };
+    let mut rows = Rows::default();
+    live(&p)
+        .into_iter()
+        .filter_map(|k| {
+            let b = rows.at(&p, k).filter(|b| b[0x30] == 4)?;
+            let pos = entity_place(&b);
+            let near = (pos[0] - at[0]).hypot(pos[1] - at[1]) <= radius && (pos[2] - at[2]).abs() <= 3.0;
+            near.then(|| (p.storage + k * p.stride, read_u64(u64_at(&b, 0x20) as usize + 0x60).unwrap_or(0), pos, [f32_at(&b, 0x50), f32_at(&b, 0x54)]))
+        })
+        .collect()
 }
 
 pub(crate) fn objects_near(image: usize, at: [f32; 3], radius: f32, keys: &std::collections::HashSet<u64>) -> Vec<(u64, [f32; 3])> {
@@ -4737,6 +4780,10 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                     alley::maker_tick(image, maker, me, &mut s.props, now);
                     worn::maker_tick(image, me, &mut s.props, now);
                     gang::maker_tick(image, maker, me, now);
+                    chaos::maker_tick(image, maker, me, now);
+                    police::maker_tick(image, maker, me, now);
+                    speedo::maker_tick(image, me, now);
+                    mine::maker_tick(image, me, now);
                     raid::maker_tick(image, maker, me, now);
                     flight::maker_tick(image, maker, me, now);
                     hits::maker_tick(image, maker, me, now);
@@ -5455,7 +5502,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 }
                 let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
                 let mut h = p.holder;
-                let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
                 unpin(h.as_mut_ptr());
                 let exists = done && entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
                 if !exists {
@@ -5490,7 +5537,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let error = u64_at(&b, 0x20);
                 let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
                 let mut h = p.holder;
-                let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
                 unpin(h.as_mut_ptr());
                 let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
                 if status == 5 && exists {
@@ -5629,7 +5676,7 @@ unsafe fn props(image: usize, thread: u32, s: &mut Rooms, now: u64) {
                 let r = call(image + CREATE_OBJECT, &cells);
                 let task = r[0] as usize;
                 if task != 0 {
-                    let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                    let pin = |h: *mut u64, t: u64| crate::shoprooms::pins::hold(image, h, t);
                     pin(holder.as_mut_ptr(), task as u64);
                 }
                 task

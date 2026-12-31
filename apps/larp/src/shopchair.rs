@@ -26,7 +26,7 @@ const LOOKS: f32 = 135.0;
 const SHOWN: f32 = 45.0;
 /// Not made on top of him; and the prompt is from so near.
 const CLEAR: f32 = 1.3;
-const NEAR: f32 = 1.35;
+const NEAR: f32 = 2.4;
 
 /// White plastic lawn chairs, one with arms (so wide at least) first; then the
 /// folding and the camping ones.
@@ -159,7 +159,7 @@ fn moved(pelvis: Pos, seat: Pos) -> Option<Pos> {
 ///
 /// # Safety
 /// As `call`; the entity is there.
-unsafe fn points(image: usize, e: [u64; 2]) -> Vec<([u64; 2], Pos, f32, u32)> {
+pub(super) unsafe fn points(image: usize, e: [u64; 2]) -> Vec<([u64; 2], Pos, f32, u32)> {
     // SAFETY: by contract; the out block is ours and large.
     unsafe {
         let mut arr = [0u64; 32];
@@ -318,7 +318,7 @@ unsafe fn look(image: usize, s: &mut State, c: &Chair, e: [u64; 2], now: u64) {
 ///
 /// # Safety
 /// As `call`.
-unsafe fn lies(image: usize, me: [u64; 2], seat: Pos) -> (Option<Pos>, Option<Pos>) {
+pub(super) unsafe fn lies(image: usize, me: [u64; 2], seat: Pos) -> (Option<Pos>, Option<Pos>) {
     // SAFETY: by contract.
     let at = unsafe {
         let bone = PELVIS.iter().map(|b| call(image + BONE_INDEX, &[me[0], me[1], u64::from(*b)])[0] as i32).find(|i| *i > 0);

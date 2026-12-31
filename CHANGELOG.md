@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.9.0
+
+### New
+- **Harder police.** Speeding, the wrong side of the road or a red light gives a star if a cop sees it. Long chases go up to 3 stars, hiding takes longer, police cars keep up, and getting busted costs a fine, cash and drugs. Not in story missions.
+- **Leonida Highway Patrol.** Speed traps on highways, a trooper who waits ahead after long speeding, and 2 or 3 more as backup.
+- **Getting drunk.** Jason stumbles, falls, talks, pisses (LT and Y) and throws up. He sobers up slowly, and eating or sleeping ends it.
+- **VC Network on Jason's computer** in Waning Sands House, with the **Master Terminal** that shows the whole empire on one screen.
+- **Settings app** for the police, driving, drinking, prices and more.
+- **Waning Sands House**, $140,000, with a garage, driveway, couch, TV, fridge and computer. Eight more homes can be turned on in `pandamart.ini`.
+- Leonida Keys Trailer has a couch and a parking spot where cars stay.
+- Homes can be sold when another one is owned.
+- 71 more cars and bikes with photos, a speedometer, calmer steering on a controller, and driving with the app open.
+
+### Changed
+- **Hurricanes** are half an in-game day: flooded streets, a power cut, panic, no emergency services, and an alert with sound on Jason's phone.
+- **Blackjack** has real card looks and two side bets, Pair and 21+3.
+- Homes use the game's own Sleep, Alarm and wardrobe menus.
+- A load starts at the bed he last slept in, if the save was made near it.
+- Bayside Apartment costs $180,000, was $465,000.
+- Silk Alley's buyers use the game's own LT prompt and stand in better places. "Fly it north" always shows, and says if the airfield is missing.
+- The Assassination Market has a new look, and the Market's pages are sorted by type.
+
+### Fixed
+- A crash when another save was loaded in a storm, and a freeze when Jason said a drunk line.
+- Lag and flickering water in hurricanes.
+- Pink hair in the wardrobe.
+- Sold cars stayed on the map, and called cars had no icon.
+- Two house icons on top of each other.
+- A buyer's text could stay on screen.
+- Sleep prompts in places that aren't his.
+- Parked cars stood sideways after a load.
+- Friends stood around with guns out, or shot at cops while he was hiding.
+
+### Removed
+- "Make it your main home" and its cash stash. The game's own stash in Jason's house stays.
+- The "Change station" button at La Casita.
+
 ## 1.8.0
 
 ### New

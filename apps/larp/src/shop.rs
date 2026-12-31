@@ -197,7 +197,7 @@ pub(crate) unsafe fn items_with(image: usize, inventory: u32, guid: [u32; 4], de
 /// Reads of the inventory: one item by its GUID (inventory, GUID*, out*, 0),
 /// a parent's child by index (inventory, GUID*, index, out*), and the GUID
 /// of an item id under a parent in a slot (inventory, GUID*, id, slot, out*).
-const GET_ITEM: Addr = Addr(0x3e8_a4b0);
+pub(crate) const GET_ITEM: Addr = Addr(0x3e8_a4b0);
 const ITEM_CHILD: Addr = Addr(0x3e8_a3f0);
 const GUID_FROM_ITEMID: Addr = Addr(0x3e8_a200);
 /// A vehicle the city save owns in personal storage (baller8), to compare
@@ -545,19 +545,34 @@ pub(crate) fn raw(at: usize, len: usize) -> Vec<u8> {
 }
 
 /// Four bytes at `at`, just read as something known.
-#[cfg(windows)]
 pub(crate) fn poke(at: usize, value: u32) -> bool {
+    poke_bytes(at, &value.to_le_bytes())
+}
+
+/// `value` at `at`, all in one write. The system's own call first:
+/// WriteProcessMemory looks at (and changes) the page's protection each time,
+/// which is slow, and the flood writes some 20 times for each of its cells.
+#[cfg(windows)]
+pub(crate) fn poke_bytes(at: usize, value: &[u8]) -> bool {
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtWriteVirtualMemory(process: isize, at: usize, from: *const u8, len: usize, written: *mut usize) -> i32;
+    }
     unsafe extern "system" {
         fn WriteProcessMemory(process: isize, at: usize, from: *const u8, len: usize, written: *mut usize) -> i32;
     }
     let mut done = 0usize;
-    // SAFETY: four bytes from a local; fails, not faults, on memory that
+    // SAFETY: reads from a slice of ours; both fail, not fault, on memory that
     // cannot be written.
-    let ok = unsafe { WriteProcessMemory(GetCurrentProcess(), at, (&raw const value).cast(), 4, &mut done) };
-    ok != 0 && done == 4
+    unsafe {
+        if NtWriteVirtualMemory(GetCurrentProcess(), at, value.as_ptr(), value.len(), &mut done) >= 0 && done == value.len() {
+            return true;
+        }
+        WriteProcessMemory(GetCurrentProcess(), at, value.as_ptr(), value.len(), &mut done) != 0 && done == value.len()
+    }
 }
 #[cfg(not(windows))]
-pub(crate) fn poke(_: usize, _: u32) -> bool {
+pub(crate) fn poke_bytes(_: usize, _: &[u8]) -> bool {
     false
 }
 
@@ -777,9 +792,9 @@ fn work(original: usize) {
         // Things to do at home: sleep, eat, shower, work out (shophome.rs).
         step(&"shophome");
         crate::shophome::tick(image, original);
-        // The cash stash in the main home (shopstash.rs).
+        // An old save's cash stash, paid out (shopstash.rs).
         step(&"shopstash");
-        crate::shopstash::tick(image, original);
+        crate::shopstash::tick();
         // Vehicles sold, to be paid (shopsale.rs).
         step(&"shopsale");
         // SAFETY: as above.
@@ -815,6 +830,16 @@ fn work(original: usize) {
             crate::shoprooms::casita::tick(image, original);
             crate::shoprooms::chair::tick(image, original);
         };
+        // The computer at the Waning Sands house (shopdesk.rs).
+        step(&"shopdesk");
+        // SAFETY: as above.
+        unsafe { crate::shoprooms::desk::tick(image, original) };
+        step(&"shopcouch");
+        // SAFETY: as above.
+        unsafe { crate::shoprooms::couch::tick(image, original) };
+        step(&"shopspawn");
+        // SAFETY: as above.
+        unsafe { crate::shoprooms::spawn::tick(image, original) };
         step(&"shoptrap");
         // SAFETY: as above.
         unsafe { crate::shoprooms::trap::tick(image, original) };
@@ -829,7 +854,15 @@ fn work(original: usize) {
         // The Weather app (shopweather.rs).
         step(&"shopweather");
         // SAFETY: as above.
-        unsafe { crate::shopweather::tick(image) };
+        unsafe { crate::shopweather::tick(image, original) };
+        // Falling over when drunk (shopdrunk.rs).
+        step(&"shopdrunk");
+        // SAFETY: as above.
+        unsafe { crate::shopdrunk::tick(image, original) };
+        // Driving with the app open (shopentry.rs).
+        step(&"wheel");
+        // SAFETY: as above.
+        unsafe { crate::shopentry::at_the_wheel(image, original, now) };
         // A sleep in the mod's beds counted as the title's own (shoprested.rs).
         step(&"shoprested");
         // SAFETY: as above.
@@ -1195,6 +1228,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         if crate::shopentry::in_settings(crate::shopentry::HOTEL) {
             list.push(Entry { key: crate::shopentry::HOTEL, name: "Y Hotel".into() });
         }
+        list.push(Entry { key: crate::shopentry::jasons::KEY, name: crate::shopentry::jasons::NAME.into() });
         if crate::shopisland::listed() {
             list.push(Entry { key: crate::shopisland::KEY, name: crate::shopisland::NAME.into() });
             list.extend(crate::shopisland::UPGRADES.iter().map(|&(key, name, _)| Entry { key, name: name.into() }));
@@ -1205,10 +1239,9 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         list.push(Entry { key: menu::PANDAMART, name: "VC Network".into() });
         list.extend(crate::shopempire::rows());
         list.extend(crate::shoprooms::trap::rows());
-        // The main home's rows (shopstash.rs).
-        list.extend(crate::shopstash::rows());
         // Bayside's rent, move out and sale (shoplease.rs).
         list.extend(crate::shoplease::rows());
+        list.extend(crate::shoprooms::resale::rows());
         // The homes' packs: fixtures bought for an owned home (shoppacks.rs).
         list.extend(crate::shoppacks::rows());
         // The businesses' privacy switches (business.rs).
@@ -1238,6 +1271,7 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
         // The yachts' rows say what they are (the game names them by model).
         larp_hle::settings::shop::rename(crate::shoprooms::yacht::names());
         larp_hle::settings::shop::status("Nothing bought yet.");
+        crate::shopsettings::install();
         // Groups, lines and pictures for the phone app (shopphone.rs).
         crate::shopphone::install();
     }
@@ -1261,6 +1295,15 @@ pub(crate) fn install(image: usize, host_player: Option<fn() -> [u64; 2]>) -> bo
                 tracing::warn!("shop probe: PLAYER_PED_ID at title+{PLAYER_PED_ID:#x} not detoured: {e}");
                 return false;
             }
+        }
+    }
+    // SAFETY: once, before any task is asked for.
+    unsafe { crate::shoprooms::pins::install(image) };
+    if shop {
+        // SAFETY: as above.
+        unsafe {
+            crate::shoprooms::spawn::install(image);
+            crate::shoprooms::police::install(image);
         }
     }
     if shop {
@@ -1460,7 +1503,7 @@ pub(crate) unsafe fn data_of(image: usize, inventory: u32, guid: [u32; 4]) -> Op
 #[path = "shopregistration.rs"]
 pub(crate) mod registration;
 #[path = "shopremoval.rs"]
-mod removal;
+pub(crate) mod removal;
 #[path = "shopsurplus.rs"]
 pub(crate) mod surplus;
 #[path = "shopgarageui.rs"]
@@ -1870,8 +1913,8 @@ fn buy_tick() {
                     crate::shoplease::ask(key);
                     return;
                 }
-                if crate::shopstash::is_ours(key) {
-                    crate::shopstash::ask(key);
+                if crate::shoprooms::resale::is_ours(key) {
+                    crate::shoprooms::resale::ask(key);
                     return;
                 }
                 if key == crate::shopisland::SELL {
@@ -1947,7 +1990,7 @@ fn buy_tick() {
                     return;
                 }
                 if HOUSES.contains(&key) || HOMES.contains(&key) {
-                    match house_start(image, key) {
+                    match house_start(image, key, false) {
                         Ok(h) => {
                             *HOUSE.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
                             menu::status_args("Buying {0}.", &[&name(key)]);
@@ -2038,7 +2081,8 @@ fn buy_tick() {
 /// $400,000, the other account $85,000, the wallet $20,000): the beach house,
 /// the condo and the penthouse are beyond it there.
 /// The prices are shopconfig's (pandamart.ini).
-pub(crate) const HOME_PRICES: [(u32, crate::shopconfig::K); 16] = [
+pub(crate) const HOME_PRICES: [(u32, crate::shopconfig::K); 26] = [
+    (crate::shopentry::jasons::KEY, crate::shopconfig::K::HOME_JASONS_HOUSE),
     (0x3bbf_01dd, crate::shopconfig::K::HOME_LEONIDA_KEYS_TRAILER),
     (0x16aa_abe0, crate::shopconfig::K::HOME_PORT_GELLHORN_MOTEL_ROOM),
     (0x85e7_36e9, crate::shopconfig::K::HOME_PORT_GELLHORN_MOTEL_SUITE),
@@ -2051,6 +2095,15 @@ pub(crate) const HOME_PRICES: [(u32, crate::shopconfig::K); 16] = [
     (crate::shopentry::SKY_LOFT, crate::shopconfig::K::HOME_SKY_LOFT),
     (crate::shopentry::STAR_POINT, crate::shopconfig::K::HOME_STAR_POINT),
     (crate::shopentry::CUBA_UPSTAIRS, crate::shopconfig::K::HOME_CUBA_UPSTAIRS),
+    (crate::shopentry::RAUL_BOAT, crate::shopconfig::K::HOME_RAULS_HOUSEBOAT),
+    (crate::shopentry::WANING_SANDS, crate::shopconfig::K::HOME_WANING_SANDS_HOUSE),
+    (crate::shopentry::SALTON, crate::shopconfig::K::HOME_SALTON_HOUSE),
+    (crate::shopentry::SOUTHSIDE, crate::shopconfig::K::HOME_SOUTHSIDE_HOUSE),
+    (crate::shopentry::KELLY_COUNTY, crate::shopconfig::K::HOME_KELLY_COUNTY_HOUSE),
+    (crate::shopentry::LUMMOX_COUNTY, crate::shopconfig::K::HOME_LUMMOX_COUNTY_HOUSE),
+    (crate::shopentry::SOUTH_KEYS_TRAILER, crate::shopconfig::K::HOME_SOUTH_KEYS_TRAILER),
+    (crate::shopentry::NORTH_TRAILER, crate::shopconfig::K::HOME_LUMMOX_COUNTY_TRAILER),
+    (crate::shopentry::NORTHWEST_TRAILER, crate::shopconfig::K::HOME_NORTHWEST_TRAILER),
     (crate::shopisland::KEY, crate::shopconfig::K::PRIVATE_ISLAND),
     (0xcb30_8c9e, crate::shopconfig::K::HOME_KEY_LENTO_BEACH_HOUSE),
     (0x5c9c_70e7, crate::shopconfig::K::HOME_VICE_SEVEN_CONDO),
@@ -2362,7 +2415,7 @@ unsafe fn prepay_tick(image: usize) -> bool {
             tracing::info!("shop house: done: {name}: bought for {}, the lent deed kept", crate::shopmoney::money(i64::from(price)));
             menu::status_args("{0} is now yours, for {1}.{2}", &[&name, &larp_i18n::money(i64::from(price)), &String::new()]);
         } else if HOUSES.contains(&key) || HOMES.contains(&key) {
-            match house_start(image, key) {
+            match house_start(image, key, false) {
                 Ok(h) => {
                     *HOUSE.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
                     menu::status_args("Paid. Buying {0}.", &[&name]);
@@ -3092,7 +3145,7 @@ static HOUSE: std::sync::Mutex<Option<House>> = std::sync::Mutex::new(None);
 ///
 /// # Safety
 /// As `call`.
-unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
+unsafe fn house_start(image: usize, key: u32, free: bool) -> Result<House, String> {
     // SAFETY: by contract; reads, then the add request.
     unsafe {
         let me = call(ORIGINAL.load(Ordering::Acquire), &[]);
@@ -3115,7 +3168,7 @@ unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
         #[allow(unused_assignments)]
         let mut priced = call(image + COST, &[u64::from(key), 0, out.as_mut_ptr() as u64, 0, 0])[0] & 0xff != 0 && out[0] as u32 != 0;
         lend_costs(image);
-        let paid = PAID.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|p| p.0 == key);
+        let paid = free || PAID.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|p| p.0 == key);
         house_price(key, menu::free() || paid);
         {
             priced = call(image + COST, &[u64::from(key), 0, out.as_mut_ptr() as u64, 0, 0])[0] & 0xff != 0 && out[0] as u32 != 0;
@@ -3164,6 +3217,22 @@ unsafe fn house_start(image: usize, key: u32) -> Result<House, String> {
             return Err("The game refused the purchase.".into());
         }
         Ok(House { inventory, key, parent, request, payers, cash_before: total, since: Instant::now() })
+    }
+}
+
+/// The deed of the home `key` for nothing, the way a paid one comes, with no word to
+/// him: for one that is only lent (shoplease.rs). Whether it was asked for.
+///
+/// # Safety
+/// As `call`, on the script thread.
+pub(crate) unsafe fn deed_for_nothing(image: usize, key: u32) -> bool {
+    // SAFETY: by contract.
+    match unsafe { house_start(image, key, true) } {
+        Ok(_) => true,
+        Err(why) => {
+            tracing::warn!("shop house: the deed of {key:#010x} was not asked for: {why}");
+            false
+        }
     }
 }
 

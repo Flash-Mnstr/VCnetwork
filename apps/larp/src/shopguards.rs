@@ -91,7 +91,7 @@
 //! through vise's ped catalogue): the guards' model names. ScriptHook VI's
 //! name tables (CC BY 4.0): loadout and relationship group names.
 
-use super::{call, cam_off, cam_point, dist, mm3, people_within, place, ray, read, script_pool, token_of, u64_at, unplace, with_program, Rooms, IS_MODEL_IN_CDIMAGE, PED_TASK, RESERVE_FOR_GAME, TASK_PIN, TASK_UNPIN};
+use super::{call, cam_off, cam_point, dist, mm3, people_within, place, ray, read, script_pool, token_of, u64_at, unplace, with_program, Rooms, IS_MODEL_IN_CDIMAGE, PED_TASK, RESERVE_FOR_GAME};
 use crate::modaddr::Addr;
 use crate::shopconfig::K;
 use crate::shopmoney::{Ask, money};
@@ -180,6 +180,8 @@ const PED_RESOLVE_BYTES: [u8; 6] = [0x56, 0x48, 0x83, 0xec, 0x20, 0xe8];
 const COMPANION_PART_BYTES: [u8; 12] = [0x89, 0xc8, 0x25, 0, 0, 0x3e, 0, 0x3d, 0, 0, 6, 0];
 /// _ADD_PED_BEHAVIOR_TAG (ped 2, tag hash).
 const BEHAVIOR_TAG: Addr = Addr(0x4bd_3a00);
+/// Takes one off again (ped 2, tag hash): the scripts call the two in pairs.
+const BEHAVIOR_TAG_OFF: Addr = Addr(0x4bd_3fc0);
 /// SET_PED_RELATIONSHIP_GROUP_HASH (ped 2, hash).
 const SET_REL: Addr = Addr(0x4bd_a5d0);
 const GET_REL: Addr = Addr(0x4bc_d6a0);
@@ -210,6 +212,9 @@ const BEST_WEAPON: Addr = Addr(0x4a8_21a0);
 const SET_WEAPON: Addr = Addr(0x4a8_eca0);
 /// _GET_PED_CURRENT_HELD_WEAPON (ped 2) -> weapon hash.
 const HELD_WEAPON: Addr = Addr(0x4a8_5c40);
+/// _HIDE_PED_EQUIPPED_WEAPONS (ped 2, 2, at once): the holster, as the scripts
+/// ask for it.
+const HOLSTER: Addr = Addr(0x4a8_85a0);
 const IS_ARMED: Addr = Addr(0x4a8_9230);
 /// _SET_PED_INFINITE_AMMO_ALL (ped 2, on).
 const INFINITE_AMMO: Addr = Addr(0x4a9_0bd0);
@@ -257,6 +262,8 @@ const VEHICLE_USING: Addr = Addr(0x4bf_5050);
 /// IS_VEHICLE_SEAT_FREE (vehicle 2, seat); GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS.
 const SEAT_FREE: Addr = Addr(0x4a8_a720);
 const PASSENGERS: Addr = Addr(0x4a8_4370);
+/// After trouble the guns stay out so long.
+const ALERT_MS: u64 = 8_000;
 /// SET_PED_INTO_VEHICLE (ped 2, vehicle 2, seat).
 const INTO_VEHICLE: Addr = Addr(0x4bf_8ea0);
 /// TASK_ENTER_VEHICLE (ped 2, vehicle 2, timeout ms (not 0), seat, f32
@@ -654,6 +661,8 @@ impl Wear {
 #[derive(Clone, Copy)]
 struct Body {
     here: Here,
+    /// Kept out of his trouble with the police (`starts_it`).
+    held: bool,
     /// Getting into the player's car: no fight keeps him from it, and nobody
     /// tells him to fight till he sits.
     boards: bool,
@@ -720,6 +729,14 @@ struct Body {
     told_clock: i64,
     /// The gun last told in the log.
     fights_with: u32,
+    /// Until when he keeps his gun out, when he is next told to put it away,
+    /// and how often he was since the last trouble.
+    alert_until: u64,
+    stow_at: u64,
+    stowed: u32,
+    /// He is under the tag that keeps a gun in his hands.
+    forced: bool,
+    look_at: u64,
     called_at: u64,
     /// A friend goes to the hospital with less health than this.
     floor: i32,
@@ -792,6 +809,7 @@ impl Body {
             seat: None,
             leave_at: 0,
             wait_at: None,
+            held: false,
             told_wait: false,
             shot_at: 0,
             at: [0.0; 3],
@@ -807,6 +825,11 @@ impl Body {
             told: 0,
             told_clock: 0,
             fights_with: 0,
+            alert_until: 0,
+            stow_at: 0,
+            stowed: 0,
+            forced: false,
+            look_at: 0,
             called_at: 0,
             floor: 0,
             fit: Fit::none(),
@@ -1713,6 +1736,7 @@ unsafe fn configure(image: usize, me: [u64; 2], s: &mut State, i: usize, now: u6
         }
         if !s.has("noarmed") {
             call(image + BEHAVIOR_TAG, &[p[0], p[1], u64::from(TAG_FORCE_ARMED)]);
+            s.bodies[i].forced = true;
         }
         let base = call(image + GET_MAX_HEALTH, &[p[0], p[1], 0])[0] as i32;
         let own = ((base.max(100) as f32) * tier.health).round() as i32;
@@ -1835,7 +1859,7 @@ pub(super) unsafe fn maker_tick(image: usize, me: [u64; 2], rooms: &mut Rooms, n
             slot_step(image, me, pos, my_car, s, i, maker, ok, now);
         }
         // (Four looks a second: once a second missed most of his shots.)
-        if image + IS_SHOOTING != 0 && s.bodies[HIRED..].iter().any(|b| b.here == Here::Yes) && yes(call(image + IS_SHOOTING, &[me[0], me[1]])) {
+        if image + IS_SHOOTING != 0 && s.bodies.iter().any(|b| b.here == Here::Yes) && yes(call(image + IS_SHOOTING, &[me[0], me[1]])) {
             s.he_fired_at = now;
         }
         assist(image, me, pos, s, now);
@@ -1873,7 +1897,7 @@ unsafe fn poll(image: usize, me: [u64; 2], s: &mut State, thread: u32, now: u64)
                 continue;
             }
             let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
-            let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+            let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
             let mut h = b.holder;
             unpin(h.as_mut_ptr());
             if exists(image, entity) {
@@ -2197,7 +2221,7 @@ unsafe fn make(image: usize, s: &mut State, i: usize, t: usize, at: [f32; 3], he
             let r = call(image + CREATE_PED, &cells);
             let task = r[0] as usize;
             if task != 0 {
-                let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                let pin = |h: *mut u64, t: u64| crate::shoprooms::pins::hold(image, h, t);
                 pin(holder.as_mut_ptr(), task as u64);
             }
             task
@@ -2258,6 +2282,7 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
                 s.bodies[i].arm_at = 0;
             }
         }
+        stow(image, s, i, now);
         if s.waits(i) {
             s.bodies[i].regroup = Regroup::NEW;
             if !b.told_wait {
@@ -2558,7 +2583,8 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
                     }
                 }
                 // The group's own boarding first.
-                if now < since + 3000 {
+                // (Held back from a fight he doesn't mind the group's call.)
+                if now < since + if b.held { 500 } else { 3000 } {
                     return;
                 }
                 let car_at = coords(image, v);
@@ -2594,6 +2620,64 @@ unsafe fn behave(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u64;
                     }
                     return;
                 }
+            }
+        }
+    }
+}
+
+/// Whether he is told now to put the gun away: `trouble` keeps it out a while,
+/// and one who draws it again each time is told less and less.
+fn stows(b: &mut Body, trouble: bool, armed: bool, now: u64) -> bool {
+    if trouble {
+        (b.alert_until, b.stowed, b.stow_at) = (now + ALERT_MS, 0, 0);
+        return false;
+    }
+    if !armed || now < b.alert_until || now < b.stow_at {
+        return false;
+    }
+    b.stowed += 1;
+    b.stow_at = now + if b.stowed < 4 { 3_000 } else { 15_000 };
+    true
+}
+
+/// "followers shouldnt idle with guns out" (the owner, 2026-12-31 17:09 UTC):
+/// with no trouble about, his hands are empty. (A loadout puts the gun in them.)
+///
+/// # Safety
+/// As `behave`.
+unsafe fn stow(image: usize, s: &mut State, i: usize, now: u64) {
+    let b = s.bodies[i];
+    if now < b.look_at || b.arm_at != 0 {
+        return;
+    }
+    s.bodies[i].look_at = now + 1_000;
+    // SAFETY: by contract, throughout.
+    unsafe {
+        let p = b.ped;
+        let recent = |at: u64| at != 0 && now < at + ALERT_MS;
+        let trouble = !b.held && (recent(b.fired_at) || recent(b.told_at) || recent(s.he_fired_at) || yes(call(image + IN_COMBAT, &[p[0], p[1], 0, 0])));
+        if b.held && s.bodies[i].alert_until > now {
+            s.bodies[i].alert_until = now;
+        }
+        // The tag that arms him is for a fight only: with it on he drew again
+        // three seconds after each time (Mandy, the owner's log of dev341).
+        if trouble != b.forced && image + BEHAVIOR_TAG_OFF != 0 && !s.has("noarmed") && (trouble || now >= b.alert_until) {
+            call(image + if trouble { BEHAVIOR_TAG } else { BEHAVIOR_TAG_OFF }, &[p[0], p[1], u64::from(TAG_FORCE_ARMED)]);
+            s.bodies[i].forced = trouble;
+            (s.bodies[i].stowed, s.bodies[i].stow_at) = (0, 0);
+            tracing::info!("guards: guard {}: {}", i + 1, if trouble { "trouble, gun out" } else { "calm, no gun needed" });
+        }
+        let bare = crate::shop::joaat(b"weapon_unarmed");
+        let held = if trouble || vehicle_of(image, p).is_some() { 0 } else { call(image + HELD_WEAPON, &[p[0], p[1]])[0] as u32 };
+        if stows(&mut s.bodies[i], trouble, held != 0 && held != bare, now) {
+            // (What he fights with next, if the title names no best one.)
+            s.bodies[i].gun = held;
+            call(image + SET_WEAPON, &[p[0], p[1], u64::from(bare), 1, 0, 0, 0, 4]);
+            if s.bodies[i].stowed > 1 && image + HOLSTER != 0 {
+                call(image + HOLSTER, &[p[0], p[1], 2, 0]);
+            }
+            if s.bodies[i].stowed <= 4 {
+                tracing::info!("guards: guard {} puts {held:08x} away, nothing goes on", i + 1);
             }
         }
     }
@@ -2694,6 +2778,18 @@ const HIS_FIGHT_MS: u64 = 8_000;
 /// How far off a friend takes up a fight, on foot and with the player in a car.
 const FRIENDS_FIGHT_M: f32 = 70.0;
 
+/// So long after his own last shot his people still fire at cops.
+const HIS_SHOOTOUT_MS: u64 = 15_000;
+
+/// Whether his people may fire at the police: only in a shootout he is in
+/// himself, and only while they see him. ("mandy seems too trigger happy like
+/// she shoots cops even though they dont know what i look like", "she gives my
+/// position away", the owner, 2026-12-31 18:28 UTC: 3 s after a star for
+/// speeding she was told to fire out of the car, and it was two.)
+fn starts_it(fired_at: u64, stars: i32, seen: bool, now: u64) -> bool {
+    fired_at != 0 && now < fired_at + HIS_SHOOTOUT_MS && (stars == 0 || seen)
+}
+
 /// The one he has his gun on while he fires, kept for a few seconds.
 ///
 /// # Safety
@@ -2738,9 +2834,15 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
             .map(|(h, _, p)| (h, p))
             .collect();
         let target = if friends.is_empty() { None } else { his_target(image, &people, s, now) };
+        let (stars, seen) = super::police::stands();
+        let joins = starts_it(s.he_fired_at, stars, seen, now);
+        let cop = |h: [u64; 2]| image + super::police::IS_COP.0 != 0 && yes(call(image + super::police::IS_COP, &[h[0], h[1]]));
         // Those against him, and for his friends the wider list.
         let (mut attackers, mut foes) = (Vec::new(), Vec::new());
         for (h, p) in people {
+            if !joins && cop(h) {
+                continue;
+            }
             let fights = yes(call(image + IN_COMBAT, &[h[0], h[1], 0, 0]));
             let against_him = fights && yes(call(image + IN_COMBAT, &[h[0], h[1], me[0], me[1]]));
             if against_him && dist(p, pos) <= near {
@@ -2752,6 +2854,26 @@ unsafe fn assist(image: usize, me: [u64; 2], pos: [f32; 3], s: &mut State, now: 
         }
         if !friends.is_empty() && !foes.is_empty() {
             s.assist_at = now + 500;
+        }
+        // By themselves they would take his side against the cops too: they mind
+        // nothing that goes on while he is wanted and doesn't shoot, and what
+        // they began ends.
+        let hold = stars > 0 && !joins;
+        for i in 0..CAP {
+            let b = s.bodies[i];
+            if b.here != Here::Yes || b.boards || b.told_wait || !hold && !b.held {
+                continue;
+            }
+            if hold != b.held {
+                tracing::info!("guards: guard {}: {}", i + 1, if hold { "holds fire, the police are his business" } else { "free to fight again" });
+            }
+            s.bodies[i].held = hold;
+            call(image + BLOCK_EVENTS, &[b.ped[0], b.ped[1], u64::from(hold)]);
+            if hold && foes.is_empty() && attackers.is_empty() && (b.drives_by || yes(call(image + IN_COMBAT, &[b.ped[0], b.ped[1], 0, 0]))) {
+                call(image + CLEAR_TASKS, &[b.ped[0], b.ped[1], u64::from(vehicle_of(image, b.ped).is_none()), 0]);
+                s.bodies[i].drives_by = false;
+                tracing::info!("guards: guard {} stops shooting at the police", i + 1);
+            }
         }
         let against = |i: usize| if i >= HIRED { &foes } else { &attackers };
         // The gang of a place that is his now is let be (his guards' last fight
@@ -2877,7 +2999,7 @@ unsafe fn tests(image: usize, me: [u64; 2], pos: [f32; 3], rooms: &mut Rooms, s:
                     let status = blk.get(0x12).copied().unwrap_or(0);
                     if status == 5 || status == 6 || status == 7 || now > h.since + 30_000 {
                         let entity = [u64_at(&blk, 0x28), u64_at(&blk, 0x30)];
-                        let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                        let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
                         let mut hh = h.holder;
                         unpin(hh.as_mut_ptr());
                         h.task = 0;
@@ -2925,7 +3047,7 @@ unsafe fn tests(image: usize, me: [u64; 2], pos: [f32; 3], rooms: &mut Rooms, s:
                         let r = call(image + CREATE_PED, &cells);
                         let task = r[0] as usize;
                         if task != 0 {
-                            let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                            let pin = |h: *mut u64, t: u64| crate::shoprooms::pins::hold(image, h, t);
                             pin(holder.as_mut_ptr(), task as u64);
                         }
                         task
@@ -2998,6 +3120,14 @@ unsafe fn log_line(image: usize, me: [u64; 2], pos: [f32; 3], my_car: Option<[u6
 mod tests {
     use super::*;
     use crate::shop::joaat;
+
+    #[test]
+    fn they_leave_the_police_to_him() {
+        assert!(!starts_it(0, 1, true, 5_000), "a star for speeding");
+        assert!(starts_it(5_000, 2, true, 9_000));
+        assert!(!starts_it(5_000, 2, false, 9_000), "he hides");
+        assert!(!starts_it(5_000, 2, true, 5_000 + HIS_SHOOTOUT_MS));
+    }
 
     #[test]
     fn the_hospital_is_kept_with_the_save_and_ends() {
@@ -3190,6 +3320,18 @@ mod tests {
             assert!(t.loadouts.len() == 2 && t.loadouts[0] != t.loadouts[1], "{}", t.name);
         }
         assert_eq!(TIERS.iter().filter(|t| t.friend).count(), 5);
+    }
+
+    #[test]
+    fn guns_are_put_away_when_it_is_calm() {
+        let mut b = Body::none();
+        assert!(!stows(&mut b, false, false, 1_000));
+        assert!(!stows(&mut b, true, true, 1_000) && !stows(&mut b, false, true, 5_000));
+        assert!(stows(&mut b, false, true, 9_000) && !stows(&mut b, false, true, 10_000));
+        // One who draws it each time is let be, until the next trouble.
+        assert!(stows(&mut b, false, true, 12_000) && stows(&mut b, false, true, 15_000) && stows(&mut b, false, true, 18_000));
+        assert!(!stows(&mut b, false, true, 30_000) && stows(&mut b, false, true, 33_000));
+        assert!(!stows(&mut b, true, true, 34_000) && stows(&mut b, false, true, 42_000));
     }
 
     #[test]

@@ -47,11 +47,11 @@ fn toned(t: Tone, plain: u32) -> u32 {
 }
 
 /// The first of `n` rows shown when `fit` fit and `at` is chosen.
-fn first(n: usize, fit: usize, at: usize) -> usize {
+pub(super) fn first(n: usize, fit: usize, at: usize) -> usize {
     (at + 1).saturating_sub(fit).min(n.saturating_sub(fit))
 }
 
-fn sketch(c: &mut Canvas, kind: Sketch, x: f32, y: f32, w: f32, h: f32) {
+pub(super) fn sketch(c: &mut Canvas, kind: Sketch, x: f32, y: f32, w: f32, h: f32) {
     let mut b = |x0: f32, y0: f32, x1: f32, y1: f32, rgb: u32| c.block(x + x0 * w, y + y0 * h, (x1 - x0) * w, (y1 - y0) * h, 0., rgb);
     b(0., 0., 1., 1., 0xdfe7ee);
     b(0., 0.8, 1., 1., 0xb9c4bd);

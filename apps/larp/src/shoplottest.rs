@@ -63,7 +63,7 @@
 //! 0x96853611, 0x5A3D8325 and 0x32A87BF6) and the plate's 8 bytes at the
 //! vehicle's mod component +0x508: refs\vise vehicle-paints-cosmetics [C].
 
-use super::{call, dims, mm3, place, read, script_pool, token_of, u32_at, u64_at, unplace, with_program, Rooms, RESERVE_FOR_GAME, TASK_PIN, TASK_UNPIN};
+use super::{call, dims, mm3, place, read, script_pool, token_of, u32_at, u64_at, unplace, with_program, Rooms, RESERVE_FOR_GAME};
 use crate::modaddr::Addr;
 use std::sync::Mutex;
 
@@ -126,6 +126,8 @@ const PRESETS: Addr = Addr(0x4a8_5620);
 const APPLY_PRESET: Addr = Addr(0x4a7_e950);
 const TINT: Addr = Addr(0x4a8_7500);
 const PLATE_TYPE: Addr = Addr(0x4a8_7090);
+/// The slot of a wrap or livery.
+const LIVERY: u32 = 0x805d_8f10;
 /// The title's own lookups (no side effects): a script handle to its
 /// CVehicle (FUN_140d35050), a vehicle's id (+0x9c) to its mod component
 /// (FUN_144e68150). Read only; for the plate's bytes.
@@ -336,7 +338,7 @@ unsafe fn kit_items(image: usize, v: [u64; 2]) -> (bool, Vec<u32>) {
 ///
 /// # Safety
 /// On a script thread; `v` a live vehicle.
-unsafe fn plate_bytes(image: usize, v: [u64; 2]) -> Option<[u8; 8]> {
+pub(super) unsafe fn plate_bytes(image: usize, v: [u64; 2]) -> Option<[u8; 8]> {
     let at = image + VEHICLE_OF_HANDLE;
     let comp = image + MOD_COMPONENT;
     if at < 0x1_0000 || comp < 0x1_0000 {
@@ -415,7 +417,7 @@ pub(super) unsafe fn start_vehicle(image: usize, native: usize, key: u64, at: [f
             let r = call(image + CREATE_VEHICLE, &cells);
             let task = r[0] as usize;
             if task != 0 {
-                let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                let pin = |h: *mut u64, t: u64| crate::shoprooms::pins::hold(image, h, t);
                 pin(holder.as_mut_ptr(), task as u64);
             }
             task
@@ -432,6 +434,10 @@ pub(super) unsafe fn start_vehicle(image: usize, native: usize, key: u64, at: [f
 /// # Safety
 /// As `call`; `task` pinned by `holder`, unpinned here when done.
 pub(super) unsafe fn poll(image: usize, task: usize, holder: &mut [u64; 4], since: u64, now: u64) -> Option<([u64; 2], u8)> {
+    // (Let go as a save was closed: nobody's any more.)
+    if !crate::shoprooms::pins::holds(holder) {
+        return Some(([0; 2], 0));
+    }
     let b = read(task, 0x40)?;
     let status = b.get(0x12).copied().unwrap_or(0);
     if !(status == 5 || status == 6 || status == 7 || now > since + 30_000) {
@@ -440,7 +446,7 @@ pub(super) unsafe fn poll(image: usize, task: usize, holder: &mut [u64; 4], sinc
     let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
     // SAFETY: by contract.
     unsafe {
-        let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+        let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
         unpin(holder.as_mut_ptr());
         let exists = entity[0] != 0 && call(image + DOES_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;
         Some((if exists { entity } else { [0; 2] }, status))

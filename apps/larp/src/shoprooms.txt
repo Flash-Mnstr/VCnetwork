@@ -455,6 +455,10 @@ hide prop_am_rub_litter_09d 6
 hide prop_am_rub_cardboard_06a 6
 hide prop_am_rub_cardboard_flat_01a 6
 hide prop_am_rub_trash_02c 6
+# on the couch where he sits (told by the dev322 log): a box of cans, a long thing, another
+hide 0x872030db8b2820ee 6
+hide 0x9f9a6b96d0396324 6
+hide 0x05a8182419f36cc0 6
 # bed: the trailer's own built-in bed at the east end (R10, run 512: a map building, so it cannot go on the bed list;
 # shophome.rs gives it a fixed bed spot at -2677.40 -6052.80 instead, and the Kit bed is gone, 0ed85aa). No bed prop
 # here any more; the stash spot -2679.58 -6052.32 is free again.

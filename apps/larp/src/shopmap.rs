@@ -82,6 +82,17 @@ const BATCH: usize = 6;
 // One vehicle awaiting collection: a new request replaces its icon.
 const COLLECTION: u32 = 0x504b_0003;
 
+/// His own car, when the game shows none itself (shopmine.rs).
+const HIS_CAR: u32 = 0x504b_0004;
+/// The style the game's own scripts give the car it follows as Jason's.
+const HIS_CAR_STYLE: u32 = crate::shop::joaat(b"blip_style_personal_vehicle_jason");
+
+fn his_car() -> Option<Marker> {
+    let (at, boat) = crate::shoprooms::mine::marker()?;
+    let sprite = crate::shop::joaat(if boat { b"blip_boat".as_slice() } else { b"blip_car" });
+    Some(Marker::new(Want { key: HIS_CAR, at, sprite, label: 0 }, "Your vehicle", Status::Destination))
+}
+
 /// His friends (by their slots): their markers go with them.
 const FRIEND: u32 = 0x504b_2000;
 
@@ -98,7 +109,7 @@ fn follows(key: u32) -> bool {
 }
 
 fn pickup(key: u32) -> bool {
-    key == COLLECTION || key & 0xffff_ff00 == FRIEND || follows(key)
+    key == COLLECTION || key == HIS_CAR || key & 0xffff_ff00 == FRIEND || follows(key)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,6 +184,9 @@ impl Marker {
     }
 
     fn style(&self) -> u32 {
+        if self.pin.key == HIS_CAR {
+            return HIS_CAR_STYLE;
+        }
         // The marked bay is a single explicit selection. The six possible
         // buyers shown while carrying a load are alternatives, not six goals.
         if self.status == Status::Destination && (self.pin.key == crate::shoprooms::lot::LOT || pickup(self.pin.key) || crate::shoprooms::grouper::is_marker(self.pin.key) || crate::shoprooms::flight::is_marker(self.pin.key)) {
@@ -185,7 +199,7 @@ impl Marker {
     fn visibility(&self) -> Option<u32> {
         match self.status {
             Status::Locked | Status::ForSale => Some(crate::shop::joaat(b"blip_modifier_pause_map_only")),
-            Status::Destination if self.style() == OBJECTIVE_STYLE => None,
+            Status::Destination if matches!(self.style(), OBJECTIVE_STYLE | HIS_CAR_STYLE) => None,
             // (On the minimap from any distance: that is where he is to go.)
             Status::Destination if crate::shopempire::is_buyer(self.pin.key) || crate::shopempire::is_acid_lab(self.pin.key) => None,
             Status::Owned | Status::Destination => Some(crate::shop::joaat(b"blip_modifier_short_range")),
@@ -330,6 +344,8 @@ struct State {
     checked: u64,
     wanted_at: u64,
     pickup_at: u64,
+    /// The next look for the game's own icon at the house for sale.
+    house_at: u64,
     wanted: Vec<Marker>,
 }
 
@@ -346,6 +362,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     checked: 0,
     wanted_at: 0,
     pickup_at: 0,
+    house_at: 0,
     wanted: Vec::new(),
 });
 static OFF: AtomicBool = AtomicBool::new(false);
@@ -636,6 +653,9 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             wanted.push(crate::shoprooms::trap::marker());
             wanted.extend(crate::shoprooms::grouper::markers());
             wanted.extend(crate::shoprooms::flight::markers());
+            wanted.extend(crate::shophome::icons::markers());
+            wanted.extend(crate::shoprooms::parked::markers());
+            wanted.extend(crate::shopentry::jasons::marker());
             if let Some(pin) = crate::shoprooms::lot::marked_bay() {
                 if let Some(name) = crate::shoprooms::lot::marked_name() {
                     wanted.push(Marker::new(pin, &name, Status::Destination));
@@ -644,9 +664,16 @@ unsafe fn step(image: usize, s: &mut State, now: u64) -> u64 {
             s.wanted = catalog(wanted);
             s.pickup_at = 0;
         }
+        if now >= s.house_at && s.host == Some(thread) && crate::modsave::ready() {
+            s.house_at = now + 3000;
+            crate::shopentry::jasons::one_icon(image);
+        }
         if now >= s.pickup_at && crate::modsave::ready() {
             s.pickup_at = now + 300;
             let mut pins = pickup_markers(crate::shoprooms::dock::marker().or_else(crate::shoprooms::depot::marker).or_else(crate::shopvalet::pickup_marker));
+            if pins.is_empty() {
+                pins.extend(his_car());
+            }
             pins.extend(friend_markers());
             pins.extend(crate::shoprooms::hits::marker().into_iter().chain(crate::shoprooms::alley::marker()).map(|mut m| {
                 // (`follow` is ahead of what is known here.)
@@ -951,7 +978,7 @@ mod tests {
     #[test]
     fn full_map_listings_use_the_stock_property_style_in_the_native_call() {
         let mut sites = home_markers(&[], false);
-        assert_eq!(sites.len(), 15);
+        assert_eq!(sites.len(), 24);
         sites.extend(island_marker(|_| false));
         let home_count = sites.len();
         let businesses = crate::business::BUSINESSES.len();

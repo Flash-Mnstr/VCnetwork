@@ -164,8 +164,6 @@ const SET_WEATHER_TYPE: Addr = Addr(0x3e9_20d0);
 const WEATHER_SUNNY: u64 = 0x614a_1f91;
 const THREAD_ID: Addr = Addr(0x446_8ff0);
 const SCRIPT_HASH: Addr = Addr(0x445_e0b0);
-const TASK_PIN: Addr = Addr(0x381_a110);
-const TASK_UNPIN: Addr = Addr(0x205_d410);
 /// MurmurHash3 of "System.Threading.Tasks.Task`1<RSGS.Core.Vehicle>"
 /// (scripthook-vi's NativeDB names the type [C]; phone-mod\tools\mm3.py).
 const VEHICLE_TASK: u64 = 0xb160_382e_3f59_ff92;
@@ -1070,7 +1068,7 @@ unsafe fn vehicles(image: usize, me: [u64; 2], p: &mut Photos, now: u64, native:
                     let r = call(image + CREATE_VEHICLE, &cells);
                     let task = r[0] as usize;
                     if task != 0 {
-                        let pin: extern "win64" fn(*mut u64, u64) = std::mem::transmute(image + TASK_PIN);
+                        let pin = |h: *mut u64, t: u64| crate::shoprooms::pins::hold(image, h, t);
                         pin(holder.as_mut_ptr(), task as u64);
                     }
                     task
@@ -1193,7 +1191,7 @@ unsafe fn vehicles(image: usize, me: [u64; 2], p: &mut Photos, now: u64, native:
                     return;
                 }
                 let entity = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
                 unpin(holder.as_mut_ptr());
                 let car = p.cars[item].clone();
                 let exists = entity[0] != 0 && call(image + DOES_ENTITY_EXIST, &[entity[0], entity[1]])[0] & 0xff != 0;

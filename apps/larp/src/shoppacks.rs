@@ -42,9 +42,11 @@ enum Class {
 
 fn class_of(home: u32) -> Class {
     match home {
-        0x3bbf_01dd | 0x16aa_abe0 | 0x85e7_36e9 | crate::shopentry::MOTOR_LODGE | crate::shopentry::CUBA_UPSTAIRS => Class::Budget,
+        0x3bbf_01dd | 0x16aa_abe0 | 0x85e7_36e9 | crate::shopentry::MOTOR_LODGE | crate::shopentry::CUBA_UPSTAIRS
+        | crate::shopentry::SOUTH_KEYS_TRAILER | crate::shopentry::NORTH_TRAILER | crate::shopentry::NORTHWEST_TRAILER => Class::Budget,
         0x2bfc_1c7d | 0x242f_09fb | 0x398a_64a7 | crate::shopentry::VICE_SEVEN_CONDO
         | crate::shopentry::BELVILLE | crate::shopentry::EAST_GRACE => Class::Mid,
+        k if crate::shopentry::map_home(k) => Class::Mid,
         0xcb30_8c9e | crate::shopentry::STAR_POINT => Class::Upper,
         _ => Class::Luxury,
     }
@@ -452,7 +454,7 @@ mod tests {
                 let bit = crate::shoprooms::FIXTURE_GROUPS.iter().position(|g| g == group).unwrap();
                 let id = key(i, bit as u8);
                 // Pegassi supplies treadmills and weights with its shell.
-                let offered = if w.key == 0x01c6_75fb { *group == "workout:bench" } else { n < count };
+                let offered = !crate::shopentry::map_home(w.key) && if w.key == 0x01c6_75fb { *group == "workout:bench" } else { n < count };
                 assert_eq!(menu.iter().filter(|row| row.key == id).count(), usize::from(offered), "{} {group}", w.name);
                 assert_eq!(parts(id).is_some(), offered, "{} {group}", w.name);
             }

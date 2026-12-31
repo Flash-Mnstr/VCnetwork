@@ -52,6 +52,7 @@ static SEEN: Mutex<Seen> = Mutex::new(Seen { save: u64::MAX, since: 0, text: Str
 pub(crate) fn shut(key: u32) -> bool {
     key == KEYS_TRAILER && !OPEN.load(Ordering::Relaxed) || key == PENTHOUSE && !tower_here()
         || key == HOTEL && !crate::shopestate::hotel::offered()
+        || key == super::jasons::KEY && !super::jasons::for_sale_here()
 }
 
 /// The Pegassi tower is in this mod only beside The World Is Yours, which has
@@ -72,7 +73,7 @@ pub(crate) fn tower_here() -> bool {
 
 /// The app's rows to leave out for now.
 pub(crate) fn hidden() -> Vec<u32> {
-    [KEYS_TRAILER, PENTHOUSE, HOTEL].into_iter().filter(|&k| shut(k)).collect()
+    [KEYS_TRAILER, PENTHOUSE, HOTEL, super::jasons::KEY].into_iter().filter(|&k| shut(k)).collect()
 }
 
 /// `he_died`: any sign of it. `earlier`: anything read of the missions before.
@@ -181,7 +182,9 @@ mod tests {
         for w in super::super::WAYS.iter().filter(|w| w.key != KEYS_TRAILER) {
             assert!(!shut(w.key), "{}", w.name);
         }
-        assert_eq!(hidden(), if shut(KEYS_TRAILER) { vec![KEYS_TRAILER] } else { vec![] });
+        // (And Jason's house, in every save but a new game of The World Is Yours.)
+        assert_eq!(hidden(), [KEYS_TRAILER, super::super::jasons::KEY].into_iter().filter(|k| shut(*k)).collect::<Vec<_>>());
+        assert!(hidden().contains(&super::super::jasons::KEY));
     }
 
     #[test]

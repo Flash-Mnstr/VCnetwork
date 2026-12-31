@@ -208,6 +208,37 @@ pub(super) fn open(a: &mut App) {
     docklist::watch(true);
 }
 
+/// One of them as another page lists it.
+pub(super) struct Brief {
+    pub(super) name: String,
+    pub(super) place: String,
+    pub(super) about: &'static str,
+    pub(super) spec: u32,
+    pub(super) held: bool,
+}
+
+pub(super) fn briefs() -> Vec<Brief> {
+    list().unwrap_or_default().iter().filter(|v| v.id != Id::Tank).map(|v| Brief { name: v.name.clone(), place: v.place.clone(), about: about(v), spec: v.spec, held: v.way == Way::Impound }).collect()
+}
+
+/// The page of the one at `i` of [`briefs`].
+pub(super) fn open_at(a: &mut App, i: usize) {
+    open(a);
+    let all = list().unwrap_or_default();
+    a.garage.pick = all.iter().filter(|v| v.id != Id::Tank).nth(i).map(|v| v.id);
+    (a.garage.kind, a.garage.at) = (Some(Kind::All), i);
+}
+
+pub(super) fn watch() {
+    selllist::watch(true);
+    docklist::watch(true);
+}
+
+pub(super) fn unwatch() {
+    selllist::watch(false);
+    docklist::watch(false);
+}
+
 impl Browser {
     fn input(&mut self, list: &[Vehicle], act: u32) -> Option<Press> {
         const MOVES: u32 = UP | DOWN | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE;

@@ -59,6 +59,19 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State { next: None, search: None, live: None, jumped: None, owed: Vec::new() });
 static FOUND: Mutex<Vec<(u32, usize)>> = Mutex::new(Vec::new());
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// His times are wanted away from home too (shopdrunk.rs, while he is drunk).
+static WATCHED: AtomicBool = AtomicBool::new(false);
+pub(crate) fn watch(on: bool) {
+    WATCHED.store(on, Ordering::Relaxed);
+}
+
+/// When he last slept and last ate, by the title's record; none while it isn't
+/// found.
+pub(crate) fn times() -> Option<(u32, u32)> {
+    let (who, place, then) = STATE.lock().unwrap_or_else(|e| e.into_inner()).live?;
+    let w = words(&raw(place, RECORD));
+    right(&w, who, then).then(|| (w[SLEPT], w[ATE]))
+}
 
 fn words(b: &[u8]) -> Vec<u32> {
     b.chunks_exact(4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]])).collect()
@@ -171,6 +184,7 @@ fn put(who: u32, did: Did, at: usize, then: i64, now: i64) -> bool {
 pub(crate) unsafe fn slept(image: usize) {
     // SAFETY: by contract.
     unsafe { did(image, SLEEP) };
+    crate::shopdrunk::sober_up();
 }
 
 /// He ate in one of the mod's homes; the clock is on already.
@@ -180,6 +194,7 @@ pub(crate) unsafe fn slept(image: usize) {
 pub(crate) unsafe fn ate(image: usize) {
     // SAFETY: by contract.
     unsafe { did(image, MEAL) };
+    crate::shopdrunk::sober_up();
 }
 
 /// He did this; the clock is on already.
@@ -218,7 +233,7 @@ pub(crate) unsafe fn tick(image: usize) {
         return;
     }
     s.next = Some(at + Duration::from_millis(500));
-    if !crate::modsave::ready() || (s.owed.is_empty() && crate::shopentry::inside_home().is_none()) {
+    if !crate::modsave::ready() || (s.owed.is_empty() && crate::shopentry::inside_home().is_none() && !WATCHED.load(Ordering::Relaxed)) {
         return;
     }
     // SAFETY: by contract.
@@ -246,7 +261,7 @@ pub(crate) unsafe fn tick(image: usize) {
     }
     if let Some((_, place, _)) = s.live {
         s.owed.retain(|o| o.0 != who || !put(who, o.1, place, now, now));
-    } else if !s.search.is_some_and(|t| at - t < Duration::from_secs(20)) && !BUSY.swap(true, Ordering::AcqRel) {
+    } else if !s.search.is_some_and(|t| at - t < Duration::from_secs(if s.owed.is_empty() && WATCHED.load(Ordering::Relaxed) { 180 } else { 20 })) && !BUSY.swap(true, Ordering::AcqRel) {
         s.search = Some(at);
         let started = std::thread::Builder::new().name("rested".into()).spawn(|| {
             sweep();

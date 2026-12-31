@@ -81,7 +81,7 @@ fn photo(at: usize, w: u32, h: u32) -> Option<Arc<super::super::png::Image>> {
     Some(new)
 }
 
-fn picture(c: &mut Canvas, at: usize, x: f32, y: f32, w: f32, h: f32) {
+pub(super) fn picture(c: &mut Canvas, at: usize, x: f32, y: f32, w: f32, h: f32) {
     let (x0, y0, x1, y1) = (c.px(x), c.px(y), c.px(x + w), c.px(y + h));
     match photo(at, (x1 - x0).max(1) as u32, (y1 - y0).max(1) as u32) {
         Some(img) => c.paint_photo(&img, x0, y0, x1, y1, 0.),

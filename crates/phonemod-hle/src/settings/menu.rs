@@ -127,12 +127,17 @@ impl PhoneReads {
 
 static PHONE_KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The phone is in his hand (not the computer).
+pub(crate) fn phone_out() -> bool {
+    shop::screen() != shop::Screen::Away && !shop::desk::is_open()
+}
+
 pub(crate) fn phone_owns_keys() -> bool {
     // A hosted launch can precede the next pad read. Isolate the raw
     // keyboard copy as soon as the script opens the claimed phone page.
     let captured = PHONE_KEYS.load(std::sync::atomic::Ordering::Acquire)
         || (shop::vise_managed() && shop::phone_page_open());
-    captured && !shop::vise_blocked() && matches!(shop::screen(), shop::Screen::Home | MY_VEHICLES)
+    captured && !shop::vise_blocked() && (shop::desk::is_open() || matches!(shop::screen(), shop::Screen::Home | MY_VEHICLES))
 }
 
 // The vehicle list can also be built in the background. Only its actual
@@ -309,7 +314,12 @@ pub fn input(buttons: u32, anything: bool, stamp: u64, [x, y]: [f32; 2]) -> Shar
     let mut m = menu();
     let screen = shop::screen();
     let home = screen == shop::Screen::Home;
-    let phone = home || screen == MY_VEHICLES;
+    // (A computer has the pad as the phone's own page has it.)
+    let desk = shop::desk::is_open();
+    let phone = home || screen == MY_VEHICLES || desk;
+    if desk {
+        overlay::start();
+    }
     // Give the peer even historical reads and the first Back/Y press.
     // No app, fallback panel, valet or chooser may consume that sample.
     if screen != shop::Screen::Away && shop::vise_blocked() {
@@ -320,7 +330,7 @@ pub fn input(buttons: u32, anything: bool, stamp: u64, [x, y]: [f32; 2]) -> Shar
         return share;
     }
     let mut held = buttons;
-    if home && phoneapp::is_open() {
+    if (home || desk) && phoneapp::is_open() {
         if buttons & DIRECTIONS == 0 {
             held |= phone_stick([x, y], m.held);
         }

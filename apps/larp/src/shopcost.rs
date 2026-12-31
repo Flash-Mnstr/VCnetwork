@@ -55,15 +55,20 @@ struct Beats {
     /// Frames that came late but were no hang, and the longest of them.
     late: u32,
     latest: Duration,
+    /// Runs of the mod's own that took `OURS` or more, and the longest.
+    held: u32,
+    longest: Duration,
 }
 
-static BEATS: Mutex<Beats> = Mutex::new(Beats { ended: None, count: 0, worst: Duration::ZERO, told: None, late: 0, latest: Duration::ZERO });
+static BEATS: Mutex<Beats> = Mutex::new(Beats { ended: None, count: 0, worst: Duration::ZERO, told: None, late: 0, latest: Duration::ZERO, held: 0, longest: Duration::ZERO });
 const HANG: Duration = Duration::from_millis(80);
 /// A frame this late is seen as a small stutter at 40 a second.
 const LATE: Duration = Duration::from_millis(38);
 /// Longer than this is a pause or a load, no hang.
 const PAUSED: Duration = Duration::from_secs(4);
 const OURS: Duration = Duration::from_millis(15);
+/// So long is told at once; the shorter ones once a minute, as a number.
+const OURS_TOLD: Duration = Duration::from_millis(40);
 
 fn hung(gap: Duration) -> bool {
     gap >= HANG && gap < PAUSED
@@ -100,8 +105,12 @@ impl Drop for Beat {
         let (now, took) = (Instant::now(), self.0.elapsed());
         if let Ok(mut b) = BEATS.try_lock() {
             b.ended = Some(now);
+            if took >= OURS {
+                b.held += 1;
+                b.longest = b.longest.max(took);
+            }
         }
-        if took >= OURS {
+        if took >= OURS_TOLD {
             tracing::info!("cost: the mod's scripts held the game up for {} ms", took.as_millis());
         }
     }
@@ -162,10 +171,13 @@ pub(crate) fn report() {
     if let Some(since) = since {
         tracing::info!("cost: {}", line(&parts, since.elapsed()));
     }
-    let (count, worst, late, latest) = {
+    let (count, worst, late, latest, held, longest) = {
         let mut b = BEATS.lock().unwrap_or_else(|e| e.into_inner());
-        (std::mem::take(&mut b.count), std::mem::take(&mut b.worst), std::mem::take(&mut b.late), std::mem::take(&mut b.latest))
+        (std::mem::take(&mut b.count), std::mem::take(&mut b.worst), std::mem::take(&mut b.late), std::mem::take(&mut b.latest), std::mem::take(&mut b.held), std::mem::take(&mut b.longest))
     };
+    if held > 0 {
+        tracing::info!("cost: the mod's scripts held the game up {held} times for {} ms or more, the longest {} ms", OURS.as_millis(), longest.as_millis());
+    }
     if late > 0 {
         tracing::info!("cost: {late} late frames of the game's own (38 to 80 ms between two runs of the mod), the longest {} ms", latest.as_millis());
     }

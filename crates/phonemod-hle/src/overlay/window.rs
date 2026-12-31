@@ -13,7 +13,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GetClientRect, GetWindowThreadProcessId, IsWindowVisible,
-    GWLP_HWNDPARENT, MSG, PM_REMOVE, PeekMessageW, PostMessageW, RegisterClassW, SW_HIDE, SetWindowLongPtrW, SW_SHOWNOACTIVATE, ShowWindow, TranslateMessage, ULW_ALPHA,
+    GWLP_HWNDPARENT, GetWindowLongPtrW, MSG, PM_REMOVE, PeekMessageW, PostMessageW, RegisterClassW, SW_HIDE, SetWindowLongPtrW, SW_SHOWNOACTIVATE, ShowWindow, TranslateMessage, ULW_ALPHA,
     UpdateLayeredWindow, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     WS_POPUP,
 };
@@ -30,14 +30,14 @@ pub(crate) fn start() {
     let _ = std::thread::Builder::new().name("phonemod overlay".into()).spawn(window_thread);
 }
 
-fn wide(s: &str) -> Vec<u16> {
+pub(super) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
 /// The game's window, once found (the panel is owned by it).
 static GAME: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     const WM_CLOSE: u32 = 0x0010;
     const WM_SYSCOMMAND: u32 = 0x0112;
     const SC_CLOSE: usize = 0xF060;
@@ -59,6 +59,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
 /// The largest visible top-level window of this process other than `ours`:
 /// the game's. Its client area on the screen.
 fn game_rect(ours: HWND) -> Option<RECT> {
+    game_window(ours).map(|g| g.1)
+}
+
+/// The same, with the window itself.
+pub(super) fn game_window(ours: HWND) -> Option<(HWND, RECT)> {
     struct Find {
         ours: HWND,
         best: Option<(i64, HWND)>,
@@ -87,7 +92,10 @@ fn game_rect(ours: HWND) -> Option<RECT> {
     let (_, hwnd) = f.best?;
     // Owned by the game's window: never taken for the process's main window
     // (an owned window is not), and kept above the game.
-    if GAME.swap(hwnd as usize, Ordering::Relaxed) != hwnd as usize {
+    // (Each window of ours asks its own: there are two.)
+    GAME.store(hwnd as usize, Ordering::Relaxed);
+    // SAFETY: reading our own window's owner.
+    if unsafe { GetWindowLongPtrW(ours, GWLP_HWNDPARENT) } != hwnd as isize {
         // SAFETY: setting our own window's owner.
         unsafe { SetWindowLongPtrW(ours, GWLP_HWNDPARENT, hwnd as isize) };
     }
@@ -98,7 +106,7 @@ fn game_rect(ours: HWND) -> Option<RECT> {
         GetClientRect(hwnd, &mut r);
         ClientToScreen(hwnd, &mut p);
     }
-    Some(RECT { left: p.x, top: p.y, right: p.x + r.right, bottom: p.y + r.bottom })
+    Some((hwnd, RECT { left: p.x, top: p.y, right: p.x + r.right, bottom: p.y + r.bottom }))
 }
 
 fn color(tone: Tone) -> u32 {
@@ -217,6 +225,8 @@ fn window_thread() {
     let mut ticks = 0u32;
     let mut last_page = None;
     let mut lines_for = 0;
+    // Where the computer's screen was put last.
+    let mut desk_at = [0i32; 4];
     loop {
         let mut msg: MSG = unsafe { std::mem::zeroed() };
         // SAFETY: our thread's message queue.
@@ -228,6 +238,9 @@ fn window_thread() {
         }
         let generation = GENERATION.load(Ordering::Acquire);
         let frame = larp_gpu::phonescreen::window_frame(std::env::var_os("PHONEMOD_WINDOW").is_some());
+        // (A computer nobody keeps any more is not over the game.)
+        let frame = frame.filter(|f| !f.wide || crate::settings::shop::desk::is_open());
+        let pause = if frame.as_ref().is_some_and(|f| f.wide) { 8 } else { 30 };
         let page_id = frame.as_ref().map(|f| f.number);
         let changed = page_id != last_page;
         last_page = page_id;
@@ -235,7 +248,30 @@ fn window_thread() {
         // Redraw on a change, and follow the game's window every half second.
         if changed || generation != drawn || (shown && ticks % 16 == 0) {
             if let Some(frame) = frame {
-                if let Some(game) = game_rect(hwnd) {
+                if let (true, Some(game)) = (frame.wide, game_rect(hwnd)) {
+                    let (gw, gh) = ((game.right - game.left).max(2), (game.bottom - game.top).max(2));
+                    // As large as fits, 16 to 9.
+                    let (w, h) = if gw * 9 > gh * 16 { (gh * 16 / 9, gh) } else { (gw, gw * 9 / 16) };
+                    let at = [game.left + (gw - w) / 2, game.top + (gh - h) / 2, w, h];
+                    if changed || desk_at != at {
+                        let begun = std::time::Instant::now();
+                        let px = fitted(&frame.rgba, w, h);
+                        let scaled = begun.elapsed().as_millis();
+                        present(hwnd, at[0], at[1], w, h, &px);
+                        if desk_at != at {
+                            tracing::info!("overlay: the computer's screen, {w}x{h}: page drawn in {} ms, made to fit in {scaled}, shown in {}", larp_gpu::phonescreen::slowest(), begun.elapsed().as_millis() - scaled);
+                        }
+                        desk_at = at;
+                        last = None;
+                    }
+                    if !shown {
+                        // SAFETY: our window.
+                        unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+                        shown = true;
+                    }
+                    drawn = generation;
+                } else if let (false, Some(game)) = (frame.wide, game_rect(hwnd)) {
+                    desk_at = [0; 4];
                     let h = ((game.bottom - game.top - 32).min(1024) & !1).max(2);
                     let w = h / 2;
                     if changed || last.as_ref().is_none_or(|r| r.1 != h) {
@@ -262,9 +298,10 @@ fn window_thread() {
                     }
                     drawn = generation;
                 } else { last_page = None; }
-                std::thread::sleep(Duration::from_millis(30));
+                std::thread::sleep(Duration::from_millis(pause));
                 continue;
             }
+            desk_at = [0; 4];
             let mut panel = WANT.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if matches!(panel, Some(Content::Alert(..))) && crate::settings::shop::weather::alert().is_none() {
                 // Its time is over: whatever else there is to show.
@@ -309,7 +346,7 @@ fn window_thread() {
                     }
                     if let (Some((w, h, px)), Some(game)) = (&last, game) {
                         let (x, y) = if alert {
-                            ((game.left + game.right - w) / 2, game.top + high / 22)
+                            ((game.right - w - high / 22).max(game.left), game.top + high / 11)
                         } else if line.is_some() {
                             // Bottom right, where the game keeps its button hints.
                             let margin = high / 22;
@@ -332,7 +369,38 @@ fn window_thread() {
     }
 }
 
-fn present(hwnd: HWND, x: i32, y: i32, w: i32, h: i32, px: &[u32]) {
+/// The computer's picture (1920 x 1080) at another size, smoothly.
+fn fitted(rgba: &[[u8; 4]], w: i32, h: i32) -> Vec<u32> {
+    let (fw, fh) = larp_gpu::phonescreen::WIDE;
+    let (fw, fh) = (fw as usize, fh as usize);
+    let opaque = |p: [u8; 4]| u32::from_le_bytes([p[2], p[1], p[0], 255]);
+    if (w as usize, h as usize) == (fw, fh) {
+        return rgba.iter().map(|&p| opaque(p)).collect();
+    }
+    // Between which two, and how far to the second (0..256).
+    let between = |n: i32, from: usize| -> Vec<(usize, usize, u32)> {
+        (0..n).map(|i| {
+            let t = ((i as f32 + 0.5) * from as f32 / n as f32 - 0.5).clamp(0.0, from as f32 - 1.0);
+            (t as usize, (t as usize + 1).min(from - 1), (t.fract() * 256.0) as u32)
+        }).collect()
+    };
+    let (across, down) = (between(w, fw), between(h, fh));
+    let mut out = Vec::with_capacity((w * h) as usize);
+    for &(y0, y1, fy) in &down {
+        let (a, b) = (&rgba[y0 * fw..(y0 + 1) * fw], &rgba[y1 * fw..(y1 + 1) * fw]);
+        for &(x0, x1, fx) in &across {
+            let mix = |k: usize| {
+                let top = u32::from(a[x0][k]) * (256 - fx) + u32::from(a[x1][k]) * fx;
+                let foot = u32::from(b[x0][k]) * (256 - fx) + u32::from(b[x1][k]) * fx;
+                ((top * (256 - fy) + foot * fy) >> 16) as u8
+            };
+            out.push(opaque([mix(0), mix(1), mix(2), 255]));
+        }
+    }
+    out
+}
+
+pub(super) fn present(hwnd: HWND, x: i32, y: i32, w: i32, h: i32, px: &[u32]) {
     // SAFETY: GDI objects of our own, freed here; the window is ours.
     unsafe {
         let screen = GetDC(std::ptr::null_mut());

@@ -547,7 +547,7 @@ pub(in crate::shoprooms) unsafe fn fill(image: usize, v: [u64; 2]) {
 ///
 /// # Safety
 /// As `call`; `v` live.
-pub(super) unsafe fn fuel_now(image: usize, v: [u64; 2]) -> f32 {
+pub(crate) unsafe fn fuel_now(image: usize, v: [u64; 2]) -> f32 {
     let (mut cap, mut lvl) = (0u64, 0u64);
     // SAFETY: by contract; the native writes one value into each slot.
     unsafe { call(image + PETROL, &[v[0], v[1], &mut cap as *mut u64 as u64, &mut lvl as *mut u64 as u64]) };

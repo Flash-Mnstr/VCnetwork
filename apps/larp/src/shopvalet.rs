@@ -35,6 +35,11 @@ pub(crate) fn vehicle_model(key: u32) -> Option<u64> {
     VEHICLES.iter().find(|v| v.0 == key).map(|v| v.1)
 }
 
+/// The same, for the ones VC Network does not deal in too.
+pub(crate) fn any_model(key: u32) -> Option<u64> {
+    vehicle_model(key).or_else(|| OTHERS.iter().find(|v| v.0 == key).map(|v| v.1))
+}
+
 /// The vehicles VC Network does not deal in, which the story may give him:
 /// item, full model key, name, group (names and kinds: VISE's asset list, MIT, letilav0).
 static OTHERS: LazyLock<Vec<(u32, u64, &'static str, &'static str)>> = LazyLock::new(|| {
@@ -44,6 +49,24 @@ static OTHERS: LazyLock<Vec<(u32, u64, &'static str, &'static str)>> = LazyLock:
         Some((item, crate::shoprooms::mm3(w.next()?), w.next()?.trim(), w.next()?.trim()))
     }).collect()
 });
+
+/// The models sold since dev324, with the names they had as OTHERS. The story
+/// keeps some of them in his storage (a Dominator Buggy, a Stanier '55), so
+/// one of these is his only if the game counts it or VC Network sold it.
+static LATER: LazyLock<Vec<(u32, &'static str)>> = LazyLock::new(|| {
+    include_str!("vehicleslater.tsv").lines().filter_map(|line| {
+        let mut w = line.split('\t');
+        Some((u32::from_str_radix(w.next()?.trim_start_matches("0x"), 16).ok()?, w.nth(1)?.trim()))
+    }).collect()
+});
+
+pub(crate) fn story_model(key: u32) -> bool {
+    story_name(key).is_some()
+}
+
+pub(crate) fn story_name(key: u32) -> Option<&'static str> {
+    LATER.iter().find(|v| v.0 == key).map(|v| v.1)
+}
 
 pub(crate) fn other_name(key: u32) -> Option<&'static str> {
     OTHERS.iter().find(|v| v.0 == key).map(|v| v.2)
@@ -207,7 +230,7 @@ pub(crate) unsafe fn tick(image: usize, original: usize) {
     let Ok(mut request) = REQUEST.try_lock() else { return };
     let Some((key, generation)) = request.take() else { return };
     drop(request);
-    let Some(model) = vehicle_model(key).or_else(|| OTHERS.iter().find(|v| v.0 == key).map(|v| v.1)).map(|m| m as u32) else { return };
+    let Some(model) = any_model(key).map(|m| m as u32) else { return };
     if !crate::modsave::ready() || generation != crate::modsave::generation() || image == 0 || original == 0 {
         return;
     }
@@ -246,7 +269,7 @@ mod tests {
 
     #[test]
     fn the_other_names_are_no_vehicle_of_the_catalogue() {
-        assert!(OTHERS.len() > 80 && OTHERS.iter().all(|v| vehicle_model(v.0).is_none() && !v.2.is_empty()));
+        assert!(OTHERS.len() > 40 && OTHERS.iter().all(|v| vehicle_model(v.0).is_none() && !v.2.is_empty()));
         assert!(OTHERS.iter().enumerate().all(|(i, v)| OTHERS[..i].iter().all(|w| w.0 != v.0)));
     }
 

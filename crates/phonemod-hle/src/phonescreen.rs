@@ -359,7 +359,7 @@ unsafe fn copy_page(list: *mut core::ffi::c_void, texture: &ID3D12Resource, layo
         // (An app that moves gives many pictures a second: one line of them.)
         static SAID: Mutex<Option<std::time::Instant>> = Mutex::new(None);
         let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-        if said.is_none_or(|t| t.elapsed().as_millis() >= 1000) || frame.icon {
+        if said.is_none_or(|t| t.elapsed().as_secs() >= 30) {
             *said = Some(std::time::Instant::now());
             tracing::info!("phone screen: upload {generation}, icon {}, regions {}, recorded copies so far {}", frame.icon, frame.regions.len(), copies());
         }

@@ -50,7 +50,7 @@ struct State {
 
 static UI: Mutex<State> = Mutex::new(State { found: Vec::new(), look_at: 0, sale: None });
 
-fn name(key: u32) -> String {
+pub(crate) fn name(key: u32) -> String {
     menu::catalog().iter().find(|e| e.key == key).map_or_else(|| crate::shopvalet::other_name(key).unwrap_or("Vehicle").into(), menu::shown)
 }
 
@@ -147,6 +147,7 @@ pub(super) unsafe fn tick(image: usize, original: usize, now: u64) -> bool {
         s.look_at = 0;
         s.found.clear();
         drop(s);
+        crate::shoprooms::mine::sale_over(result.is_ok());
         match result {
             Ok(()) => {
                 crate::shopbank::put(price.into(), &format!("Sold: {}", name(spec)));

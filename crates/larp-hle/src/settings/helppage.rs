@@ -16,7 +16,7 @@ pub(super) struct Browser {
 /// Name (empty: the topic's), the steps, good to know.
 type Part = (&'static str, &'static [&'static str], &'static str);
 
-const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
+const TOPICS: [(AppIcon, &str, &str, &[Part]); 12] = [
     (AppIcon::Help, "Start here", "The basics", &[("", &[
         "You pay for things here from your bank, the Bank of Hialeah.",
         "Open Bank and use Deposit to put money in it.",
@@ -70,7 +70,6 @@ const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
         "Buy a home. It shows on your map.",
         "Hold Y at the door to go in.",
         "Hold Y at your bed to sleep and save.",
-        "Make it your main home to keep a cash stash there.",
     ], "Most homes don't come with a garage. Garages and Southpoint Airfield are sold here too.")]),
     (AppIcon::Business, "Businesses", "Money every day", &[("", &[
         "Open ZitBuySell and buy a business.",
@@ -180,6 +179,12 @@ const TOPICS: [(AppIcon, &str, &str, &[Part]); 11] = [
         "Deposit moves money in from BuckMe.",
         "Move all or Move some sends it to BuckMe.",
     ], "The casino uses your cash, not this bank.")]),
+    (AppIcon::Settings, "Settings", "Change how the mod plays", &[("", &[
+        "Open Settings and pick a page, like Police.",
+        "Pick a setting. What it does is written under it.",
+        "Press left or right to change it.",
+        "Press A to put a number back to default.",
+    ], "A pink dot means you changed it. LB and RB go to the next page.")]),
     (AppIcon::Casino, "Casino", "Slots, roulette, blackjack, horses", &[("", &[
         "Go to the Cashier and buy chips with your cash.",
         "Pick a game and bet.",

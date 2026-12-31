@@ -123,6 +123,11 @@ pub(crate) fn ready() -> bool {
     READY.load(Ordering::Acquire)
 }
 
+/// The title's date as last read; 0 not yet.
+pub(crate) fn clock() -> i64 {
+    CLOCK.load(Ordering::Relaxed)
+}
+
 /// Starts the store (with the shop): the title's commits are watched. Once.
 pub(crate) fn install() {
     xgamesave::on_write(saved);
@@ -172,6 +177,7 @@ fn owners_lines() -> Vec<String> {
     lines.extend(crate::shopestate::hotel::save_lines());
     lines.extend(crate::shopweather::save_lines());
     lines.extend(crate::shopclock::save_lines());
+    lines.extend(crate::shoprooms::spawn::save_lines());
     lines
 }
 
@@ -346,6 +352,12 @@ fn parse(text: &str) -> Parsed {
 fn later_than(p: &Parsed, clock: i64) -> bool {
     let paid = tagged(&p.lines, "b").filter_map(|w| w.get(2)?.parse::<i64>().ok()).max();
     clock > 0 && p.clock.or(paid).is_some_and(|written| written > clock.saturating_add(DAY) || written > 0 && written < clock - 3650 * DAY)
+}
+
+/// The lines of a save's file as they stand, before the save is taken over
+/// (shopspawn.rs asks while the world is still being made).
+pub(crate) fn lines_of(seen: &SaveSeen) -> Vec<String> {
+    std::fs::read_to_string(file_of(seen)).map(|t| parse(&t).lines).unwrap_or_default()
 }
 
 /// `later_than` for the file of a save.
@@ -554,6 +566,7 @@ unsafe fn apply(seen: Option<SaveSeen>, image: usize, inventory: u32) {
     crate::shopsale::restore(if valid { &lines } else { &[] });
     crate::shopshillow::restore(if valid { &lines } else { &[] });
     crate::shopbank::restore(if valid { &lines } else { &[] });
+    crate::shoprooms::spawn::restore(if valid { &lines } else { &[] });
     // The trooper car of 1.1 beta is gone: its price back, once (the line is
     // not written again).
     if valid && had_trooper(&lines) {
@@ -876,6 +889,20 @@ pub(crate) fn field<T: std::str::FromStr>(words: &[&str], name: &str) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The state file The World Is Yours (1.0.7, rules.rs `start_state`) writes
+    /// for its ready save, word for word.
+    #[test]
+    fn the_other_mods_new_game_is_read() {
+        with_slots(|dll, _| {
+            std::fs::create_dir_all(&dll.mod_dir).unwrap();
+            std::fs::write(file_of(dll), "larp-mod-state 3\ncontainer SARC0015 version 1\nfrom -\ncash -\nh 3bbf01dd\ntrailer seen\ntwiy start\nslept 3bbf01dd -2679.320 -6052.010 4.090 1.344 then 0\n").unwrap();
+            for cash in [None, Some(20_000)] {
+                assert_eq!(read_state(dll, cash, None).unwrap().lines, ["h 3bbf01dd", "trailer seen", "twiy start", "slept 3bbf01dd -2679.320 -6052.010 4.090 1.344 then 0"]);
+            }
+            assert!(!of_another_game(dll, 7_700_000));
+        });
+    }
 
     fn with_slots(test: impl FnOnce(&SaveSeen, &SaveSeen)) {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();

@@ -11,6 +11,42 @@ pub type Card = u8;
 const DECKS: usize = 6;
 const CUT: usize = DECKS * 52 / 4;
 const MOST_HANDS: usize = 4;
+/// The side bets, settled by the first cards: Pair and 21+3.
+pub const SIDES: usize = 2;
+
+pub fn side_name(i: usize) -> &'static str {
+    ["Pair", "21+3"][i.min(1)]
+}
+
+/// How many times the bet a pair of his first two cards pays: the same card
+/// 25, the same colour 12, any other 6; none 0.
+pub fn pair(a: Card, b: Card) -> i64 {
+    match (a % 13 == b % 13, a / 13 == b / 13, (a / 13) % 2 == (b / 13) % 2) {
+        (false, ..) => 0,
+        (_, true, _) => 25,
+        (.., true) => 12,
+        _ => 6,
+    }
+}
+
+/// His first two and the dealer's open card as three of poker: three of a
+/// kind in one suit 100, a straight flush 40, three of a kind 30, a straight
+/// 10, a flush 5; else 0.
+pub fn three(cards: [Card; 3]) -> i64 {
+    let mut r = cards.map(|c| c % 13);
+    r.sort_unstable();
+    let flush = cards.iter().all(|c| c / 13 == cards[0] / 13);
+    let same = r[0] == r[2];
+    let straight = (r[0] + 1 == r[1] && r[1] + 1 == r[2]) || r == [0, 11, 12];
+    match (same, straight, flush) {
+        (true, _, true) => 100,
+        (_, true, true) => 40,
+        (true, ..) => 30,
+        (_, true, _) => 10,
+        (.., true) => 5,
+        _ => 0,
+    }
+}
 
 /// The best total of a hand, and whether an ace counts 11 in it.
 pub fn total(cards: &[Card]) -> (u32, bool) {
@@ -56,6 +92,8 @@ pub enum Event {
     /// This hand's second card starts a new hand at the end.
     Split(usize),
     Doubled(usize),
+    /// A side bet is settled: how many times it pays, 0 lost.
+    Side(usize, i64),
     /// The hand being played now.
     Now(usize),
     Over,
@@ -78,12 +116,29 @@ pub struct Table {
     pub over: bool,
     /// All that comes back at the end, the bets in it.
     pub back: i64,
+    /// The side bets of this round, and how many times each pays.
+    pub side: [i64; SIDES],
+    pays: [i64; SIDES],
     pub events: Vec<Event>,
 }
 
 impl Table {
     pub fn new() -> Table {
-        Table { shoe: Vec::new(), hands: Vec::new(), dealer: Vec::new(), at: 0, over: true, back: 0, events: Vec::new() }
+        Table { shoe: Vec::new(), hands: Vec::new(), dealer: Vec::new(), at: 0, over: true, back: 0, side: [0; SIDES], pays: [0; SIDES], events: Vec::new() }
+    }
+
+    /// What comes back of a side bet, the bet in it.
+    pub fn side_back(&self, i: usize) -> i64 {
+        if self.pays[i] > 0 { self.side[i] * (self.pays[i] + 1) } else { 0 }
+    }
+
+    /// A table with these cards next, in order.
+    #[cfg(test)]
+    pub fn stacked(cards: &[Card]) -> Table {
+        let mut t = Table::new();
+        t.shoe = vec![9; 200];
+        t.shoe.extend(cards.iter().rev());
+        t
     }
 
     fn draw(&mut self) -> Card {
@@ -96,7 +151,7 @@ impl Table {
         self.events.push(Event::Player(hand, c));
     }
 
-    pub fn deal(&mut self, bet: i64, rng: &mut Rng) {
+    pub fn deal(&mut self, bet: i64, side: [i64; SIDES], rng: &mut Rng) {
         if self.shoe.len() < CUT {
             self.shoe = (0..DECKS * 52).map(|i| (i % 52) as Card).collect();
             rng.shuffle(&mut self.shoe);
@@ -113,6 +168,13 @@ impl Table {
         let hole = self.draw();
         self.dealer.push(hole);
         self.events.push(Event::Hole);
+        let his = [self.hands[0].cards[0], self.hands[0].cards[1]];
+        (self.side, self.pays) = (side, [pair(his[0], his[1]), three([his[0], his[1], up])]);
+        for i in 0..SIDES {
+            if side[i] > 0 {
+                self.events.push(Event::Side(i, self.pays[i]));
+            }
+        }
         self.events.push(Event::Now(0));
         if natural(&self.hands[0].cards) || natural(&self.dealer) {
             self.finish();
@@ -232,17 +294,9 @@ impl Table {
 mod tests {
     use super::*;
 
-    /// A table with these cards next, in order.
-    fn stacked(cards: &[Card]) -> Table {
-        let mut t = Table::new();
-        t.shoe = vec![9; 200];
-        t.shoe.extend(cards.iter().rev());
-        t
-    }
-
     fn play(cards: &[Card], acts: &[Act]) -> Table {
-        let mut t = stacked(cards);
-        t.deal(100, &mut Rng::from_seed(1));
+        let mut t = Table::stacked(cards);
+        t.deal(100, [0; SIDES], &mut Rng::from_seed(1));
         for a in acts {
             assert!(t.act(*a, 1000), "{a:?} {:?}", t.hands);
         }
@@ -296,8 +350,8 @@ mod tests {
         assert!(t.over);
         assert_eq!((t.hands[0].end, t.back), (Some(End::Win), 400));
         // Without the chips neither is offered.
-        let mut t = stacked(&[7, 9, 20, 6]);
-        t.deal(100, &mut Rng::from_seed(1));
+        let mut t = Table::stacked(&[7, 9, 20, 6]);
+        t.deal(100, [0; SIDES], &mut Rng::from_seed(1));
         assert_eq!(t.choices(99), [Act::Hit, Act::Stand]);
         assert!(!t.act(Act::Split, 99));
     }
@@ -341,7 +395,7 @@ mod tests {
         let mut t = Table::new();
         let mut net = 0;
         for _ in 0..rounds {
-            t.deal(100, &mut rng);
+            t.deal(100, [0; SIDES], &mut rng);
             while !t.over {
                 let a = best(&t);
                 assert!(t.act(a, i64::MAX));
@@ -356,11 +410,41 @@ mod tests {
     #[test]
     fn a_shoe_has_every_card_six_times() {
         let mut t = Table::new();
-        t.deal(10, &mut Rng::from_seed(3));
+        t.deal(10, [0; SIDES], &mut Rng::from_seed(3));
         let mut n = [0; 52];
         for c in t.shoe.iter().chain(&t.hands[0].cards).chain(&t.dealer) {
             n[usize::from(*c)] += 1;
         }
         assert!(t.over || n.iter().all(|x| *x == 6), "{n:?}");
+    }
+
+    #[test]
+    fn side_bets_pay_by_the_first_cards() {
+        assert_eq!([pair(5, 5), pair(5, 31), pair(5, 18), pair(5, 6)], [25, 12, 6, 0]);
+        // Ace, queen, king and ace, two, three are straights; king, ace, two is not.
+        assert_eq!([three([4, 4, 4]), three([3, 4, 5]), three([4, 17, 4]), three([0, 24, 12]), three([0, 15, 1]), three([1, 5, 9]), three([12, 13, 1])], [100, 40, 30, 10, 10, 5, 0]);
+        let mut t = Table::stacked(&[4, 9, 17, 6]);
+        t.deal(100, [10, 20], &mut Rng::from_seed(1));
+        assert_eq!((t.side_back(0), t.side_back(1)), (70, 0));
+        assert!(t.events.contains(&Event::Side(0, 6)) && t.events.contains(&Event::Side(1, 0)));
+    }
+
+    /// Every deal of three cards from the six decks: the house keeps a part.
+    #[test]
+    fn side_bets_are_never_a_way_to_make_money() {
+        let (mut pairs, mut threes) = (0i64, 0i64);
+        for a in 0..52u8 {
+            for b in 0..52u8 {
+                let ab = 6 * (6 - i64::from(a == b));
+                pairs += ab * match pair(a, b) { 0 => -1, n => n };
+                for c in 0..52u8 {
+                    let all = ab * (6 - i64::from(a == c) - i64::from(b == c));
+                    threes += all * match three([a, b, c]) { 0 => -1, n => n };
+                }
+            }
+        }
+        let (p, t) = (pairs as f64 / (312.0 * 311.0) * 100.0, threes as f64 / (312.0 * 311.0 * 310.0) * 100.0);
+        println!("the house keeps {:.2} % of Pair, {:.2} % of 21+3", -p, -t);
+        assert!((-12.0..-2.0).contains(&p) && (-12.0..-2.0).contains(&t), "{p} {t}");
     }
 }

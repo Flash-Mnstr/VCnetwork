@@ -40,6 +40,11 @@ mod alleypage;
 mod hitpage;
 #[path = "helppage.rs"]
 mod helppage;
+#[path = "tunepage.rs"]
+mod tunepage;
+#[path = "termpage.rs"]
+mod termpage;
+pub use tunepage::look;
 
 use std::time::{Duration, Instant};
 
@@ -91,7 +96,7 @@ fn on_home_page(groups: &[Group]) -> Vec<usize> {
 }
 
 /// The apps of the network: icon, name, what it is for, the groups in it.
-const NET: [(AppIcon, &str, &str, &[&str]); 11] = [
+const NET: [(AppIcon, &str, &str, &[&str]); 13] = [
     (AppIcon::Shillow, "Shillow", "Buy property, rent it, sell it", &[]),
     (AppIcon::Market, "Market", "Buy and sell vehicles", &["My Vehicles", "Cars", "Motorcycles & bicycles", "Trucks, vans & service", "Surplus State Vehicle Auctions", "Boats", "Helicopters", "Planes", "Other"]),
     (AppIcon::Garage, "Garage", "Every vehicle you own. Call one, or sell it", &[]),
@@ -102,7 +107,9 @@ const NET: [(AppIcon, &str, &str, &[&str]); 11] = [
     (AppIcon::Weather, "Weather & Time", "Pick the weather, or let time pass", &[]),
     (AppIcon::Bank, "Bank", "Bank of Hialeah: your earnings", &[]),
     (AppIcon::Help, "Help", "How everything here works", &[]),
+    (AppIcon::Settings, "Settings", "Police, driving, prices and more", &[]),
     (AppIcon::Casino, "Casino", "Slots, roulette, cards and horses", &[]),
+    (AppIcon::Terminal, "Master Terminal", "Everything you run, in one place", &[]),
 ];
 const SHILLOW: usize = 0;
 const MARKET: usize = 1;
@@ -115,17 +122,25 @@ const CREW: usize = 6;
 const WEATHER: usize = 7;
 const BANK: usize = 8;
 const HELP: usize = 9;
-/// (The last: it may not be there.)
-const CASINO: usize = 10;
+const SETTINGS: usize = 10;
+/// (The last on a phone: it may not be there.)
+const CASINO: usize = 11;
+/// On a computer only, the first there (termpage.rs).
+const TERMINAL: usize = 12;
 
 /// The app of group `name`; one that no app names is in the market.
 fn net_of(name: &str) -> usize {
     NET.iter().position(|n| n.3.contains(&name)).unwrap_or(MARKET)
 }
 
-/// The apps there are: the casino only while its own mod is.
+/// The apps there are on a phone: the casino only while its own mod is.
 fn net_apps() -> usize {
-    if shop::guest::registered() { NET.len() } else { CASINO }
+    if shop::guest::registered() { CASINO + 1 } else { CASINO }
+}
+
+/// The same on a computer's desktop, in its order.
+fn desk_apps() -> Vec<usize> {
+    std::iter::once(TERMINAL).chain(0..net_apps()).collect()
 }
 
 /// The groups of one app, in the tabs' order; selling comes first.
@@ -147,7 +162,8 @@ fn has_more(net: usize) -> bool {
 fn more_rows(net: usize) -> usize {
     match net {
         UNDERWORLD => 2,
-        MARKET => 1,
+        // (The full list is a panel over the game: not on a computer.)
+        MARKET => usize::from(!shop::desk::is_open()),
         _ => 0,
     }
 }
@@ -188,6 +204,29 @@ fn on_hub(at: usize, bar: bool, n: usize, act: u32) -> (usize, bool) {
         return (at, true);
     }
     (on_grid(at, n, act), false)
+}
+
+/// The cursor on a computer's desktop, its icons in columns of `DESK_DOWN`.
+fn on_desk(at: usize, n: usize, act: u32) -> usize {
+    use screen::DESK_DOWN as TALL;
+    if act & UP != 0 {
+        (at + n - 1) % n
+    } else if act & DOWN != 0 {
+        (at + 1) % n
+    } else if act & (LEFT | PREV_PAGE) != 0 {
+        at.checked_sub(TALL).unwrap_or(at)
+    } else if act & (RIGHT | NEXT_PAGE) != 0 {
+        if at + TALL < n { at + TALL } else if at / TALL < (n - 1) / TALL { n - 1 } else { at }
+    } else {
+        at
+    }
+}
+
+#[test]
+fn the_desktop_is_walked_down_its_columns() {
+    let go = |at, act| on_desk(at, 11, act);
+    assert_eq!([go(0, DOWN), go(5, DOWN), go(10, DOWN), go(0, UP)], [1, 6, 0, 10]);
+    assert_eq!([go(0, RIGHT), go(5, RIGHT), go(7, RIGHT), go(7, LEFT), go(2, LEFT)], [7, 10, 7, 0, 2]);
 }
 
 /// The first row of the tab after (or before) the one row `at` is on; the
@@ -242,6 +281,8 @@ struct App {
     weather: weatherpage::Browser,
     crew: crewpage::Browser,
     help: helppage::Browser,
+    tunes: tunepage::Browser,
+    term: termpage::Browser,
     alley: alleypage::Browser,
     hits: hitpage::Browser,
     wait: waitpage::Browser,
@@ -256,6 +297,9 @@ struct App {
     guest: bool,
     /// The bed's alarm is the one open (alarm.rs).
     alarm: bool,
+    /// It is on a computer (shop::desk), and nobody logged in yet.
+    desk: bool,
+    login: bool,
     open: bool,
     level: Level,
     /// The cursor on each level; the group open; the item open.
@@ -610,6 +654,32 @@ pub(super) fn open() {
     start_app(false);
 }
 
+/// Opens it on a computer, on the login. False: it can't open now.
+pub(super) fn open_desk() -> bool {
+    let free = with(|a| {
+        if a.open || shop::vise_blocked() || shop::screen() != shop::Screen::Away || shop::catalog().is_empty() {
+            return false;
+        }
+        (a.desk, a.login, a.hub_at) = (true, true, 0);
+        true
+    });
+    if !free {
+        return false;
+    }
+    shop::desk::set(true);
+    start_app(false);
+    let open = is_open();
+    if !open {
+        with(|a| off_desk(a));
+    }
+    open
+}
+
+fn off_desk(a: &mut App) {
+    (a.desk, a.login) = (false, false);
+    shop::desk::set(false);
+}
+
 /// Another mod's app, from its own tile.
 fn open_guest() {
     start_app(true);
@@ -667,6 +737,8 @@ fn start_app(guest: bool) {
         a.help = Default::default();
         a.alley = Default::default();
         a.hits = Default::default();
+        a.tunes = Default::default();
+        a.term = Default::default();
         a.wait = Default::default();
         a.quit = Default::default();
         a.hub_quit = false;
@@ -713,6 +785,7 @@ pub(super) fn close() {
         }
         shop::guest::set_open(false);
         shop::alarm::set_on(false);
+        off_desk(a);
         if std::mem::take(&mut a.alarm) | std::mem::take(&mut a.guest) {
             a.open = false;
             return false;
@@ -1046,6 +1119,7 @@ pub(super) fn interrupt() {
         a.guest = false;
         a.alarm = false;
         a.acquisition = None;
+        off_desk(a);
         std::mem::take(&mut a.open)
     });
     screen::hide();
@@ -1061,7 +1135,13 @@ pub(crate) fn screen_changed() {
     let s = shop::screen();
     follow_screen(s);
     screen::watch(enabled() && s != shop::Screen::Away);
-    if s != shop::Screen::Home && shop::vise_managed() {
+    if with(|a| a.open && a.desk) {
+        // (Away is where the phone is while he sits at a computer.)
+        if s != shop::Screen::Away {
+            tracing::info!("phone shop: the phone is out ({s:?}), the computer closes");
+            interrupt();
+        }
+    } else if s != shop::Screen::Home && shop::vise_managed() {
         interrupt();
     } else if s != shop::Screen::Home && with(|a| a.open) {
         with(|a| {
@@ -1082,6 +1162,10 @@ pub(crate) fn screen_changed() {
 /// drawn here, and the home-screen icon follows whether it is wanted.
 /// Some (shown) when the icon changed.
 pub(super) fn poll(_phone: bool) -> Option<bool> {
+    if shop::desk::lapsed() {
+        tracing::info!("phone shop: nobody is at the computer any more");
+        close();
+    }
     screen::watch(enabled() && shop::screen() != shop::Screen::Away);
     // A settled copy of the screen (the cursor, a test's picture).
     screen::poll_readback();
@@ -1134,13 +1218,16 @@ impl App {
     // several tabs. Only scrolling a list repeats. A selection cancels
     // the repeat, including while the next page is opening.
     fn navigate(&mut self, held: u32, act: u32, now: Instant) -> u32 {
-        if held & (BACK | CONFIRM) != 0 || self.level != Level::List {
+        // (A setting goes on changing while left or right is held.)
+        let tunes = self.tunes.open;
+        if held & (BACK | CONFIRM) != 0 || self.level != Level::List && !tunes {
             self.repeat = None;
             return act;
         }
         if act & (UP | DOWN | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE) != 0 {
             self.repeat = match act & (UP | DOWN | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE) {
                 d @ (UP | DOWN) => Some((d, now, now + REPEAT_AFTER)),
+                d @ (LEFT | RIGHT) if tunes => Some((d, now, now + REPEAT_AFTER)),
                 _ => None,
             };
             return act;
@@ -1217,7 +1304,7 @@ mod navigation_tests {
         for name in TABS.iter().flat_map(|t| t.1) {
             assert_eq!(NET.iter().filter(|n| n.3.contains(name)).count(), 1, "{name}");
         }
-        assert_eq!((NET[SHILLOW].1, NET[MARKET].1, NET[GARAGE].1, NET[CREW].1, NET[WEATHER].1, NET[BANK].1, NET[BUSINESS].1, NET[UNDERWORLD].1, NET[HELP].1, NET[CASINO].1), ("Shillow", "Market", "Garage", "Messages", "Weather & Time", "Bank", "ZitBuySell", "Underworld", "Help", "Casino"));
+        assert_eq!((NET[SHILLOW].1, NET[MARKET].1, NET[GARAGE].1, NET[CREW].1, NET[WEATHER].1, NET[BANK].1, NET[BUSINESS].1, NET[UNDERWORLD].1, NET[HELP].1, NET[SETTINGS].1, NET[CASINO].1), ("Shillow", "Market", "Garage", "Messages", "Weather & Time", "Bank", "ZitBuySell", "Underworld", "Help", "Settings", "Casino"));
         // His own businesses come before the ones for sale.
         assert_eq!([net_of(MINE), net_of("Businesses")], [BUSINESS, BUSINESS]);
         let groups: Vec<Group> = ["Cars", "Businesses", MINE].map(|n| Group { name: n.into(), items: vec![] }).into();
@@ -1315,6 +1402,22 @@ pub(super) fn input(held: u32) -> bool {
         }
         a.navigate(held, act, now)
     });
+    if with(|a| a.open && a.login) {
+        // (Not a B that was meant for something before it came up.)
+        if act & BACK != 0 && shop::desk::is_new() {
+            tracing::info!("phone shop: B just as the login came: not taken");
+        } else if act & BACK != 0 {
+            tracing::info!("phone shop: B at the login: he leaves the computer");
+            shop::desk::left();
+            close();
+        } else if act & CONFIRM != 0 {
+            with(|a| a.login = false);
+            shop::moved();
+            tracing::info!("phone shop: logged in at the computer");
+            redraw();
+        }
+        return false;
+    }
     if with(|a| a.open && a.guest) {
         shop::guest::press(act);
         if shop::guest::close_asked() {
@@ -1382,28 +1485,33 @@ fn act_on(act: u32) {
     let moves = UP | DOWN | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE;
     with(|a| {
         // Ownership can change between reading the pad and building the list.
-        if !a.open || shop::vise_blocked() || lotpage::act(a, act) || sellpage::act(a, act) || shillowpage::act(a, act) || waitpage::act(a, act) || weatherpage::act(a, act) || garagepage::act(a, act) || bankpage::act(a, act) || helppage::act(a, act) || alleypage::act(a, act) || hitpage::act(a, act) || quitpage::act(a, act) { return; }
+        if !a.open || shop::vise_blocked() || lotpage::act(a, act) || sellpage::act(a, act) || shillowpage::act(a, act) || waitpage::act(a, act) || weatherpage::act(a, act) || garagepage::act(a, act) || bankpage::act(a, act) || helppage::act(a, act) || tunepage::act(a, act) || alleypage::act(a, act) || hitpage::act(a, act) || quitpage::act(a, act) { return; }
         match crewpage::act(a, act) {
             crewpage::After::No => {}
             crewpage::After::Done => return,
         }
+        if termpage::act(a, act) { return; }
         let at_text;
         match a.level {
             Level::Hub => {
-                let n = net_apps();
+                let desk = desk_apps();
+                let n = if a.desk { desk.len() } else { net_apps() };
                 a.hub_at = a.hub_at.min(n - 1);
                 if act & moves != 0 {
                     let was = (a.hub_at, a.hub_quit);
-                    (a.hub_at, a.hub_quit) = on_hub(a.hub_at, a.hub_quit, n, act);
+                    (a.hub_at, a.hub_quit) = if a.desk { (on_desk(a.hub_at, n, act), false) } else { on_hub(a.hub_at, a.hub_quit, n, act) };
                     if (a.hub_at, a.hub_quit) != was {
                         shop::moved();
                     }
                 } else if act & CONFIRM != 0 && a.hub_quit {
                     quitpage::open(a);
                 } else if act & BACK != 0 {
+                    if a.desk {
+                        shop::desk::left();
+                    }
                     close_now = true;
                 } else if act & CONFIRM != 0 {
-                    a.net = a.hub_at;
+                    a.net = if a.desk { desk[a.hub_at] } else { a.hub_at };
                     a.home_at = 0;
                     match a.net {
                         SHILLOW => shillowpage::open(a),
@@ -1411,6 +1519,8 @@ fn act_on(act: u32) {
                         GARAGE => garagepage::open(a),
                         CREW => crewpage::open(a),
                         HELP => helppage::open(a),
+                        SETTINGS => tunepage::open(a),
+                        TERMINAL => termpage::open(a),
                         BANK => bankpage::open(a),
                         CASINO => open_casino = true,
                         net => match net_groups(&groups, net)[..] {
@@ -1425,7 +1535,7 @@ fn act_on(act: u32) {
                         },
                     }
                 }
-                at_text = if a.hub_quit { "Save and quit" } else { NET[a.hub_at].1 }.to_owned();
+                at_text = if a.hub_quit { "Save and quit" } else { NET[if a.desk { desk[a.hub_at] } else { a.hub_at }].1 }.to_owned();
             }
             Level::Home => {
                 // The groups, then the old text list.
@@ -1546,6 +1656,10 @@ fn act_on(act: u32) {
                 at_text = groups.iter().flat_map(|g| &g.items).find(|i| i.0 == a.item).map_or_else(|| title_of(a.item), |i| i.1.clone());
             }
         }
+        // (B on a page opened from the terminal is back there.)
+        if a.term.item && a.level != Level::Item {
+            (a.term.item, a.level) = (false, Level::Hub);
+        }
         // Report the selection after changing levels. A newly opened list
         // already has its first item selected, even if no arrow was pressed.
         let at_text = if a.level == Level::List && a.list_at > 0 {
@@ -1640,12 +1754,14 @@ fn redraw() {
         if a.wait.open { return Some(waitpage::page(a)); }
         if a.weather.open { return Some(weatherpage::page(a, notice)); }
         if a.help.open { return Some(helppage::page(a)); }
+        if a.tunes.open { return Some(tunepage::page(a, notice)); }
         if a.alley.open { return Some(alleypage::page(a, notice)); }
         if a.hits.open { return Some(hitpage::page(a, notice)); }
         if a.quit.open { return Some(quitpage::page(a)); }
         if a.crew.open { return Some(crewpage::page(a)); }
         if a.garage.open { return Some(garagepage::page(a, cash, notice, notice_refused)); }
         if a.bank.open { return Some(bankpage::page(a, cash, notice)); }
+        if termpage::shows(a) { return Some(termpage::page(a, notice, notice_refused)); }
         let page = match a.level {
             Level::Hub => {
                 let n = net_apps();
@@ -1685,7 +1801,7 @@ fn redraw() {
                     let value = if hits.targets.iter().any(|t| t.taken) { Some(tr("Active")) } else { Some(hits.targets.len()).filter(|&n| n > 0).map(|n| n.to_string()) };
                     rows.push(Row { value, more: true, face: Some(AppIcon::Hits), ..Row::item(None, hitpage::NAME) });
                 }
-                if a.net == MARKET {
+                if a.net == MARKET && more_rows(MARKET) > 0 {
                 rows.push(Row { more: true, ..Row::item(Some('\u{2261}'), tr("The full list")) });
                 }
                 Page {
@@ -1899,8 +2015,11 @@ fn redraw() {
 
 // A redraw started just before an interruption can finish after it. Pair
 // the final ownership check with interrupt() under the same app lock.
-fn publish(page: Page) {
+fn publish(mut page: Page) {
     with(|a| {
+        if a.open && a.desk && !page.home_icon {
+            page.desk = Some(on_computer(a, &page));
+        }
         let matches = if page.home_icon {
             !a.open && on_home()
         } else {
@@ -1910,4 +2029,26 @@ fn publish(page: Page) {
             screen::show(page);
         }
     });
+}
+
+/// What a computer's screen has round the page.
+fn on_computer(a: &App, page: &Page) -> screen::Desk {
+    let look = shop::desk::look();
+    let desk = desk_apps();
+    let at = |net: usize| desk.iter().position(|&d| d == net);
+    let hub = page.network.is_some() && !a.weather.open;
+    let open = if a.guest { at(CASINO) } else if a.login || hub { None } else { at(a.net) };
+    screen::Desk {
+        login: a.login,
+        who: "Jason".into(),
+        apps: desk.iter().map(|&i| (NET[i].0, tr(NET[i].1))).collect(),
+        chosen: open.unwrap_or(a.hub_at).min(desk.len() - 1),
+        open,
+        badges: [(CREW, shop::chat::unread()), (UNDERWORLD, alley_waits())].into_iter().filter(|b| b.1 > 0).filter_map(|b| Some((at(b.0)?, b.1))).collect(),
+        bank: money(shop::bank::balance().max(0) as u64),
+        time: look.time,
+        day: look.day,
+        wall: look.wall,
+        credit: look.credit,
+    }
 }

@@ -272,7 +272,9 @@ pub(crate) unsafe fn scan(image: usize, original: usize, spec: u32) -> Result<Ve
                 // (The title keeps vehicles of the story in there that are not
                 // his: a Dominator Buggy, 2026-12-25. Its own count of what he
                 // owns, which Scooter Bros goes by, does not have those.)
-                if !deals && (crate::shopvalet::other_name(item.id).is_none() || !counted(image, inv, item.id)) {
+                let ours = super::vehicle_data(image, inv, item.guid).is_some_and(|d| registration::personal_purchase(item, &d));
+                let known = deals || crate::shopvalet::other_name(item.id).is_some();
+                if !known || !ours && (!deals || crate::shopvalet::story_model(item.id)) && !counted(image, inv, item.id) {
                     note_story(item.id);
                     continue;
                 }
@@ -280,7 +282,6 @@ pub(crate) unsafe fn scan(image: usize, original: usize, spec: u32) -> Result<Ve
                     session: s, spec: item.id, property: 0, bay: 0, guid: item.guid,
                     serial: registration::serial(item.guid[3]), garage: own.guid, holder: own.parent, trunk,
                 });
-                let ours = super::vehicle_data(image, inv, item.guid).is_some_and(|d| registration::personal_purchase(item, &d));
                 rows.push(Found { spec: item.id, property: 0, bay: 0, guid: item.guid, ours, cargo: !contents(image, inv, item.guid).is_empty(), car });
             }
         }
@@ -304,7 +305,7 @@ unsafe fn counted(image: usize, inv: u32, id: u32) -> bool {
 /// A vehicle in his storage that is not his: its name in the log, once.
 fn note_story(id: u32) {
     static SEEN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
-    let Some(name) = crate::shopvalet::other_name(id) else { return };
+    let Some(name) = crate::shopvalet::other_name(id).or_else(|| crate::shopvalet::story_name(id)) else { return };
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.contains(&id) {
         seen.push(id);
@@ -393,6 +394,8 @@ pub(crate) unsafe fn submit(image: usize, original: usize, selected: Candidate) 
         let Some(siblings) = siblings(selected, &items) else { return Err(CHANGED.into()) };
         if session(image, original) != Some(s) { return Err(CHANGED.into()); }
         let cargo = contents(image, s.inventory, selected.guid);
+        // (Its tie to the inventory may go with the item: looked for before.)
+        crate::shoprooms::mine::selling(image, s.inventory, selected.spec, selected.guid);
         let args = super::remove_struct(selected.spec, selected.guid, 1, REMOVED);
         let request = call(image + super::REMOVE_REQUEST, &[u64::from(s.inventory), args as u64])[0] & 0xffff_ffff;
         if request == 0 { return Err("The game refused the removal request.".into()); }

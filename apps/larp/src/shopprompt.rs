@@ -23,33 +23,37 @@ pub(crate) enum Source {
     Empire = 2,
     /// Things to do at home: sleep, eat, shower, work out (shophome.rs).
     Home = 3,
-    /// The cash stash in the main home (shopstash.rs).
-    Stash = 4,
     /// A yacht's bartender and the yacht's notices (shopyacht.rs).
-    Yacht = 5,
+    Yacht = 4,
     /// The bodyguards' lines: one killed, one gone unpaid, wages paid
     /// (shopguards.rs; offered at distance 0 for 6 s, anywhere).
-    Guards = 6,
+    Guards = 5,
     /// The bribes' lines: the look-away begins and ends (shopbribes.rs).
-    Bribes = 7,
+    Bribes = 6,
     /// The parking lot's lines: park here, for sale, parked (shoplot.rs).
-    Lot = 8,
-    IslandSafe = 9,
+    Lot = 7,
+    IslandSafe = 8,
     /// Skeeter's (shopgrouper.rs).
-    Pete = 10,
+    Pete = 9,
     /// Silk Alley: the deal, and what is told of it (shopalley.rs).
-    Alley = 11,
+    Alley = 10,
     /// The Assassination Market: what came of a job (shophits.rs).
-    Hits = 12,
+    Hits = 11,
     /// La Casita: the cook at the bench (shopcasita.rs).
-    Casita = 13,
+    Casita = 12,
     /// The lawn chair before it (shopchair.rs).
-    Chair = 14,
+    Chair = 13,
     /// The drug flights (shopflight.rs).
-    Flight = 15,
+    Flight = 14,
+    /// Drunk, he has to go (shopurge.rs).
+    Drunk = 15,
+    /// The computer at the Waning Sands house (shopdesk.rs).
+    Desk = 16,
+    /// The couch before the TV there (shopcouch.rs).
+    Couch = 17,
 }
 
-const SOURCES: [Source; 16] = [Source::Door, Source::Business, Source::Empire, Source::Home, Source::Stash, Source::Yacht, Source::Guards, Source::Bribes, Source::Lot, Source::IslandSafe, Source::Pete, Source::Alley, Source::Hits, Source::Casita, Source::Chair, Source::Flight];
+const SOURCES: [Source; 18] = [Source::Door, Source::Business, Source::Empire, Source::Home, Source::Yacht, Source::Guards, Source::Bribes, Source::Lot, Source::IslandSafe, Source::Pete, Source::Alley, Source::Hits, Source::Casita, Source::Chair, Source::Flight, Source::Drunk, Source::Desk, Source::Couch];
 
 /// An offer older than this is no longer shown (each source offers every
 /// 100-150 ms while it runs).
@@ -85,11 +89,11 @@ fn take_press(s: &mut State) {
     }
 }
 
-// Producers run on different ticks. Withdrawing the stash offer can
+// Producers run on different ticks. Withdrawing one offer can
 // expose a cached deck action for one frame while the phone already
 // owns Y. Drop those actions and their presses at selection time.
 fn clear_phone_actions(s: &mut State) {
-    for src in [Source::Stash, Source::Yacht, Source::IslandSafe] {
+    for src in [Source::Yacht, Source::IslandSafe] {
         let i = src as usize;
         s.presses[i] = None;
         if s.offers[i].as_ref().is_some_and(|o| o.line.starts_with("Hold Y")) {
@@ -104,7 +108,7 @@ fn phone_active() -> bool {
 
 /// B, to stop what he is at. (In the phone it only goes back a page.)
 pub(crate) fn b_stops() -> bool {
-    menu::b_down() && !phone_active()
+    menu::b_down() && !phone_active() && !menu::desk::is_open()
 }
 
 /// The nearest fresh offer becomes the line.
@@ -127,7 +131,8 @@ fn resolve(s: &mut State) {
             // still shows it.
             let far = |src: Source| s.offers[src as usize].as_ref().map_or(f32::MAX, |o| o.dist + if src == Source::Door { 1.0 } else { 0.0 });
             far(*a).total_cmp(&far(*b))
-        });
+        })
+        .filter(|_| !crate::shophome::has_him());
     if winner != s.shown {
         tracing::info!(
             "prompt: {} ({})",
@@ -155,7 +160,7 @@ pub(crate) fn pressed(src: Source) -> bool {
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     take_press(&mut s);
     let fresh = s.presses[src as usize].take().is_some_and(|t| t.elapsed() < PRESS_KEPT);
-    fresh && !(matches!(src, Source::Yacht | Source::Stash | Source::IslandSafe) && phone_active())
+    fresh && !(matches!(src, Source::Yacht | Source::IslandSafe) && phone_active())
 }
 
 #[test]
@@ -163,20 +168,20 @@ fn opening_phone_drops_cached_ship_actions_without_hiding_the_exit_or_receipt() 
     let mut s = State {
         offers: [const { None }; SOURCES.len()],
         presses: [Some(Instant::now()); SOURCES.len()],
-        shown: Some(Source::Stash),
+        shown: Some(Source::IslandSafe),
     };
     let line = |text: &str| Some(Offer { line: text.into(), dist: 0., at: Instant::now() });
-    let (stash, deck, door) = (Source::Stash as usize, Source::Yacht as usize, Source::Door as usize);
-    s.offers[stash] = line("Hold Y   Stash $10,000");
+    let (safe, deck, door) = (Source::IslandSafe as usize, Source::Yacht as usize, Source::Door as usize);
+    s.offers[safe] = line("Hold Y   Stash $10,000");
     s.offers[deck] = line("Hold Y   Go below");
     s.offers[door] = line("Hold Y   Leave");
     clear_phone_actions(&mut s);
-    for i in [stash, deck] {
+    for i in [safe, deck] {
         assert!(s.offers[i].is_none() && s.presses[i].is_none());
     }
     assert!(s.offers[door].is_some() && s.presses[door].is_some());
-    s.offers[stash] = line("$10,000 stashed.");
+    s.offers[safe] = line("$10,000 stashed.");
     s.offers[deck] = line("We have arrived.");
     clear_phone_actions(&mut s);
-    assert!(s.offers[stash].is_some() && s.offers[deck].is_some());
+    assert!(s.offers[safe].is_some() && s.offers[deck].is_some());
 }

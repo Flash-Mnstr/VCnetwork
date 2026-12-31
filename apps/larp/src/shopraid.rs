@@ -7,7 +7,7 @@
 //! stand (`stand`); the rooms' maker thread makes them and keeps them.
 
 use super::alley::{ACCURACY, ALLY, BLOCK_EVENTS, CLEAR_TASKS, COMBAT_ATTR, COMBAT_PED, DEAD_OR_DYING, DELETE_PED, DOES_EXIST, ENEMY, FLEE_ATTRIBUTES, GET_COORDS, GIVE_LOADOUT, HEALTH, IS_DEAD, IS_RAGDOLL, KEEP_TASK, LOADOUT, LOADOUT_STAGE, MISSION_ENTITY, REL_BETWEEN, SET_HEADING, SET_REL, WANDER, beaten, floored, spent};
-use super::{IS_MODEL_IN_CDIMAGE, TASK_UNPIN, call, mm3, ray, read, spawn_allowed, staff, u64_at, unplace};
+use super::{IS_MODEL_IN_CDIMAGE, call, mm3, ray, read, spawn_allowed, staff, u64_at, unplace};
 use std::sync::Mutex;
 
 type Entity = [u64; 2];
@@ -188,7 +188,7 @@ pub(super) unsafe fn maker_tick(image: usize, maker: super::Maker, me: Entity, n
                         continue;
                     }
                     let e = [u64_at(&b, 0x28), u64_at(&b, 0x30)];
-                    let unpin: extern "win64" fn(*mut u64) = std::mem::transmute(image + TASK_UNPIN);
+                    let unpin = |h: *mut u64| crate::shoprooms::pins::let_go(image, h);
                     let mut h = holder;
                     unpin(h.as_mut_ptr());
                     if !there(e) {

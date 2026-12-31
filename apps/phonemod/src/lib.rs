@@ -31,6 +31,8 @@ mod shopbrian;
 mod shopcontacts;
 #[path = "../../larp/src/shopconfig.rs"]
 mod shopconfig;
+#[path = "../../larp/src/shopsettings.rs"]
+mod shopsettings;
 #[path = "../../larp/src/shopempire.rs"]
 mod shopempire;
 #[path = "../../larp/src/shopentry.rs"]
@@ -82,10 +84,20 @@ mod shopsale;
 mod shopshillow;
 #[path = "../../larp/src/shopbank.rs"]
 mod shopbank;
+#[path = "../../larp/src/shoppad.rs"]
+mod shoppad;
 #[path = "../../larp/src/shoplease.rs"]
 mod shoplease;
 #[path = "../../larp/src/shopestate.rs"]
 mod shopestate;
+#[path = "../../larp/src/shopflood.rs"]
+mod shopflood;
+#[path = "../../larp/src/shoppower.rs"]
+mod shoppower;
+#[path = "../../larp/src/shopdrunk.rs"]
+mod shopdrunk;
+#[path = "../../larp/src/shopurge.rs"]
+mod shopurge;
 #[path = "../../larp/src/shopweather.rs"]
 mod shopweather;
 #[path = "../../larp/src/shoprested.rs"]
@@ -131,11 +143,26 @@ pub extern "C" fn vcn_lives_in(key: u32) -> i32 {
     lives_in(modsave::ready(), shoplease::lives(key))
 }
 
+/// For The World Is Yours: whether Jason's house in Key Lento is his. -1 while the
+/// save isn't read yet, 0 while it is still for sale, 1 if it is his.
+#[unsafe(no_mangle)]
+pub extern "C" fn vcn_jasons_house() -> i32 {
+    shopentry::jasons::state()
+}
+
 /// For other mods: this build tells a penthouse deed lent to a renter (the mark
 /// TheWorldIsYoursTowerLent, shoplease.rs) from a bought one.
 #[unsafe(no_mangle)]
 pub extern "C" fn vcn_knows_lent() -> i32 {
     1
+}
+
+/// For other mods: asks for the penthouse's deed, to be lent to him while he rents it
+/// (the mark TheWorldIsYoursTowerLent must be on). 1 if it will be asked for, 0 if he
+/// doesn't rent it. It comes, or not, some seconds later.
+#[unsafe(no_mangle)]
+pub extern "C" fn vcn_lend_deed() -> i32 {
+    i32::from(modsave::ready() && shoplease::lend_deed())
 }
 
 fn lives_in(ready: bool, lives: bool) -> i32 {

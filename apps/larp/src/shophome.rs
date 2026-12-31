@@ -39,6 +39,11 @@ use crate::shopprompt::Source;
 
 #[path = "shopwardrobe.rs"]
 pub(crate) mod wardrobe;
+#[path = "shopcloset.rs"]
+pub(crate) mod closet;
+#[path = "shopbedprompt.rs"]
+pub(crate) mod bedprompt;
+use bedprompt::Key;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -68,6 +73,8 @@ const SPOTS: &[(u32, Kind, [f32; 3], &str)] = &[
     // shower (its kettlebell is the game's, below).
     (0x5c9c_70e7, Kind::Fridge, [1354.18, 1383.23, 11.31], ""),
     (0x5c9c_70e7, Kind::Shower, [1354.40, 1376.79, 11.31], ""),
+    // Waning Sands: before the kitchen's fridge (the owner stood at it).
+    (crate::shopentry::WANING_SANDS, Kind::Fridge, [-5.9, 3507.35, 2.71], ""),
     // Belville, original fridge and shower. Both beds are ordinary game objects.
     (crate::shopentry::BELVILLE, Kind::Fridge, [-1438.91, 2992.44, 14.24], ""),
     (crate::shopentry::BELVILLE, Kind::Shower, [-1453.04, 2992.71, 14.24], ""),
@@ -113,11 +120,82 @@ const SPOTS: &[(u32, Kind, [f32; 3], &str)] = &[
     (0x242f_09fb, Kind::Shower, [-477.07, 1234.99, 7.10], ""),
 ];
 
-const NEAR: f32 = 1.6;
+/// The game's own icons on the minimap at the bed, the fridge and the wardrobe
+/// of the home he is in (the owner, 2026-12-30: "blip_ambient_bed /
+/// blip_ambient_fridge / blip_ambient_wardrobe").
+pub(crate) mod icons {
+    use super::*;
+    use crate::shopmap::{Marker, Status, Want};
+
+    const BLIP: u32 = 0x4f42_1000;
+    const LOOKS_EACH: u64 = 5_000;
+    /// (The next look, the home, its bed's middle once it was seen.)
+    static HOME: Mutex<(u64, Option<u32>, Option<[f32; 3]>)> = Mutex::new((0, None, None));
+    /// What the map is to have, made here: shopmap.rs takes no other lock for it.
+    static MARKS: Mutex<Vec<Marker>> = Mutex::new(Vec::new());
+
+    fn put(marks: Vec<Marker>) {
+        *MARKS.lock().unwrap_or_else(|e| e.into_inner()) = marks;
+    }
+
+    /// # Safety
+    /// As `super::step`.
+    pub(super) unsafe fn look(image: usize, home: Option<u32>, pos: [f32; 3], now: u64) {
+        let mut g = HOME.lock().unwrap_or_else(|e| e.into_inner());
+        // (These have the game's own icons.)
+        let home = home.filter(|k| ![crate::shopentry::BAYSIDE, crate::shopentry::PENTHOUSE, crate::shopentry::HOTEL].contains(k));
+        if g.1 != home {
+            *g = (0, home, None);
+            put(Vec::new());
+        }
+        let Some(key) = home else { return };
+        if now < g.0 {
+            return;
+        }
+        g.0 = now + LOOKS_EACH;
+        g.2 = g.2.or_else(|| SPOTS.iter().find(|s| s.0 == key && s.1 == Kind::Bed).map(|s| s.2).or_else(|| {
+            crate::shoprooms::objects_near_axes(image, pos, 20.0, &BEDS)
+                .into_iter()
+                .map(|b| b.1)
+                .min_by(|a, b| (a[0] - pos[0]).hypot(a[1] - pos[1]).total_cmp(&(b[0] - pos[0]).hypot(b[1] - pos[1])))
+        }));
+        put(of(key, g.2));
+    }
+
+    pub(crate) fn markers() -> Vec<Marker> {
+        MARKS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn of(key: u32, bed: Option<[f32; 3]>) -> Vec<Marker> {
+        let fridge = SPOTS.iter().find(|s| s.0 == key && s.1 == Kind::Fridge && (s.3.is_empty() || crate::shoprooms::has_fixture(key, s.3)));
+        let fridge = fridge.and_then(|s| if s.3 == "fridge" { crate::shoprooms::fridge_at(key) } else { Some(s.2) });
+        [(bed, &b"blip_ambient_bed"[..], "Bed"), (fridge, b"blip_ambient_fridge", "Fridge"), (wardrobe::place_of(key), b"blip_ambient_wardrobe", "Wardrobe")]
+            .into_iter()
+            .enumerate()
+            .filter_map(|(n, (at, sprite, name))| {
+                let pin = Want { key: BLIP | n as u32, at: at?, sprite: crate::shop::joaat(sprite), label: 0 };
+                Some(Marker::new(pin, name, Status::Destination))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn waning_sands_and_the_trailer_have_all_three() {
+        for key in [crate::shopentry::WANING_SANDS, crate::shopentry::KEYS_TRAILER] {
+            let all = of(key, Some([1.0, 2.0, 3.0]));
+            assert_eq!(all.iter().map(|m| m.pin.key & 0xf).collect::<Vec<_>>(), [0, 1, 2]);
+            assert_eq!(of(key, None).len(), 2);
+        }
+        assert!(of(1, None).is_empty());
+    }
+}
+
+/// The ring shows from here on; the button only at the thing (shophud.rs).
+const NEAR: f32 = 2.4;
 /// The trailer's built-in bed: its spot is the middle of the mattress, where
 /// he cannot stand, so its line reaches further, and a little further still
 /// once it shows (it came and went at the edge).
-const BUILT_IN_BED: [f32; 2] = [2.0, 2.3];
+const BUILT_IN_BED: [f32; 2] = [2.7, 2.9];
 
 fn reach_of(home: u32, kind: Kind, shows: bool) -> f32 {
     if home == crate::shopentry::KEYS_TRAILER && kind == Kind::Bed { BUILT_IN_BED[usize::from(shows)] } else { NEAR }
@@ -127,8 +205,14 @@ fn reach_of(home: u32, kind: Kind, shows: bool) -> f32 {
 /// `any` counts every action of the game's that shows, wherever it is. In the
 /// trailer none is at the bed or the fridge, yet one of them hid the line
 /// until the pause menu took it away (the owner, 2026-12-22): not there.
+/// Nor in the map's homes: at Waning Sands one hid the bed's line from the
+/// moment he bought it (the owner's log, 2026-12-30).
+fn no_game_bed(home: u32) -> bool {
+    home == crate::shopentry::KEYS_TRAILER || crate::shopentry::map_home(home)
+}
+
 fn gives_way(home: Option<u32>, any: bool) -> bool {
-    any && home != Some(crate::shopentry::KEYS_TRAILER)
+    any && !home.is_some_and(no_game_bed)
 }
 /// Apt. 201's bed: the middle of its mattress (the game's hidden marker on it).
 /// Its line is found and drawn from there, not from the bed's own place, a
@@ -403,8 +487,62 @@ struct Lie {
     /// 0 lying, 1 fading out, 2 up again.
     stage: u8,
     staged: u64,
+    menu: Menu,
+    /// B was down at the last step (its press counts once).
+    b: bool,
 }
+
+/// What the buttons at the bed are for: first to sleep or get up, then when
+/// to wake (one of the game's four times).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Menu {
+    Rest,
+    Wake(usize),
+}
+
+/// The prompts take this long to be the game's; else the time is asked on the
+/// phone, as before.
+const PROMPTS_IN: u64 = 5000;
+
+/// "Sleep until Morning, 6:00 am".
+fn until_text(time: usize) -> String {
+    let (name, hour) = bedprompt::TIMES[time % 4];
+    format!("Sleep until {name}, {}", clock_text(hour, 0))
+}
+
+fn buttons(menu: Menu) -> Vec<(Key, String)> {
+    match menu {
+        Menu::Rest => vec![(Key::Sleep, "Sleep".to_owned()), (Key::Back, "Get Up".to_owned())],
+        Menu::Wake(t) => vec![(Key::Alarm, "Alarm".to_owned()), (Key::Until, until_text(t)), (Key::Back, "Back".to_owned())],
+    }
+}
+
+/// What a press at the bed does.
+#[derive(PartialEq, Debug)]
+enum Then {
+    Show(Menu),
+    Sleep(u32),
+    Up,
+}
+
+fn pressed_at_bed(menu: Menu, key: Key, hour: u32) -> Then {
+    match (menu, key) {
+        (Menu::Rest, Key::Back) => Then::Up,
+        (Menu::Rest, _) => Then::Show(Menu::Wake(bedprompt::first_time(hour))),
+        (Menu::Wake(_), Key::Back) => Then::Show(Menu::Rest),
+        (Menu::Wake(t), Key::Until) => Then::Sleep(bedprompt::TIMES[t].1),
+        (Menu::Wake(t), _) => Then::Show(Menu::Wake((t + 1) % 4)),
+    }
+}
+
 static LIE: Mutex<Option<Lie>> = Mutex::new(None);
+
+/// The game's buttons at the bed or its wardrobe have him: no line of the
+/// mod's then (a "Leave" came up under the wardrobe, 2026-12-30).
+static IN_BED: AtomicBool = AtomicBool::new(false);
+pub(crate) fn has_him() -> bool {
+    IN_BED.load(Ordering::Relaxed) || closet::busy()
+}
 
 /// He is in a bed, or on his way in or out of it.
 pub(crate) fn lying() -> bool {
@@ -426,6 +564,8 @@ struct Choose {
     since: u64,
     /// Asked on the phone (settings alarm.rs); else by the line of text.
     phone: bool,
+    /// He lies in the bed already.
+    lies: bool,
 }
 static CHOOSE: Mutex<Option<Choose>> = Mutex::new(None);
 /// The hour he wakes at, once chosen (taken by the sleep).
@@ -459,8 +599,8 @@ pub(crate) fn bed_camera() -> Option<([[f32; 3]; 4], [f32; 3])> {
     let lie = LIE.lock().unwrap_or_else(|e| e.into_inner());
     match lie.as_ref() {
         Some(l) if l.stage < 2 && l.down.is_some() => *LIE_CAM_AT.lock().unwrap_or_else(|e| e.into_inner()),
-        // Trying clothes on at the wardrobe.
-        _ => wardrobe::camera(),
+        // At the TV.
+        _ => crate::shoprooms::couch::camera(),
     }
 }
 
@@ -468,6 +608,9 @@ pub(crate) fn bed_camera() -> Option<([[f32; 3]; 4], [f32; 3])> {
 /// by the load itself).
 pub(crate) fn reset_lie() {
     wardrobe::reset();
+    crate::shoprooms::couch::reset();
+    bedprompt::want(Vec::new());
+    IN_BED.store(false, Ordering::Relaxed);
     // (Nor does a wait asked for in the old save go on.)
     if let Ok(mut g) = WAITING.try_lock() {
         *g = None;
@@ -508,6 +651,23 @@ fn set_sign(at: Option<[f32; 3]>) {
     *SIGN.lock().unwrap_or_else(|e| e.into_inner()) = at;
 }
 
+/// How much less than the nearest a thing counts that he is turned away from.
+fn weight(far: f32, pos: [f32; 3], heading: f32, at: [f32; 3]) -> f32 {
+    let to = [at[0] - pos[0], at[1] - pos[1]];
+    let d = to[0].hypot(to[1]);
+    let dot = if d < 0.2 { 1.0 } else { (-heading.sin() * to[0] + heading.cos() * to[1]) / d };
+    far + 1.0 - dot
+}
+
+/// The side of a thing towards him, half a metre from its middle at most: big
+/// ones have their middle out of the close prompt's reach.
+fn side_of(at: [f32; 3], pos: [f32; 3], reach: f32) -> [f32; 3] {
+    let to = [pos[0] - at[0], pos[1] - at[1]];
+    let d = to[0].hypot(to[1]).max(0.01);
+    let k = (d - reach).clamp(0.0, 0.5) / d;
+    [at[0] + to[0] * k, at[1] + to[1] * k, at[2]]
+}
+
 /// Just over the mattress of a bed at `at`, with the player standing at
 /// `pos` (his height is about 1 m over the floor).
 fn over_bed(at: [f32; 3], pos: [f32; 3]) -> [f32; 3] {
@@ -530,6 +690,11 @@ pub(crate) fn tick(image: usize, handler: usize) {
         return;
     }
     let now = STARTED.get_or_init(Instant::now).elapsed().as_millis() as u64;
+    // SAFETY: on the hook's script thread inside a native call.
+    unsafe { closet::tick(image, handler, now) };
+    // The TV's channels are the scripts' own too (shoptv.rs).
+    // SAFETY: as above.
+    unsafe { crate::shoprooms::tv::tick(image, now) };
     if now < NEXT_MS.load(Ordering::Relaxed) {
         return;
     }
@@ -572,6 +737,7 @@ unsafe fn step(image: usize, handler: usize, now: u64) {
             }
         }
         let home = crate::shopentry::inside_home();
+        icons::look(image, home, pos, now);
         quit::tick(now);
         save_nudge(image, [me[0], me[1]], now);
         wait_step(image, [me[0], me[1]], now);
@@ -587,7 +753,7 @@ unsafe fn step(image: usize, handler: usize, now: u64) {
                 }
                 LIE_AT_DONE.fetch_or(bit, Ordering::Relaxed);
                 let d = |p: [f32; 3]| (p[0] - pos[0]).powi(2) + (p[1] - pos[1]).powi(2);
-                let near = crate::shoprooms::objects_near_axes(image, pos, 25.0, &BEDS.0).into_iter().min_by(|a, b| d(a.1).total_cmp(&d(b.1)));
+                let near = crate::shoprooms::objects_near_axes(image, pos, 25.0, &BEDS).into_iter().min_by(|a, b| d(a.1).total_cmp(&d(b.1)));
                 match near {
                     Some((model, at, _, _)) => {
                         tracing::info!("home test: lie-down at the nearest bed {model:#018x} at ({:.2} {:.2} {:.2}), {:.1} m away; his home {home:?}", at[0], at[1], at[2], d(at).sqrt());
@@ -605,56 +771,80 @@ unsafe fn step(image: usize, handler: usize, now: u64) {
             return;
         }
         // A lie-down under way: kept, ended, or cancelled; no line meanwhile.
-        if lie_step(image, [me[0], me[1]], pos, now) {
+        let lies = lie_step(image, [me[0], me[1]], pos, now);
+        IN_BED.store(lies, Ordering::Relaxed);
+        if lies {
             crate::shopprompt::offer(Source::Home, None);
             return;
         }
-        if wardrobe::step(image, [me[0], me[1]], home, pos, now) {
-            return;
-        }
-        let spot = home.and_then(|key| {
+        // Of the wardrobe, the bed and the rest: the one he is at and turned to.
+        let heading = f32::from_bits(call(image + GET_ENTITY_HEADING, &[me[0], me[1]])[0] as u32);
+        let closet = match wardrobe::look(image, [me[0], me[1]], home, pos, now) {
+            wardrobe::Look::HasHim => return,
+            wardrobe::Look::None => None,
+            wardrobe::Look::At(c) => Some(c),
+        };
+        let visits = home.is_none() && donnies_bed(pos) && !crate::shopentry::story::shut(crate::shopentry::KEYS_TRAILER)
+            && call(image + GET_PLAYER_WANTED_LEVEL, &[me[0], me[1]])[0] as i32 <= 0
+            && call(image + IS_PED_IN_COMBAT, &[me[0], me[1], 0, 0])[0] & 0xff == 0;
+        let spot = home.or(visits.then_some(crate::shopentry::KEYS_TRAILER)).and_then(|key| {
             SPOTS
                 .iter()
-                .filter(|s| s.0 == key && (s.3.is_empty() || crate::shoprooms::has_fixture(key, s.3)))
+                .filter(|s| s.0 == key && (!visits || s.1 == Kind::Bed) && (s.3.is_empty() || crate::shoprooms::has_fixture(key, s.3)))
                 .filter_map(|s| {
                     // A stored upgrade has no eat prompt. Leave the fixed
                     // kitchen and ship appliances at their authored spots.
-                    let at = if s.3 == "fridge" { crate::shoprooms::fridge_at(key)? } else { s.2 };
+                    let at = match s.3 {
+                        "fridge" => crate::shoprooms::fridge_at(key)?,
+                        _ => s.2,
+                    };
                     ((pos[2] - at[2]).abs() < 2.2)
-                        .then(|| ((pos[0] - at[0]).hypot(pos[1] - at[1]), s.1, s.1 == Kind::Bed, at))
+                        .then(|| ((pos[0] - at[0]).hypot(pos[1] - at[1]), s.1, s.1 == Kind::Bed && !visits, at))
                 })
                 .filter(|s| s.0 < reach_of(key, s.1, BED_SHOWS.load(Ordering::Relaxed)))
-                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .min_by(|a, b| weight(a.0, pos, heading, a.3).total_cmp(&weight(b.0, pos, heading, b.3)))
         });
         // A fridge, shower or workout line yields to the game's own prompt there.
-        let spot = spot.filter(|_| !gives_way(home, game_prompt(image, now)));
+        let spot = spot.filter(|_| visits || !gives_way(home, game_prompt(image, now)));
         BED_SHOWS.store(spot.is_some_and(|s| s.1 == Kind::Bed), Ordering::Relaxed);
-        let bed_at = SCAN.lock().unwrap_or_else(|e| e.into_inner()).1.map_or(pos, |b| b.1);
-        let bed = bed_near(image, [me[0], me[1]], pos, now, home).filter(|_| !crate::shoprooms::casita::along_the_bench(pos)).map(|(d, owned)| (d, Kind::Bed, owned, bed_at));
+        let mut middle = None;
+        let bed = bed_near(image, [me[0], me[1]], pos, now, home).filter(|_| !crate::shoprooms::casita::along_the_bench(pos)).map(|(d, owned, bed)| {
+            middle = Some(bed.middle());
+            (d, Kind::Bed, owned, bed.at)
+        });
         let nearest = match (spot, bed) {
-            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+            (Some(a), Some(b)) => Some(if weight(a.0, pos, heading, a.3) <= weight(b.0, pos, heading, middle.unwrap_or(b.3)) { a } else { b }),
             (a, b) => a.or(b),
         };
         let notice = NOTICE.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|n| now < n.1);
+        if let Some(c) = closet.filter(|_| notice.is_none()) {
+            let mine = weight(c.distance, pos, heading, c.sign);
+            if nearest.is_none_or(|n| mine <= weight(n.0, pos, heading, if n.1 == Kind::Bed { middle.unwrap_or(n.3) } else { n.3 })) {
+                wardrobe::offer(&c, now);
+                return;
+            }
+        }
         match (notice, nearest) {
             (Some((line, _)), _) => crate::shopprompt::offer(Source::Home, Some((0.0, line))),
             (None, Some((d, kind, owned, at))) => {
                 *PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
-                set_sign((kind == Kind::Bed).then(|| over_bed(if flat_bed(home) { FLAT_BED } else { at }, pos)));
+                set_sign(Some(match kind {
+                    Kind::Bed if flat_bed(home) => over_bed(FLAT_BED, pos),
+                    Kind::Bed => side_of(middle.filter(|_| Some(at) == bed.map(|b| b.3)).unwrap_or_else(|| over_bed(at, pos)), pos, 0.9),
+                    _ => side_of([at[0], at[1], pos[2] + 0.1], pos, 0.6),
+                }));
                 let line = if kind == Kind::Bed && owned { "Hold Y   Sleep and save" } else { kind.line() };
                 crate::shopprompt::offer(Source::Home, Some((d, line.to_owned())));
                 if crate::shopprompt::pressed(Source::Home) {
                     // The bed: the wake time first (choose_step), then the
                     // game's lie-down (else the sleep at once).
+                    // In bed first, with the game's own buttons there
+                    // (lie_step); where he can't lie, the time is asked.
+                    if kind == Kind::Bed && start_lie(image, [me[0], me[1]], at, owned, now) {
+                        return;
+                    }
                     if kind == Kind::Bed {
-                        let (h, m) = (call(image + CLOCK_HOURS, &[])[0] as u32 % 24, call(image + CLOCK_MINUTES, &[])[0] as u32 % 60);
-                        let hour = (h + crate::shopconfig::int(crate::shopconfig::K::SLEEP_HOURS) as u32) % 24;
-                        let phone = larp_hle::settings::shop::alarm::ask(h * 60 + m, hour);
-                        *CHOOSE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Choose { at: pos, kind, owned, hour, since: now, phone });
-                        if !phone {
-                            larp_hle::settings::shop::set_chooser(true);
-                        }
-                        tracing::info!("home: the wake time asked at the bed ({})", if phone { "on the phone" } else { "by the line" });
+                        ask_time(image, pos, owned, now, false);
                         return;
                     }
                     let line = act(image, [me[0], me[1]], kind);
@@ -717,10 +907,14 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
             hle::chooser_take()
         };
         if pressed & hle::CHOOSE_B != 0 || far || now > c.since + 30_000 {
+            let lies = c.lies;
             *g = None;
             hle::set_chooser(false);
             crate::shopprompt::offer(Source::Home, None);
             tracing::info!("home: no sleep (back)");
+            if lies {
+                get_up(image, me, now);
+            }
             return true;
         }
         if pressed & hle::CHOOSE_LEFT != 0 {
@@ -732,14 +926,14 @@ unsafe fn choose_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bo
             c.since = now;
         }
         if pressed & hle::CHOOSE_A != 0 {
-            let (wake, kind, owned) = (c.hour, c.kind, c.owned);
+            let (wake, kind, owned, lies) = (c.hour, c.kind, c.owned, c.lies);
             *g = None;
             drop(g);
             hle::set_chooser(false);
             *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some(wake);
             tracing::info!("home: sleep until {} chosen", clock_text(wake, 0));
-            let bed_at = PROMPT_AT.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(pos);
-            if !start_lie(image, me, bed_at, owned, now) {
+            // (In bed, lie_step goes on with it.)
+            if !lies {
                 let line = act(image, me, kind);
                 if kind == Kind::Fridge {
                     crate::shoprested::ate(image);
@@ -769,6 +963,35 @@ fn place(v: [f32; 3]) -> [u64; 2] {
     [u64::from(v[0].to_bits()) | u64::from(v[1].to_bits()) << 32, u64::from(v[2].to_bits())]
 }
 
+/// The bed of Donnie's trailer is a part of the trailer, no object: it is told
+/// here as one, so that he lies in it as in the others (the owner, 2026-12-30: "i want
+/// the vanilla one same as the waning sands house"). Its head is at the south
+/// wall. `down` finds what is under a point: the mattress.
+#[allow(clippy::type_complexity)]
+fn built_in_bed(down: impl Fn([f32; 3], [f32; 3]) -> Option<f32>) -> ((u64, [f32; 3], [f32; 2], [f32; 2]), ([f32; 3], [f32; 3])) {
+    let [x, y, _] = DONNIES.middle;
+    let (s, c) = DONNIES.head.to_radians().sin_cos();
+    let (ahead, right) = ([-s, c], [c, s]);
+    // The middle of what a few points say; sheets and pillows stand out of it.
+    let mut tops: Vec<f32> = [-0.5f32, -0.2, 0.1].iter()
+        .filter_map(|k| down([x + ahead[0] * k, y + ahead[1] * k, DONNIES.floor + 1.3], [x + ahead[0] * k, y + ahead[1] * k, DONNIES.floor]))
+        .filter(|z| (0.25..0.95).contains(&(z - DONNIES.floor))).collect();
+    tops.sort_by(f32::total_cmp);
+    let top = tops.get(tops.len() / 2).copied().unwrap_or(DONNIES.floor + 0.6);
+    tracing::info!("home: the trailer's own bed, its mattress at {top:.2} ({} of 3 seen)", tops.len());
+    let half = [DONNIES.size[0] / 2.0, DONNIES.size[1] / 2.0];
+    ((0, [x, y, top - 0.55], right, ahead), ([-half[0], -half[1], 0.0], [half[0], half[1], 0.55]))
+}
+
+struct BuiltIn {
+    middle: [f32; 3],
+    floor: f32,
+    /// The way to its head, degrees.
+    head: f32,
+    size: [f32; 2],
+}
+const DONNIES: BuiltIn = BuiltIn { middle: [-2677.40, -6052.80, 3.66], floor: 3.06, head: 167.0, size: [1.4, 2.0] };
+
 /// The lie-down begins: the lying scenario on the bed's mattress (its middle
 /// from the bed's place, axes and size; 0.55 m up), along the bed's longer
 /// side, him put there by the task. False if no bed (the sleep at once).
@@ -781,10 +1004,13 @@ unsafe fn start_lie(image: usize, me: [u64; 2], bed_at: [f32; 3], owned: bool, n
     // footprint: the bed itself.
     // SAFETY: by contract, throughout.
     unsafe {
-        let found: Vec<_> = crate::shoprooms::objects_near_axes(image, bed_at, 0.5, &BEDS.0)
+        let mut found: Vec<_> = crate::shoprooms::objects_near_axes(image, bed_at, 0.5, &BEDS)
             .into_iter()
             .filter_map(|b| crate::shoprooms::dims(image, b.0).map(|d| (b, d)))
             .collect();
+        if found.is_empty() && donnies_bed(bed_at) {
+            found.push(built_in_bed(|a, b| crate::shoprooms::ray(image, a, b, 1 | 16).map(|r| r.1[2])));
+        }
         let Some(((model, p, r, fw), (lo, hi))) = found.into_iter().min_by(|a, b| {
             let area = |d: &([f32; 3], [f32; 3])| (d.1[0] - d.0[0]) * (d.1[1] - d.0[1]);
             area(&a.1).total_cmp(&area(&b.1))
@@ -844,9 +1070,44 @@ unsafe fn start_lie(image: usize, me: [u64; 2], bed_at: [f32; 3], owned: bool, n
         tracing::info!("home: lie-down ({lie_type:#010x}) at the bed {model:#018x}: at ({:.2} {:.2} {:.2}) heading {heading:.2}, sit {sit} (the bed at ({:.2} {:.2} {:.2}), its size {:.2} x {:.2} x {:.2})", at[0], at[1], at[2], p[0], p[1], p[2], hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
         let here = unplace_cells(&call(image + GET_ENTITY_COORDS, &[me[0], me[1], 1]));
         let facing = f32::from_bits(call(image + GET_ENTITY_HEADING, &[me[0], me[1]])[0] as u32);
-        *LIE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lie { at, stand: [here[0], here[1], here[2], facing], owned, since: now, down: None, stage: 0, staged: now });
+        *LIE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Lie { at, stand: [here[0], here[1], here[2], facing], owned, since: now, down: None, stage: 0, staged: now, menu: Menu::Rest, b: true });
         true
     }
+}
+
+/// Asks when he is to wake, on the phone or by a line (choose_step).
+///
+/// # Safety
+/// As `call`.
+unsafe fn ask_time(image: usize, at: [f32; 3], owned: bool, now: u64, lies: bool) {
+    // SAFETY: by contract.
+    let (h, m) = unsafe { (call(image + CLOCK_HOURS, &[])[0] as u32 % 24, call(image + CLOCK_MINUTES, &[])[0] as u32 % 60) };
+    let hour = (h + crate::shopconfig::int(crate::shopconfig::K::SLEEP_HOURS) as u32) % 24;
+    let phone = larp_hle::settings::shop::alarm::ask(h * 60 + m, hour);
+    *CHOOSE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Choose { at, kind: Kind::Bed, owned, hour, since: now, phone, lies });
+    if !phone {
+        larp_hle::settings::shop::set_chooser(true);
+    }
+    tracing::info!("home: the wake time asked at the bed ({})", if phone { "on the phone" } else { "by the line" });
+}
+
+/// Out of the bed by the scenario's own exit, no sleep (the game holds a
+/// scenario of the player's through his buttons: run 885).
+///
+/// # Safety
+/// As `call`.
+unsafe fn get_up(image: usize, me: [u64; 2], now: u64) {
+    bedprompt::want(Vec::new());
+    let mut g = LIE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(l) = g.as_mut() else { return };
+    // SAFETY: by contract.
+    unsafe {
+        call(image + NORMAL_EXIT, &[me[0], me[1]]);
+        call(image + CLEAR_TASKS, &[me[0], me[1], 0, 0]);
+    }
+    (l.stage, l.staged) = (2, now);
+    *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    tracing::info!("home: he gets up without sleeping");
 }
 
 /// A lie-down under way, a step: true while it holds the home's line.
@@ -856,6 +1117,8 @@ unsafe fn start_lie(image: usize, me: [u64; 2], bed_at: [f32; 3], owned: bool, n
 unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool {
     let mut g = LIE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(l) = g.as_mut() else { return false };
+    let b = crate::shopprompt::b_stops();
+    let b_pressed = !std::mem::replace(&mut l.b, b) && b;
     // SAFETY: by contract, throughout.
     unsafe {
         let using = call(image + USING_SCENARIO, &[me[0], me[1], 0])[0] & 0xff != 0;
@@ -867,43 +1130,65 @@ unsafe fn lie_step(image: usize, me: [u64; 2], pos: [f32; 3], now: u64) -> bool 
                     tracing::info!("home: he lies on the bed after {} ms", now - l.since);
                 }
                 match l.down {
-                    // Never down: the sleep at once, as before.
+                    // Never down: the time is asked, then the sleep at once.
                     None if now >= l.since + 6000 => {
                         call(image + CLEAR_TASKS, &[me[0], me[1], 1, 0]);
                         let owned = l.owned;
                         *g = None;
                         drop(g);
-                        tracing::warn!("home: he did not lie down; the sleep at once");
-                        finish_sleep(image, me, owned, now);
+                        tracing::warn!("home: he did not lie down; the time is asked");
+                        ask_time(image, pos, owned, now, false);
                         return true;
                     }
                     None => {}
-                    // B: up by the scenario's own exit, no sleep (the game holds
-                    // a scenario of the player's through his buttons: run 885).
-                    Some(_) if crate::shopprompt::b_stops() => {
-                        call(image + NORMAL_EXIT, &[me[0], me[1]]);
-                        call(image + CLEAR_TASKS, &[me[0], me[1], 0, 0]);
-                        l.stage = 2;
-                        l.staged = now;
-                        tracing::info!("home: B: he gets up before sleeping");
-                        *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                        *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(("You got up.".to_owned(), now + 2500));
-                        return true;
-                    }
                     // Up again some other way, or gone: no sleep.
                     Some(_) if !using || far => {
                         *g = None;
+                        bedprompt::want(Vec::new());
                         tracing::info!("home: he got up before sleeping");
                         *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = Some(("You got up.".to_owned(), now + 2500));
                         return true;
                     }
-                    Some(t) if now >= t + 3500 => {
+                    Some(_) if WAKE.lock().unwrap_or_else(|e| e.into_inner()).is_some() => {
+                        bedprompt::want(Vec::new());
                         FADE.store(1, Ordering::Relaxed);
                         l.stage = 1;
                         l.staged = now;
                     }
-                    Some(_) => {}
+                    Some(t) => {
+                        // B is the game's button for both ways back; counted
+                        // once if the prompt tells of it too.
+                        let key = bedprompt::take().or(b_pressed.then_some(Key::Back));
+                        if key.is_none() && now >= t + PROMPTS_IN && l.menu == Menu::Rest && !bedprompt::works() {
+                            tracing::warn!("home: the game's buttons do not come up; the time is asked");
+                            bedprompt::want(Vec::new());
+                            let owned = l.owned;
+                            drop(g);
+                            ask_time(image, pos, owned, now, true);
+                            return true;
+                        }
+                        // (A press just after the last one is the same one.)
+                        if let Some(key) = key.filter(|_| now >= l.staged + 250) {
+                            l.staged = now;
+                            let hour = call(image + CLOCK_HOURS, &[])[0] as u32 % 24;
+                            let then = pressed_at_bed(l.menu, key, hour);
+                            tracing::info!("home: in bed: {key:?} at {:?}: {then:?}", l.menu);
+                            match then {
+                                Then::Show(menu) => l.menu = menu,
+                                Then::Sleep(wake) => {
+                                    *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some(wake);
+                                    return true;
+                                }
+                                Then::Up => {
+                                    drop(g);
+                                    get_up(image, me, now);
+                                    return true;
+                                }
+                            }
+                        }
+                        bedprompt::want(buttons(l.menu));
+                    }
                 }
                 true
             }
@@ -958,27 +1243,22 @@ unsafe fn finish_sleep(image: usize, me: [u64; 2], owned: bool, now: u64) {
     // SAFETY: by contract.
     let line = unsafe { act(image, me, Kind::Bed) };
     if owned {
+        let stood = LIE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| l.stand);
+        // SAFETY: by contract.
+        unsafe {
+            let stood = stood.unwrap_or_else(|| {
+                let p = unplace_cells(&call(image + GET_ENTITY_COORDS, &[me[0], me[1], 1]));
+                [p[0], p[1], p[2], f32::from_bits(call(image + GET_ENTITY_HEADING, &[me[0], me[1]])[0] as u32)]
+            });
+            crate::shoprooms::spawn::slept(image, stood);
+        }
+    }
+    if owned {
         let mut n = NUDGE.lock().unwrap_or_else(|e| e.into_inner());
         *n = Some(Nudge { step: 0, ticket: None, since: now, writes: crate::modsave::writes() });
         tracing::info!("home: a save is asked after sleeping (the title saves after a money request of the mod's: $1 out)");
     }
     *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = Some((line, now + 4000));
-}
-
-/// How far from a bed's place its line reaches: its longer side and 0.6 m,
-/// 2.4 m at least (sizes by GET_ENTITY_MODEL_DIMENSIONS through a bed made
-/// in the world; known once per model).
-fn bed_reach(image: usize, model: u64) -> f32 {
-    static KNOWN: Mutex<Vec<(u64, f32)>> = Mutex::new(Vec::new());
-    let mut k = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(&(_, r)) = k.iter().find(|x| x.0 == model) {
-        return r;
-    }
-    // SAFETY: the dimension native reads the model's archetype.
-    let r = unsafe { crate::shoprooms::dims(image, model) }.map_or(2.4, |(lo, hi)| ((hi[0] - lo[0]).max(hi[1] - lo[1]) + 0.6).clamp(2.4, 3.4));
-    tracing::info!("home: bed {model:#018x} reaches {r:.1} m");
-    k.push((model, r));
-    r
 }
 
 /// Whether one of the game's own prompts shows now (the last reading of
@@ -1012,30 +1292,82 @@ fn game_prompt(image: usize, now: u64) -> bool {
     shown
 }
 
-/// The beds (shophome_beds.txt) and the game's own bed markers, by model key.
-static BEDS: std::sync::LazyLock<(std::collections::HashSet<u64>, std::collections::HashSet<u64>)> = std::sync::LazyLock::new(|| {
-    let beds = include_str!("shophome_beds.txt").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(crate::shoprooms::mm3).collect();
-    let marks = ["prop_am_code_ib_bed_01a", "prop_am_code_ib_bed_nb15b_01a"].iter().map(|n| crate::shoprooms::mm3(n)).collect();
-    (beds, marks)
+/// The beds (shophome_beds.txt), by model key.
+static BEDS: std::sync::LazyLock<std::collections::HashSet<u64>> = std::sync::LazyLock::new(|| {
+    include_str!("shophome_beds.txt").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(crate::shoprooms::mm3).collect()
 });
 /// The last bed scan: when the next is due, what it found.
-static SCAN: Mutex<(u64, Option<(u64, [f32; 3], bool)>)> = Mutex::new((0, None));
+static SCAN: Mutex<(u64, Option<Bed>)> = Mutex::new((0, None));
 
-fn bed_offer(in_home: bool, marked: bool) -> Option<bool> {
-    // A native marker stays present while its action prompt flickers.
-    (in_home || !marked).then_some(in_home)
+/// A bed as it stands: its place (one end of it), its size and its axes.
+#[derive(Clone, Copy)]
+struct Bed {
+    model: u64,
+    at: [f32; 3],
+    lo: [f32; 3],
+    hi: [f32; 3],
+    right: [f32; 2],
+    ahead: [f32; 2],
+}
+
+impl Bed {
+    /// How far he is from its side, flat; 0 on it.
+    fn away(&self, pos: [f32; 3]) -> f32 {
+        let d = [pos[0] - self.at[0], pos[1] - self.at[1]];
+        let out = |k: usize, axis: [f32; 2]| {
+            let v = d[0] * axis[0] + d[1] * axis[1];
+            (self.lo[k] - v).max(v - self.hi[k]).max(0.0)
+        };
+        out(0, self.right).hypot(out(1, self.ahead))
+    }
+
+    /// Over the middle of its mattress: where its line is drawn (the owner,
+    /// 2026-12-30: "the sleep prompt should also be in the bed"; at its place
+    /// it hung by the wall).
+    fn middle(&self) -> [f32; 3] {
+        let [x, y] = [0, 1].map(|k| (self.lo[k] + self.hi[k]) / 2.0);
+        [self.at[0] + self.right[0] * x + self.ahead[0] * y, self.at[1] + self.right[1] * x + self.ahead[1] * y, self.at[2] + self.lo[2] + 0.65]
+    }
+
+    fn area(&self) -> f32 {
+        (self.hi[0] - self.lo[0]) * (self.hi[1] - self.lo[1])
+    }
+}
+
+/// How near its side its line comes, and how far it stays.
+const BESIDE_BED: [f32; 2] = [1.7, 1.9];
+static BESIDE: AtomicBool = AtomicBool::new(false);
+
+/// Whether he is at the bed in Donnie's trailer, the one bed outside his
+/// homes that offers a sleep (the owner, 2026-12-30: "only put them in
+/// donnies trailer").
+fn donnies_bed(pos: [f32; 3]) -> bool {
+    let trailer = crate::shopentry::KEYS_TRAILER;
+    SPOTS.iter().any(|s| {
+        s.0 == trailer && s.1 == Kind::Bed && (pos[0] - s.2[0]).hypot(pos[1] - s.2[1]) < BUILT_IN_BED[1] && (pos[2] - s.2[2]).abs() < 2.2
+    })
+}
+
+/// Whether the mod offers its sleep at a bed of the game's: only in a home he owns or
+/// rents (the owner, 2026-12-30: "whats up with these sleep prompts everwhere").
+fn bed_offer(home: Option<u32>) -> bool {
+    home.is_some()
 }
 
 /// A bed within reach of the player on foot, roughly in front of him, when
 /// he may sleep (not wanted, not in a fight, the game offering nothing of
-/// its own there): its flat distance and whether it is his (in a home he
-/// came into through its door). The story safehouses have their own sleep
+/// its own there): its flat distance and whether it is his (always: beds
+/// outside his homes are left alone). The story safehouses have their own sleep
 /// prompt. One pool pass a second; four a second while a bed is near.
 ///
 /// # Safety
 /// As `call`.
-unsafe fn bed_near(image: usize, me: [u64; 2], pos: [f32; 3], now: u64, home: Option<u32>) -> Option<(f32, bool)> {
-    let in_home = home.is_some();
+unsafe fn bed_near(image: usize, me: [u64; 2], pos: [f32; 3], now: u64, home: Option<u32>) -> Option<(f32, bool, Bed)> {
+    let beside = BESIDE.swap(false, Ordering::Relaxed);
+    if !bed_offer(home) {
+        SCAN.lock().unwrap_or_else(|e| e.into_inner()).1 = None;
+        return None;
+    }
     let shown = FLAT_BED_SHOWS.swap(false, Ordering::Relaxed);
     // SAFETY: by contract, throughout.
     unsafe {
@@ -1044,32 +1376,34 @@ unsafe fn bed_near(image: usize, me: [u64; 2], pos: [f32; 3], now: u64, home: Op
             let found = if call(image + IS_PED_ON_FOOT, &[me[0], me[1]])[0] & 0xff == 0 {
                 None
             } else {
-                let (beds, marks) = &*BEDS;
-                let near = crate::shoprooms::objects_near(image, pos, 3.4, beds);
-                let best = near.into_iter().min_by(|a, b| {
-                    let d = |p: [f32; 3]| (p[0] - pos[0]).powi(2) + (p[1] - pos[1]).powi(2);
-                    d(a.1).total_cmp(&d(b.1))
-                });
-                best.and_then(|(model, at)| {
-                    let marked = !crate::shoprooms::objects_near(image, at, 3.0, marks).is_empty();
-                    bed_offer(in_home, marked).map(|owned| (model, at, owned))
-                })
+                // Where two overlap (a bed, and one with its nightstands),
+                // the smaller: the bed itself.
+                crate::shoprooms::objects_near_axes(image, pos, 4.0, &BEDS)
+                    .into_iter()
+                    .filter_map(|(model, at, right, ahead)| crate::shoprooms::dims(image, model).map(|(lo, hi)| Bed { model, at, lo, hi, right, ahead }))
+                    .min_by(|a, b| {
+                        let far = |b: &Bed| (b.away(pos) * 10.0).round();
+                        far(a).total_cmp(&far(b)).then(a.area().total_cmp(&b.area()))
+                    })
             };
             if found.is_some() != scan.1.is_some() {
                 match found {
-                    Some((m, at, owned)) => tracing::info!("home: bed {m:#018x} at ({:.2} {:.2} {:.2}) near (his: {owned})", at[0], at[1], at[2]),
+                    Some(b) => {
+                        let m = b.middle();
+                        tracing::info!("home: bed {:#018x} at ({:.2} {:.2} {:.2}) near, its line at ({:.2} {:.2} {:.2})", b.model, b.at[0], b.at[1], b.at[2], m[0], m[1], m[2]);
+                    }
                     None => tracing::info!("home: no bed near"),
                 }
             }
             scan.1 = found;
             scan.0 = now + if found.is_some() { 250 } else { 1000 };
         }
-        let (model, at, owned) = scan.1?;
-        let d = ((at[0] - pos[0]).powi(2) + (at[1] - pos[1]).powi(2)).sqrt();
+        let bed = scan.1?;
+        let at = bed.at;
         // In reach anywhere beside the bed, whatever he faces (the lead's
-        // bar, 2026-12-11): a bed's place is one end of it, so the reach is
-        // its length and 0.6 m (2.4 m at least).
-        if !flat_bed(home) && d > bed_reach(image, model) {
+        // bar, 2026-12-11), and it does not come and go at the edge.
+        let d = bed.away(pos);
+        if !flat_bed(home) && d > BESIDE_BED[usize::from(beside)] {
             return None;
         }
         if (at[2] - pos[2]).abs() > 2.0 {
@@ -1086,18 +1420,19 @@ unsafe fn bed_near(image: usize, me: [u64; 2], pos: [f32; 3], now: u64, home: Op
             let heading = f32::from_bits(call(image + GET_ENTITY_HEADING, &[me[0], me[1]])[0] as u32).to_degrees();
             let d = at_flat_bed(pos, heading, aimed || game_prompt(image, now), shown)?;
             FLAT_BED_SHOWS.store(true, Ordering::Relaxed);
-            return Some((d, owned));
+            return Some((d, true, bed));
         }
-        if aimed {
+        if aimed && !home.is_some_and(no_game_bed) {
             // The game offers something of its own here: its prompt wins.
             return None;
         }
         // The game's own prompt shows (its "(Y) REST" at a story bed, run
         // 203; the interaction target above read 0 there): it wins.
-        if game_prompt(image, now) {
+        if gives_way(home, game_prompt(image, now)) {
             return None;
         }
-        Some((d, owned))
+        BESIDE.store(true, Ordering::Relaxed);
+        Some((d, true, bed))
     }
 }
 
@@ -1306,6 +1641,20 @@ mod alarm_tests {
     use super::{clock_text, minutes_to, over_bed};
 
     #[test]
+    fn the_buttons_at_the_bed_go_as_the_games_do() {
+        use super::{Key, Menu, Then, buttons, pressed_at_bed, until_text};
+        // At 14:00: Sleep, the evening first, the alarm once on, the sleep.
+        assert_eq!(pressed_at_bed(Menu::Rest, Key::Sleep, 14), Then::Show(Menu::Wake(2)));
+        assert_eq!(until_text(2), "Sleep until Evening, 6:00 pm");
+        assert_eq!(pressed_at_bed(Menu::Wake(2), Key::Alarm, 14), Then::Show(Menu::Wake(3)));
+        assert_eq!(pressed_at_bed(Menu::Wake(3), Key::Alarm, 14), Then::Show(Menu::Wake(0)));
+        assert_eq!(pressed_at_bed(Menu::Wake(0), Key::Until, 14), Then::Sleep(6));
+        assert_eq!(pressed_at_bed(Menu::Wake(0), Key::Back, 14), Then::Show(Menu::Rest));
+        assert_eq!(pressed_at_bed(Menu::Rest, Key::Back, 14), Then::Up);
+        assert_eq!((buttons(Menu::Rest).len(), buttons(Menu::Wake(0)).len()), (2, 3));
+    }
+
+    #[test]
     fn the_trailers_bed_line_stays_up_beside_the_bed() {
         use super::{Kind, gives_way, reach_of};
         let (trailer, bed) = (crate::shopentry::KEYS_TRAILER, [-2677.40f32, -6052.80f32]);
@@ -1317,8 +1666,9 @@ mod alarm_tests {
         assert!(reach_of(trailer, Kind::Bed, true) > reach_of(trailer, Kind::Bed, false));
         // Not from the kitchen end, nor at other homes' spots.
         assert!(far([-2681.90, -6051.85]) > reach_of(trailer, Kind::Bed, true));
-        assert!((reach_of(trailer, Kind::Fridge, true) - 1.6).abs() < 1e-6);
+        assert!((reach_of(trailer, Kind::Fridge, true) - 2.4).abs() < 1e-6);
         assert!(!gives_way(Some(trailer), true));
+        assert!(!gives_way(Some(crate::shopentry::WANING_SANDS), true));
         assert!(gives_way(Some(0x5c9c_70e7), true) && gives_way(None, true) && !gives_way(None, false));
     }
 
@@ -1342,6 +1692,25 @@ mod alarm_tests {
     }
 
     #[test]
+    fn the_sleep_line_is_on_the_mattress_from_every_side() {
+        // Waning Sands' bed as the owner's log has it: 2.02 x 2.42 m, its place
+        // the head end, lying along the axis he was laid on (2026-12-30).
+        let (a, b) = ([0.087f32, -0.996f32], [0.996f32, 0.087f32]);
+        let bed = super::Bed { model: 0, at: [-11.44, 3513.02, 2.68], lo: [-1.01, 0.0, 0.0], hi: [1.01, 2.42, 1.16], right: a, ahead: b };
+        let m = bed.middle();
+        assert!((m[0] + 10.23).abs() < 0.02 && (m[1] - 3513.13).abs() < 0.02 && (m[2] - 3.33).abs() < 0.01, "{m:?}");
+        // Where he stood beside it, on both sides; on it; not by the closet.
+        for p in [[-9.12, 3511.60, 3.71], [-9.47, 3514.75, 3.71], m] {
+            assert!(bed.away(p) < super::BESIDE_BED[0], "{p:?} {}", bed.away(p));
+        }
+        // At the closet both are in reach: the one he faces has the line.
+        let (p, closet) = ([-9.59f32, 3510.94, 3.71], [-9.68f32, 3510.45, 3.86]);
+        let line = |h: f32| super::weight(bed.away(p), p, h.to_radians(), m) < super::weight(0.0, p, h.to_radians(), closet);
+        assert!(line(16.0) && !line(170.0));
+        assert!(bed.away([-9.59, 3508.9, 3.71]) > super::BESIDE_BED[0]);
+    }
+
+    #[test]
     fn the_sleep_line_lies_on_the_bed() {
         // The trailer's bed, from where he slept in it (2026-12-21).
         let [x, y, z] = over_bed([-2677.40, -6052.80, 3.16], [-2678.35, -6052.25, 4.09]);
@@ -1352,11 +1721,12 @@ mod alarm_tests {
     }
 
     #[test]
-    fn a_story_bed_keeps_its_native_prompt_outside_owned_homes() {
-        assert_eq!(super::bed_offer(false, true), None);
-        assert_eq!(super::bed_offer(false, false), Some(false));
-        assert_eq!(super::bed_offer(true, true), Some(true));
-        assert_eq!(super::bed_offer(true, false), Some(true));
+    fn a_bed_offers_sleep_only_in_a_home_of_his() {
+        assert!(!super::bed_offer(None));
+        assert!(super::bed_offer(Some(crate::shopentry::BELVILLE)));
+        // Donnie's trailer: at its bed, not at Salton's (its place in the owner's log).
+        assert!(super::donnies_bed([-2678.35, -6052.25, 4.09]));
+        assert!(!super::donnies_bed([-1348.65, -729.0, 3.78]));
     }
 
     #[test]

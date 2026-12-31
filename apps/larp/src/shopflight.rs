@@ -27,7 +27,6 @@ type Entity = [u64; 2];
 type Pos = [f32; 3];
 
 const GET_WANTED: Addr = Addr(0x3e8_85a0);
-const SET_WANTED: Addr = Addr(0x3e9_1db0);
 const VEHICLE_USING: Addr = Addr(0x4bf_5050);
 const IN_ANY_VEHICLE: Addr = Addr(0x4bf_5e90);
 const REQUEST_MODEL: Addr = Addr(0x446_1060);
@@ -496,7 +495,7 @@ unsafe fn flies(image: usize, me: Entity, pos: Pos, s: &mut State, pressed: bool
             s.flight = Some(f);
             if told {
                 if wanted < STARS {
-                    call(image + SET_WANTED, &[me[0], me[1], STARS as u64]);
+                    crate::shoprooms::police::wanted_unseen(image, me, STARS as i32);
                 }
                 tracing::info!("flight: the radar saw him at {pos:.0?}, ground {ground:.0}: wanted level {wanted} -> {}", call(image + GET_WANTED, &me)[0] as i32);
                 s.says(now, "The radar saw you. The cops are coming.".into());
