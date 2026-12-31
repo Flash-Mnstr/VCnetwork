@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.1 beta (test build dev349)
+
+Not tested in the game yet.
+
+### Fixed
+- **VODKA's Native renderer:** arrow keys and controllers should work in the VC Network menu. Native never uses the controller library the mod listened to, so no press reached the menu. Nothing changes on the Legacy renderer or LarpMoreBetter.
+
+### New
+- **Street pickups** at some corners at night. The screen goes black, nothing is shown. Off with `street_pickups = 0` or in the Settings app, on the Nightlife page.
+
 ## 1.9.0
 
 ### New

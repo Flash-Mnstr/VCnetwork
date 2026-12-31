@@ -31,6 +31,7 @@ type State = unsafe extern "system" fn(*mut c_void, *mut GamepadState) -> bool;
 
 /// Wraps the title's input once the loader has bound its GameInput import.
 pub fn install(title_base: usize) -> Result<(), String> {
+    super::engine::watch(title_base);
     if let Some(slot) = title::import_slot_or(title_base, "gameinput.dll", "GameInputCreate", Some(1)) {
         return wrap(title_base, slot);
     }
@@ -164,6 +165,7 @@ unsafe extern "system" fn previous(this: *mut c_void, from: *mut c_void, kind: u
 }
 
 unsafe extern "system" fn gamepad_state(this: *mut c_void, state: *mut GamepadState) -> bool {
+    super::engine::gameinput_read();
     // SAFETY: the method we replaced.
     let ok = unsafe { std::mem::transmute::<usize, State>(ORIGINAL_STATE.load(Ordering::Acquire))(this, state) };
     if !ok || state.is_null() {

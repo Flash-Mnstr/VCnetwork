@@ -119,7 +119,8 @@ const KINDS: &[(AppIcon, &str, &str, &[Row])] = &[
         num(K::FLOOD, "Flood height", Words::Count("{0} foot", "{0} feet"), "No flood", 1, 20, "How high the sea rises in a hurricane, at least. It can go up to 20 feet to reach low streets near you.", ""),
         num(K::HAARP, "HAARP price", USD, "Free", 50_000, 10_000_000, "What HAARP costs. It lets you choose the weather in the Weather app.", "Paid from the Bank of Hialeah. Once bought, it stays yours."),
     ]),
-    (AppIcon::Drinks, "Drinking", "How drunk Jason gets", &[
+    (AppIcon::Drinks, "Nightlife", "Drinking and street pickups", &[
+        on(K::STREET_PICKUPS, "Street pickups", "At night women work some street corners. Pull up in a car, honk, find a quiet spot and honk to pay and get health back.", "The screen goes black and nothing is shown. Off: nobody is there."),
         on(K::DRUNK_REAL, "Sober up in real time", "Jason sobers up as slowly as a real person, up to 13 in-game hours.", "Eating or sleeping helps. Off: it wears off like in the plain game."),
         num(K::DRUNK_FALLS, "Falling over", PC, "Never", 25, 300, "How often Jason falls when he is drunk. 100% is normal and 200% is twice as often.", ""),
         num(K::DRUNK_TALKS, "Drunk talk", PC, "Never", 25, 300, "How often Jason says something when he is drunk. 100% is normal and 200% is twice as often.", ""),

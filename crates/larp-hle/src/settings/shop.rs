@@ -518,6 +518,18 @@ pub(super) fn note_b(down: bool) {
     B_DOWN.store(down, Ordering::Relaxed);
 }
 
+/// Whether the left stick is pressed in at the last poll: a car's horn.
+static HORN_DOWN: AtomicBool = AtomicBool::new(false);
+
+pub fn horn_down() -> bool {
+    HORN_DOWN.load(Ordering::Relaxed)
+}
+
+#[allow(dead_code)]
+pub(crate) fn note_horn(down: bool) {
+    HORN_DOWN.store(down, Ordering::Relaxed);
+}
+
 /// The left trigger and Y together, for the application (`shopurge.rs`):
 /// while wanted the title sees neither from the moment both are down until
 /// both are let go. It has to be wanted anew each second.

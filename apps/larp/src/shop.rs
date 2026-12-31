@@ -823,6 +823,10 @@ fn work(original: usize) {
         step(&"shopalley");
         // SAFETY: as above.
         unsafe { crate::shoprooms::alley::tick(image, original) };
+        // The street pickups (shopstreet.rs).
+        step(&"shopstreet");
+        // SAFETY: as above.
+        unsafe { crate::shoprooms::street::tick(image, original) };
         // La Casita (shopcasita.rs).
         step(&"shopcasita");
         // SAFETY: as above.

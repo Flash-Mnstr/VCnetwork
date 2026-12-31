@@ -326,6 +326,7 @@ pub(super) fn is_mod_actor(ped: [u64; 2]) -> bool {
         || super::yacht::is_mod_actor(ped)
         || super::grouper::is_mod_actor(ped)
         || super::alley::is_mod_actor(ped)
+        || super::street::is_mod_actor(ped)
         || super::raid::is_mod_actor(ped)
         || super::flight::is_mod_actor(ped)
         || super::gang::is_mod_actor(ped)

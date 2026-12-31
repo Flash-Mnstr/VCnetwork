@@ -20,6 +20,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::settings::menu::{self, Share};
 use crate::settings::shop::{WalkControls, pad_walk};
 
+// (On Linux only its tests use it.)
+#[cfg_attr(not(windows), allow(dead_code))]
+mod engine;
 #[cfg(windows)]
 mod gameinput;
 #[cfg(windows)]
@@ -40,6 +43,7 @@ const LEFT: u32 = 0x100;
 const RIGHT: u32 = 0x200;
 const LEFT_SHOULDER: u32 = 0x400;
 const RIGHT_SHOULDER: u32 = 0x800;
+const LEFT_STICK: u32 = 0x1000;
 
 #[cfg(windows)]
 #[derive(Clone, Copy, Default)]
@@ -175,6 +179,7 @@ fn give(s: &mut GamepadState, stamp: u64, keys: u32) -> Share {
         s.left_trigger = 0.0;
         CHANGED.fetch_add(1, Ordering::Relaxed);
     }
+    crate::settings::shop::note_horn(s.buttons & LEFT_STICK != 0);
     let b = s.buttons;
     let mut held = keys;
     for (bit, action) in [

@@ -207,6 +207,10 @@ pub(crate) mod mine;
 #[path = "shopchaos.rs"]
 mod chaos;
 
+/// Street pickups at night.
+#[path = "shopstreet.rs"]
+pub(crate) mod street;
+
 /// The cash and the bag a buyer and the player pass each other (shophands.rs).
 #[path = "shophands.rs"]
 mod hands;
@@ -4781,6 +4785,7 @@ unsafe fn step(image: usize, handler: usize, s: &mut Rooms, now: u64) -> bool {
                     worn::maker_tick(image, me, &mut s.props, now);
                     gang::maker_tick(image, maker, me, now);
                     chaos::maker_tick(image, maker, me, now);
+                    street::maker_tick(image, maker, me, now);
                     police::maker_tick(image, maker, me, now);
                     speedo::maker_tick(image, me, now);
                     mine::maker_tick(image, me, now);

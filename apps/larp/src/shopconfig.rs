@@ -212,6 +212,7 @@ tunables! {
     DRUNK_TALKS: "yachts" "drunk_talks_percent" 100 [0, 300] 0 "percent" "How often Jason says something when he is drunk. 100 is as made, 200 is twice as often, 0 is never.";
     DRUNK_URGES: "yachts" "drunk_piss_and_puke" 1 [0, 1] 0 "1 or 0" "1: when Jason is drunk he can take a piss (left trigger and Y together, any time), and throws up now and then when he is very drunk. 0: neither.";
     DRUNK_REAL: "yachts" "drunk_real_time" 1 [0, 1] 0 "1 or 0" "1: Jason sobers up as slowly as a real person, up to 13 in-game hours, unless he eats or sleeps. 0: it wears off as in the plain game.";
+    STREET_PICKUPS: "yachts" "street_pickups" 1 [0, 1] 0 "1 or 0" "1: at night women work some street corners, as in the older games. Stop beside one in a car and honk. The screen goes black, nothing is shown. 0: none.";
     DOCK_FEE: "yachts" "dock_tease_fee" 150 [0, MONEY] 0 "dollars" "The handling fee each time a boat of yours is put in the water.";
     YACHT_DECKHAND: "yachts" "yacht_deckhand" 40_000 [0, MONEY] 0 "dollars" "A deckhand for a yacht.";
     YACHT_BARTENDER: "yachts" "yacht_bartender" 60_000 [0, MONEY] 0 "dollars" "A bartender for a yacht.";

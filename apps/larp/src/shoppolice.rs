@@ -1072,6 +1072,28 @@ unsafe fn watched(image: usize, me: Entity, him: Pos, r: f32, hears: f32, l: &mu
     }
 }
 
+/// Whether a living cop is so near, whichever way he looks.
+///
+/// # Safety
+/// As `maker_tick`.
+pub(super) unsafe fn cop_near(image: usize, me: Entity, him: Pos, r: f32) -> bool {
+    let Ok(mut guard) = LOOK.try_lock() else { return true };
+    let Some(l) = guard.as_mut().filter(|_| image + IS_COP != 0) else { return false };
+    // SAFETY: by contract; handles of the ped pool, read now.
+    unsafe { people_within(image, him, r).iter().any(|p| p.0 != me && is_cop(image, p.0, l) && call(image + DEAD_OR_DYING, &[p.0[0], p.0[1], 1])[0] & 0xff == 0) }
+}
+
+/// Whether a cop within `r` looks at him now.
+///
+/// # Safety
+/// As `maker_tick`.
+pub(super) unsafe fn seen_by_cop(image: usize, me: Entity, him: Pos, r: f32) -> bool {
+    let Ok(mut guard) = LOOK.try_lock() else { return false };
+    let Some(l) = guard.as_mut().filter(|_| image + IS_COP != 0) else { return false };
+    // SAFETY: by contract.
+    unsafe { watched(image, me, him, r, 0.0, l).is_some() }
+}
+
 /// Whether he is over it: by `over` m/s more than the road's own limit.
 fn too_fast(speed: f32, limit: f32, over: f32) -> bool {
     (4.0..=60.0).contains(&limit) && speed > limit + over

@@ -269,7 +269,7 @@ const INTO_VEHICLE: Addr = Addr(0x4bf_8ea0);
 /// TASK_ENTER_VEHICLE (ped 2, vehicle 2, timeout ms (not 0), seat, f32
 /// speed, flags).
 const ENTER_VEHICLE: Addr = Addr(0x4bf_a020);
-const GETTING_IN: Addr = Addr(0x4bf_5b70);
+pub(super) const GETTING_IN: Addr = Addr(0x4bf_5b70);
 /// TASK_LEAVE_ANY_VEHICLE (ped 2, int, int).
 const LEAVE_ANY_VEHICLE: Addr = Addr(0x44c_7440);
 /// TASK_FOLLOW_TO_OFFSET_OF_ENTITY (ped 2, target 2, offset 2, f32 speed,

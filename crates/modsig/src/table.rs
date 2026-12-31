@@ -179,6 +179,7 @@ pub static ENTRIES: &[Entry] = &[
     native("SET_VEHICLE_ALARM", 0x4a91ba0, "yard_boat", 0xaf1b44ade11a2ab3),
     native("_BLOCK_PED_CRIME_TYPE", 0x3e82d00, "yard_boat", 0x6943d1b100141a55),
     native("IS_PED_RAGDOLL", 0x4bd1410, "guards", 0xa7e3a4aab81b1688),
+    native("_IS_PED_PRESSING_HORN", 0x4bd1390, "street", 0x379ec409c764e2e7),
     native("VI_GET_PERSISTENT_CHARACTER", 0x4bd3b00, "home_story", 0xcff4391aeed220a9),
     native("_IS_PERSISTENT_CHARACTER_PERMANENTLY_DEAD", 0x4bd1f30, "home_story", 0x39740738427ebd93),
     native("IS_ENTITY_DEAD", 0x3c0ddb0, "yard_boat", 0x18afb44582a4e077),
